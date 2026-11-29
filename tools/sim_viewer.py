@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+from collections import deque
+from pathlib import Path
 import sys
+from typing import Any
 
 import pygame
+
+PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from engine.story_loader import StoryLoader
 from engine.game_state import GameState
@@ -22,6 +29,66 @@ COL_ACCENT: ColorTuple = (0, 255, 136)
 
 SCREEN_W: int = 800
 SCREEN_H: int = 600
+
+
+_DIR_OFFSETS: dict[str, tuple[int, int]] = {
+    "north": (0, -1),
+    "south": (0, 1),
+    "east": (1, 0),
+    "west": (-1, 0),
+    "up": (1, -1),
+    "down": (-1, 1),
+}
+
+
+def compute_room_layout(
+    rooms: dict[str, dict[str, Any]],
+    spacing: int = 140,
+) -> dict[str, tuple[int, int]]:
+    """Compute 2D layout coordinates from `_editor` metadata or BFS grid fallback."""
+    if not rooms:
+        return {}
+    if all(isinstance(r.get("_editor"), dict) and "x" in r["_editor"] and "y" in r["_editor"] for r in rooms.values()):
+        coords: dict[str, tuple[int, int]] = {}
+        for rid, room in rooms.items():
+            ed = room["_editor"]
+            z = int(ed.get("z", 0))
+            coords[rid] = (int(ed["x"]) + z * 24, int(ed["y"]) - z * 24)
+        return coords
+
+    grid: dict[str, tuple[int, int]] = {}
+    occupied: set[tuple[int, int]] = set()
+    for start_id in rooms:
+        if start_id in grid:
+            continue
+        start_pos = (0, len(grid) * 2)
+        while start_pos in occupied:
+            start_pos = (start_pos[0] + 1, start_pos[1])
+        grid[start_id] = start_pos
+        occupied.add(start_pos)
+        queue: deque[str] = deque([start_id])
+        while queue:
+            cur = queue.popleft()
+            cx, cy = grid[cur]
+            for direction, target_id in rooms[cur].get("exits", {}).items():
+                if target_id not in rooms or target_id in grid:
+                    continue
+                dx, dy = _DIR_OFFSETS.get(direction, (1, 0))
+                cand = (cx + dx, cy + dy)
+                while cand in occupied:
+                    cand = (cand[0] + (dx or 1), cand[1] + dy)
+                grid[target_id] = cand
+                occupied.add(cand)
+                queue.append(target_id)
+
+    xs = [pos[0] for pos in grid.values()]
+    ys = [pos[1] for pos in grid.values()]
+    mid_x = (min(xs) + max(xs)) / 2.0
+    mid_y = (min(ys) + max(ys)) / 2.0
+    return {
+        rid: (int((gx - mid_x) * spacing), int((gy - mid_y) * spacing))
+        for rid, (gx, gy) in grid.items()
+    }
 
 
 def run_viewer() -> None:
@@ -52,6 +119,11 @@ def run_viewer() -> None:
     # WICHTIG: Das Klonen im Analysis-Tool muss mit der neuen GameState-Logik kompatibel sein
     timeline = generate_future_matrix(initial_game, minutes_to_simulate=120, step_size=5)
     print(f"Simulation abgeschlossen. {len(timeline)} Snapshots generiert.")
+    if not timeline:
+        pygame.quit()
+        return
+
+    layout = compute_room_layout(config["rooms"])
 
     slider_val = 0 # Index in der Timeline
     dragging = False
@@ -90,23 +162,22 @@ def run_viewer() -> None:
         
         # Verbindungen zeichnen
         for r_id, room in rooms.items():
-            editor = room.get('_editor', {})
-            x1 = center_x + editor.get('x', 0)
-            y1 = center_y + editor.get('y', 0)
+            px1, py1 = layout.get(r_id, (0, 0))
+            x1 = center_x + px1
+            y1 = center_y + py1
             
             for exit_dir, target_id in room.get('exits', {}).items():
-                target = rooms.get(target_id)
-                if target:
-                    target_editor = target.get('_editor', {})
-                    x2 = center_x + target_editor.get('x', 0)
-                    y2 = center_y + target_editor.get('y', 0)
+                if target_id in rooms:
+                    px2, py2 = layout.get(target_id, (0, 0))
+                    x2 = center_x + px2
+                    y2 = center_y + py2
                     pygame.draw.line(screen, COL_LINK, (x1, y1), (x2, y2), 2)
 
         # Räume & Inhalte zeichnen
         for r_id, room in rooms.items():
-            editor = room.get('_editor', {})
-            rx = center_x + editor.get('x', 0)
-            ry = center_y + editor.get('y', 0)
+            px, py = layout.get(r_id, (0, 0))
+            rx = center_x + px
+            ry = center_y + py
             
             # Raum Node
             col = COL_NODE

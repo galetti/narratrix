@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from engine.access import _root_entity_and_location
 from engine.constants import (
     ATTR_ID,
     ATTR_NAME,
@@ -23,17 +24,33 @@ class CommonHandler:
     """
 
     @staticmethod
+    def is_container_open(obj: dict[str, Any]) -> bool:
+        """Einheitlicher Default für offene Behälter (True, wenn is_open fehlt)."""
+        if obj.get("type") == TYPE_SURFACE:
+            return True
+        if obj.get("type") == TYPE_CONTAINER:
+            return bool(obj.get("is_open", True))
+        return False
+
+    @staticmethod
     def is_open_container(obj: dict[str, Any]) -> bool:
         """Prüft ob ein Objekt ein zugänglicher Container ist."""
         # Türen (linked_exit) werden nicht als Container zum "Reinschauen" behandelt
         if obj.get("linked_exit"):
             return False
 
-        if obj.get("type") == TYPE_SURFACE:
-            return True
-        if obj.get("type") == TYPE_CONTAINER and obj.get("is_open", True):
-            return True
-        return False
+        return CommonHandler.is_container_open(obj)
+
+    @staticmethod
+    def format_with_elevation(game: GameState, obj: dict[str, Any]) -> str:
+        """Formatiert einen Objektnamen inklusive Höhenangabe."""
+        obj_level = int(obj.get("level", 0))
+        label = str(obj[ATTR_NAME])
+        if obj_level > game.elevation:
+            label += Texts.LEVEL_INFO_UP.format(level=obj_level)
+        elif obj_level < game.elevation:
+            label += Texts.LEVEL_INFO_DOWN.format(level=obj_level)
+        return label
 
     @staticmethod
     def is_contained_in(game: GameState, obj: dict[str, Any], target_location: str) -> bool:
@@ -57,8 +74,9 @@ class CommonHandler:
 
     @staticmethod
     def is_held_by_player(game: GameState, obj: dict[str, Any]) -> bool:
-        """Prüft rekursiv, ob sich ein Objekt im Inventar des Spielers befindet."""
-        return CommonHandler.is_contained_in(game, obj, LOC_INVENTORY)
+        """Prüft rekursiv, ob ein Objekt frei erreichbar im Spielerinventar liegt."""
+        _, root_loc, blocked = _root_entity_and_location(game, obj)
+        return root_loc == LOC_INVENTORY and not blocked
 
     @staticmethod
     def get_contained_weight(

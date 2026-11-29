@@ -1,20 +1,28 @@
 from __future__ import annotations
 
 import random
-from typing import TypeVar
+from typing import Sequence, TypeVar
 
 T = TypeVar("T")
 
 
-def pick(collection: list[T] | None) -> T | None:
-    """Wählt ein zufälliges Element aus einer Liste."""
-    if not collection:
+def pick(
+    collection: Sequence[T] | None, *, rng_instance: random.Random | None = None
+) -> T | None:
+    """Wählt ein zufälliges Element aus einer Sequenz."""
+    if not collection or isinstance(collection, (str, bytes)):
         return None
-    if isinstance(collection, list):
-        return random.choice(collection)
-    return None
+    chooser = rng_instance if rng_instance is not None else random
+    return chooser.choice(collection)
 
 
-def chance(percent: float) -> bool:
+def chance(
+    percent: float, *, rng_instance: random.Random | None = None
+) -> bool:
     """Gibt True zurück mit einer Wahrscheinlichkeit von percent%."""
-    return random.randint(1, 100) <= percent
+    if percent <= 0:
+        return False
+    if percent >= 100:
+        return True
+    rng_obj = rng_instance if rng_instance is not None else random
+    return (rng_obj.random() * 100.0) < percent

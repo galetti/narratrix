@@ -14,6 +14,7 @@ QUESTS: dict[str, QuestDefinitionData] = {
             3: "Station gerettet. Erstatte Dr. Sato Bericht.",
             4: "Abgeschlossen.",
         },
+        "transitions": {0: [1, 2, 3], 1: [2, 3], 2: [3], 3: [4], 4: []},
         "completion_stage": 4,
     },
 }
@@ -69,6 +70,7 @@ EVENTS: list[EventData] = [
         "effects": [
             {"type": "learn", "fact": "core_cooled"},
             {"type": "update_object", "target": "dark_matter_core", "updates": {"desc": "Der Dunkle-Materie-Kern ist auf sichere Betriebstemperatur abgekühlt."}},
+            {"type": "quest_start", "id": "reactor_overdrive"},
             {"type": "quest_update", "quest_update": {"id": "reactor_overdrive", "stage": 2}},
             {"type": "message", "message": "Die Überhitzungswarnung erlischt! Das Containment-Magnetfeld muss nun an der Steuerkonsole kalibriert werden."},
         ],
@@ -79,6 +81,7 @@ EVENTS: list[EventData] = [
         "effects": [
             {"type": "learn", "fact": "core_stabilized"},
             {"type": "set_npc_state", "npc": "sato", "value": "celebrating"},
+            {"type": "quest_start", "id": "reactor_overdrive"},
             {"type": "quest_update", "quest_update": {"id": "reactor_overdrive", "stage": 3}},
             {"type": "message", "message": "Die Resonanzfrequenz schwingt ein. Der Kern pulsiert in vollkommener Stabilität!"},
         ],

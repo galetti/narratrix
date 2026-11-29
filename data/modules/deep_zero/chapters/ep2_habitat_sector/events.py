@@ -9,10 +9,11 @@ QUESTS: dict[str, QuestDefinitionData] = {
         "desc": "Stabilisiere das Überdruckventil und versiegele die Dampfleitung in der Biosphäre.",
         "stages": {
             0: "Dr. Elena Vance braucht dringend Hilfe in der Biosphäre.",
-            1: "Die Reparatur auf Ebene 1 läuft. Ventil und Dampfleitung müssen versorgt werden.",
+            1: "Die Reparatur auf Ebene 2 läuft. Ventil und Dampfleitung müssen versorgt werden.",
             2: "Die Lebenshaltung ist gerettet. Erstatte Dr. Vance Bericht.",
             3: "Abgeschlossen.",
         },
+        "transitions": {0: [1, 2], 1: [2], 2: [3], 3: []},
         "completion_stage": 3,
     },
 }
@@ -65,6 +66,7 @@ EVENTS: list[EventData] = [
         "effects": [
             {"type": "learn", "fact": "valve_calibrated"},
             {"type": "update_object", "target": "pressure_valve", "updates": {"desc": "Das Ventil ist freigängig und der Stellmotor sauber kalibriert."}},
+            {"type": "quest_start", "id": "biosphere_pressure"},
             {"type": "quest_update", "quest_update": {"id": "biosphere_pressure", "stage": 1}},
             {"type": "message", "message": "Der Überdruck im Rohrsystem fällt ab. Das Ventil arbeitet wieder vorschriftsmäßig."},
         ],
@@ -75,9 +77,26 @@ EVENTS: list[EventData] = [
         "effects": [
             {"type": "learn", "fact": "steam_fixed"},
             {"type": "update_object", "target": "steam_pipe", "updates": {"desc": "Die Dampfleitung ist mit dem hitzefesten Nanopolymer-Band nahtlos abgedichtet."}},
+            {"type": "quest_start", "id": "biosphere_pressure"},
+            {"type": "quest_update", "quest_update": {"id": "biosphere_pressure", "stage": 1}},
+            {"type": "message", "message": "Das Leck ist vollständig versiegelt."},
+        ],
+    },
+    {
+        "id": "event_biosphere_stabilized",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "valve_calibrated"},
+                {"type": "knowledge", "value": "steam_fixed"},
+            ],
+        },
+        "effects": [
             {"type": "set_npc_state", "npc": "dr_vance", "value": "relieved"},
+            {"type": "quest_start", "id": "biosphere_pressure"},
             {"type": "quest_update", "quest_update": {"id": "biosphere_pressure", "stage": 2}},
-            {"type": "message", "message": "Das Leck ist vollständig versiegelt. Endlich kehrt Ruhe im Biosphären-Trakt ein."},
+            {"type": "message", "message": "Ventil und Dampfleitung sind stabilisiert. Endlich kehrt Ruhe im Biosphären-Trakt ein."},
         ],
     },
     {

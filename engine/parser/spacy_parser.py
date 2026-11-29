@@ -29,7 +29,7 @@ class SpacyParser:
         # Bewegung
         "gehen": "move", "laufen": "move", "rennen": "move", "betreten": "move",
         "klettern": "climb", "erklimmen": "climb",
-        "steigen": "move", "kriechen": "move", "wandern": "move",
+        "steigen": "climb", "kriechen": "climb", "wandern": "move",
         
         # Exploration
         "schauen": "look", "ansehen": "look", "betrachten": "look", "untersuchen": "look",
@@ -91,6 +91,8 @@ class SpacyParser:
                 return str(direction)
         return None
 
+    _NLP_CACHE: dict[str, Any] = {}
+
     def __init__(self, game: GameState) -> None:
         self.game: GameState = game
         self.available: bool = False
@@ -102,8 +104,14 @@ class SpacyParser:
 
         try:
             for model_name in ("de_core_news_md", "de_core_news_sm"):
+                if model_name in SpacyParser._NLP_CACHE:
+                    self.nlp = SpacyParser._NLP_CACHE[model_name]
+                    self.available = True
+                    break
                 try:
-                    self.nlp = spacy.load(model_name)
+                    loaded = spacy.load(model_name)
+                    SpacyParser._NLP_CACHE[model_name] = loaded
+                    self.nlp = loaded
                     self.available = True
                     logger.info("Spacy NLP Engine geladen: %s", model_name)
                     break
@@ -123,12 +131,19 @@ class SpacyParser:
             return
 
         if self.game.disambiguation or self.game.pending_interaction:
-            words = user_input.lower().strip().split()
+            words = [
+                w.strip(".,!?;:")
+                for w in user_input.lower().strip().split()
+                if w.strip(".,!?;:")
+            ]
             if words:
                 ActionDispatcher.dispatch(self.game, words[0], words[1:])
             return
 
         cleaned_input = user_input.strip()
+        if cleaned_input == "?":
+            ActionDispatcher.dispatch(self.game, "help", [])
+            return
         single_words = cleaned_input.lower().rstrip(".,!?;:").split()
         if len(single_words) == 1:
             direction_cmd = self._match_direction(single_words[0])
@@ -142,19 +157,30 @@ class SpacyParser:
 
         doc = self.nlp(cleaned_input)
 
-        # 1. Hauptverb finden: Zuerst prüfen, ob ein Token direkt einem bekannten Verb entspricht
-        # (da Spacy deutsche Imperative am Satzanfang wie "untersuche" oder "repariere" oft als ADJ taggt)
+        # 1. Hauptverb finden: Zuerst VERB/AUX/ROOT-Tokens prüfen, damit Nomen-Aliase
+        # wie "karte" in "die karte nehmen" nicht das eigentliche Verb verdrängen.
         main_verb_token: Any = None
         engine_cmd: str | None = None
 
         for token in doc:
-            lemma = self._safe_lemma(token)
-            raw_text = token.text.lower()
-            matched = self._match_vocab_verb(lemma) or self._match_vocab_verb(raw_text)
-            if matched:
-                main_verb_token = token
-                engine_cmd = matched
-                break
+            if token.pos_ in {"VERB", "AUX"} or token.dep_ == "ROOT":
+                lemma = self._safe_lemma(token)
+                raw_text = token.text.lower()
+                matched = self._match_vocab_verb(lemma) or self._match_vocab_verb(raw_text)
+                if matched:
+                    main_verb_token = token
+                    engine_cmd = matched
+                    break
+
+        if not main_verb_token:
+            for token in doc:
+                lemma = self._safe_lemma(token)
+                raw_text = token.text.lower()
+                matched = self._match_vocab_verb(lemma) or self._match_vocab_verb(raw_text)
+                if matched:
+                    main_verb_token = token
+                    engine_cmd = matched
+                    break
 
         if not main_verb_token:
             for token in doc:

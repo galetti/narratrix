@@ -52,7 +52,8 @@ class Resolver:
 
     @staticmethod
     def normalize_term(text: str) -> str:
-        return text.lower().replace("-", " ").replace("_", " ").strip()
+        cleaned = text.lower().replace(".", "").replace("-", " ").replace("_", " ")
+        return " ".join(cleaned.split())
 
     @staticmethod
     def _collect_candidates(game: GameState, location_filter: str | None) -> list[dict[str, Any]]:
@@ -64,6 +65,8 @@ class Resolver:
 
         def add_contents_of(container_list: list[ObjectData], check_open: bool = True) -> None:
             for obj in container_list:
+                if obj.get('linked_exit'):
+                    continue
                 if obj.get('type') in [TYPE_CONTAINER, TYPE_SURFACE]:
                     obj_id = obj.get(ATTR_ID)
                     if obj_id in visited_containers:
@@ -112,11 +115,13 @@ class Resolver:
         location_filter: str | None = None,
         verb: str = 'unknown',
     ) -> dict[str, Any] | None:
-        if not search_words: 
-            return None 
-        
+        if not search_words:
+            return None
+
+        effective_words = Resolver.clean_args(search_words) or search_words
+
         # 1. Schneller Pfad: Lokale Suche OHNE Autokorrektur
-        search_query = Resolver.normalize_term(" ".join(search_words))
+        search_query = Resolver.normalize_term(" ".join(effective_words))
         candidates = Resolver._collect_candidates(game, location_filter)
         
         exact_matches: list[dict[str, Any]] = []
@@ -139,32 +144,42 @@ class Resolver:
             if len(matches) == 1: return matches[0]
             raise AmbiguityError(matches, search_words)
 
-        # 2. Langsamer Pfad: Autokorrektur & Globale Suche
-        # Wird nur ausgeführt, wenn der Spieler sich vertippt hat oder Quatsch eingibt.
-        
-        # Globale Begriffsliste aufbauen (Teuer!)
-        known_terms: set[str] = set()
+        # 2. Langsamer Pfad: Autokorrektur & lokale Begriffe zuerst, dann globale Suche
+        local_terms: set[str] = set()
+        for cand in candidates:
+            local_terms.add(Resolver.normalize_term(cand[ATTR_NAME]))
+            for a in cand.get(ATTR_ALIASES, []):
+                local_terms.add(Resolver.normalize_term(a))
+
+        known_terms: set[str] = set(local_terms)
         for obj in game.objects.values():
-             known_terms.add(Resolver.normalize_term(obj[ATTR_NAME]))
-             for a in obj.get(ATTR_ALIASES, []): known_terms.add(Resolver.normalize_term(a))
-        
+            known_terms.add(Resolver.normalize_term(obj[ATTR_NAME]))
+            for a in obj.get(ATTR_ALIASES, []):
+                known_terms.add(Resolver.normalize_term(a))
         for npc in game.npcs:
-             known_terms.add(Resolver.normalize_term(npc[ATTR_NAME]))
-             for a in npc.get(ATTR_ALIASES, []): known_terms.add(Resolver.normalize_term(a))
-             
-        # Difflib Fuzzy Match
+            known_terms.add(Resolver.normalize_term(npc[ATTR_NAME]))
+            for a in npc.get(ATTR_ALIASES, []):
+                known_terms.add(Resolver.normalize_term(a))
+
         corrected_query: str | None = None
-        fuzzy_matches = difflib.get_close_matches(search_query, list(known_terms), n=1, cutoff=0.7)
-        
+        fuzzy_matches = difflib.get_close_matches(
+            search_query, sorted(local_terms), n=1, cutoff=0.7
+        ) or difflib.get_close_matches(search_query, sorted(known_terms), n=1, cutoff=0.7)
+
         if fuzzy_matches:
             corrected_query = fuzzy_matches[0]
-            # Jetzt suchen wir mit dem korrigierten Begriff erneut in den LOKALEN Kandidaten
+            fuzzy_exact: list[dict[str, Any]] = []
+            fuzzy_sub: list[dict[str, Any]] = []
             for cand in candidates:
                 cand_name = Resolver.normalize_term(cand[ATTR_NAME])
                 cand_aliases = [Resolver.normalize_term(a) for a in cand.get(ATTR_ALIASES, [])]
-                
-                if corrected_query in cand_name or any(corrected_query in a for a in cand_aliases):
-                    if cand not in matches: matches.append(cand)
+                if corrected_query == cand_name or corrected_query in cand_aliases:
+                    if cand not in fuzzy_exact:
+                        fuzzy_exact.append(cand)
+                elif corrected_query in cand_name or any(corrected_query in a for a in cand_aliases):
+                    if cand not in fuzzy_sub:
+                        fuzzy_sub.append(cand)
+            matches = fuzzy_exact or fuzzy_sub
         
         # 3. Ergebnis Auswertung
         if len(matches) == 0:
@@ -189,7 +204,8 @@ class Resolver:
     @staticmethod
     def find_mentioned_npc(game: GameState, words: list[str]) -> NPCData | None:
         """Spezifische NPC Suche für Dialoge."""
-        query = Resolver.normalize_term(" ".join(words))
+        cleaned = Resolver.clean_args(words) or words
+        query = Resolver.normalize_term(" ".join(cleaned))
         if not query:
             return None
         local_npcs = [n for n in game.npcs if n["location"] == game.location]
@@ -198,7 +214,13 @@ class Resolver:
         ]
         searchable_npcs = local_npcs + remote_npcs
 
-        # 1. Schnellsuche
+        # 1. Exakter Name/Alias zuerst, dann Substring
+        for npc in searchable_npcs:
+            n_name = Resolver.normalize_term(npc[ATTR_NAME])
+            n_aliases = [Resolver.normalize_term(a) for a in npc.get(ATTR_ALIASES, [])]
+            if query == n_name or query in n_aliases:
+                return npc
+
         for npc in searchable_npcs:
             n_name = Resolver.normalize_term(npc[ATTR_NAME])
             n_aliases = [Resolver.normalize_term(a) for a in npc.get(ATTR_ALIASES, [])]

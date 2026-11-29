@@ -28,18 +28,18 @@ NPCS: list[NPCData] = [
                     ),
                     "effect": {"type": "trigger_event", "id": "event_quest_start"},
                 },
+            },
+            "waiting": {
+                "greeting": "Hörst du das laute Zischen von oben? Der Druck steigt weiter – beeil dich!",
                 "solution": {
                     "label": "Ich kümmere mich um Ventil und Leitung.",
                     "text": (
-                        "Danke! Klettere über die Service-Leiter auf Ebene 1. Mit deinem Omni-Tool kannst du das Ventil entlasten. "
+                        "Danke! Klettere über die Service-Leiter auf Ebene 2. Mit deinem Omni-Tool kannst du das Ventil entlasten. "
                         "Für das Leck brauchst du hitzefestes Dichtungsband – in deinem Quartier 4B müsste noch welches im Wandspind liegen!"
                     ),
                     "condition": "ep2_quest_started",
                 },
-            },
-            "waiting": {
-                "greeting": "Hörst du das laute Zischen von oben? Der Druck steigt weiter – beeil dich!",
-                "default": "Klettere auf Ebene 1, justiere das Überdruckventil mit dem Omni-Tool und versiegele das Leck mit Dichtungsband!",
+                "default": "Klettere auf Ebene 2, justiere das Überdruckventil mit dem Omni-Tool und versiegele das Leck mit Dichtungsband!",
             },
             "relieved": {
                 "greeting": "Unglaublich, Thorne! Die Druckkurve ist wieder im grünen Bereich. Das Zischen hat aufgehört.",
@@ -66,6 +66,8 @@ NPCS: list[NPCData] = [
         "level": 0,
         "state": "cleaning",
         "behavior_id": "idle",
+        "img": "bot_scrubber",
+        "personality": "Pedantic, cheerful floor-cleaning maintenance drone obsessed with dust particle counts.",
         "dialogue": {
             "cleaning": {
                 "greeting": "SUMM. BEEP. Status: Lounge-Boden zu 98.4% partikelfrei. Bitte keine Notrationen krümeln.",

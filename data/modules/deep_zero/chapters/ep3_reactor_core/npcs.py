@@ -14,6 +14,7 @@ NPCS: list[NPCData] = [
         "level": 0,
         "state": "urgent",
         "behavior_id": "idle",
+        "img": "face_aris_alert",
         "personality": "Focused, urgent chief engineer fighting against time to save the dark-matter reactor.",
         "dialogue": {
             "urgent": {
@@ -28,6 +29,9 @@ NPCS: list[NPCData] = [
                     ),
                     "effect": {"type": "trigger_event", "id": "event_quest_start"},
                 },
+            },
+            "waiting": {
+                "greeting": "Die Reaktortemperatur ist immer noch im roten Bereich! Bring den Kühlkanister mit den Isolierhandschuhen auf Ebene 2!",
                 "solution": {
                     "label": "Ich starte die Notkühlung.",
                     "text": (
@@ -37,9 +41,6 @@ NPCS: list[NPCData] = [
                     ),
                     "condition": "ep3_quest_started",
                 },
-            },
-            "waiting": {
-                "greeting": "Die Reaktortemperatur ist immer noch im roten Bereich! Bring den Kühlkanister mit den Isolierhandschuhen auf Ebene 2!",
                 "default": "Isolierhandschuhe aus dem Wandfach, Kühlkanister aus dem Lager holen, in die Reaktorkammer gehen, auf Ebene 2 klettern und einkoppeln!",
             },
             "celebrating": {
@@ -67,6 +68,7 @@ NPCS: list[NPCData] = [
         "level": 0,
         "state": "alert",
         "behavior_id": "idle",
+        "personality": "Stoic, protocol-driven armored hazard-containment droid guarding reactor access.",
         "dialogue": {
             "alert": {
                 "greeting": "BEEP. WARNUNG: Reaktor-Containment aktiv. Autorisierungschip von Dr. Vance bestätigt. Zutritt gewährt.",

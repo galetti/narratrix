@@ -2,9 +2,42 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import dataclass
 from typing import Any
 
 ColorTuple = tuple[int, int, int]
+
+
+@dataclass(frozen=True)
+class Theme:
+    """Immutable snapshot of a GUI color and typography theme."""
+
+    name: str
+    color_bg: ColorTuple
+    color_panel: ColorTuple
+    color_ui_border: ColorTuple
+    color_text: ColorTuple
+    color_text_dim: ColorTuple
+    color_accent: ColorTuple
+    color_accent_dim: ColorTuple
+    color_alert: ColorTuple
+    color_input: ColorTuple
+    color_loading: ColorTuple
+    color_user_echo: ColorTuple
+    color_dialogue_border: ColorTuple
+    color_info: ColorTuple
+    color_selection: ColorTuple
+    color_game_over_bg: ColorTuple
+    color_game_over_text: ColorTuple
+    font_size_log: int
+    font_size_header: int
+    font_size_game_over: int
+    scene_height_ratio: float
+    input_height: int
+    padding: int
+    cursor_blink_speed: int
+    scroll_speed_mouse: int
+    scroll_speed_key: int
 
 DEFAULT_THEME: dict[str, Any] = {
     "name": "default",
@@ -123,13 +156,32 @@ SCROLL_SPEED_KEY: int = DEFAULT_THEME["scroll_speed_key"]
 ACTIVE_THEME: dict[str, Any] = copy.deepcopy(DEFAULT_THEME)
 
 
+def _clamp_channel(value: int) -> int:
+    return max(0, min(255, value))
+
+
 def _parse_color(val: Any, default: ColorTuple) -> ColorTuple:
-    if isinstance(val, (tuple, list)) and len(val) >= 3:
-        return (int(val[0]), int(val[1]), int(val[2]))
-    if isinstance(val, str) and val.startswith("#") and len(val) in (7, 4):
-        if len(val) == 7:
-            return (int(val[1:3], 16), int(val[3:5], 16), int(val[5:7], 16))
-        return (int(val[1] * 2, 16), int(val[2] * 2, 16), int(val[3] * 2, 16))
+    try:
+        if isinstance(val, (tuple, list)) and len(val) >= 3:
+            return (
+                _clamp_channel(int(val[0])),
+                _clamp_channel(int(val[1])),
+                _clamp_channel(int(val[2])),
+            )
+        if isinstance(val, str) and val.startswith("#") and len(val) in (7, 4):
+            if len(val) == 7:
+                return (
+                    _clamp_channel(int(val[1:3], 16)),
+                    _clamp_channel(int(val[3:5], 16)),
+                    _clamp_channel(int(val[5:7], 16)),
+                )
+            return (
+                _clamp_channel(int(val[1] * 2, 16)),
+                _clamp_channel(int(val[2] * 2, 16)),
+                _clamp_channel(int(val[3] * 2, 16)),
+            )
+    except (TypeError, ValueError):
+        return default
     return default
 
 
@@ -156,11 +208,12 @@ def set_active_theme(custom: dict[str, Any] | str | None = None) -> dict[str, An
         for key, val in custom.items():
             if key in ("preset",):
                 continue
-            color_key = key if key.startswith("color_") else f"color_{key}"
+            normalized_key = "color_panel" if key in ("color_panel_bg", "panel_bg") else key
+            color_key = normalized_key if normalized_key.startswith("color_") else f"color_{normalized_key}"
             if color_key in base and isinstance(base[color_key], tuple):
                 base[color_key] = _parse_color(val, base[color_key])
-            elif key in base:
-                base[key] = val
+            elif normalized_key in base:
+                base[normalized_key] = val
     else:
         base = copy.deepcopy(DEFAULT_THEME)
 
@@ -190,8 +243,40 @@ def set_active_theme(custom: dict[str, Any] | str | None = None) -> dict[str, An
     SCENE_HEIGHT_RATIO = float(base["scene_height_ratio"])
     INPUT_HEIGHT = int(base["input_height"])
     PADDING = int(base["padding"])
-    CURSOR_BLINK_SPEED = int(base["cursor_blink_speed"])
+    CURSOR_BLINK_SPEED = max(1, int(base["cursor_blink_speed"]))
     SCROLL_SPEED_MOUSE = int(base["scroll_speed_mouse"])
     SCROLL_SPEED_KEY = int(base["scroll_speed_key"])
 
     return ACTIVE_THEME
+
+
+def get_active_theme() -> Theme:
+    """Return an immutable Theme dataclass snapshot of the active theme."""
+    return Theme(
+        name=str(ACTIVE_THEME.get("name", "default")),
+        color_bg=COLOR_BG,
+        color_panel=COLOR_PANEL_BG,
+        color_ui_border=COLOR_UI_BORDER,
+        color_text=COLOR_TEXT,
+        color_text_dim=COLOR_TEXT_DIM,
+        color_accent=COLOR_ACCENT,
+        color_accent_dim=COLOR_ACCENT_DIM,
+        color_alert=COLOR_ALERT,
+        color_input=COLOR_INPUT,
+        color_loading=COLOR_LOADING,
+        color_user_echo=COLOR_USER_ECHO,
+        color_dialogue_border=COLOR_DIALOGUE_BORDER,
+        color_info=COLOR_INFO,
+        color_selection=COLOR_SELECTION,
+        color_game_over_bg=COLOR_GAME_OVER_BG,
+        color_game_over_text=COLOR_GAME_OVER_TEXT,
+        font_size_log=FONT_SIZE_LOG,
+        font_size_header=FONT_SIZE_HEADER,
+        font_size_game_over=FONT_SIZE_GAME_OVER,
+        scene_height_ratio=SCENE_HEIGHT_RATIO,
+        input_height=INPUT_HEIGHT,
+        padding=PADDING,
+        cursor_blink_speed=CURSOR_BLINK_SPEED,
+        scroll_speed_mouse=SCROLL_SPEED_MOUSE,
+        scroll_speed_key=SCROLL_SPEED_KEY,
+    )

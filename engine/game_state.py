@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import random
 import re
 import threading
 from typing import Any
@@ -52,6 +53,7 @@ class GameState:
         self.config: dict[str, Any] = config
         self.silent: bool = silent
         self.lock: threading.RLock = threading.RLock()
+        self.rng: random.Random = random.Random()
 
         self.time: int = 0
         self.logs: list[LogEntry] = []
@@ -78,14 +80,14 @@ class GameState:
         self.location: str = start_room if start_room in self.rooms else LOC_VOID
         self.visit_room(self.location)
 
+        if transfer_state:
+            self.apply_transfer_state(transfer_state)
+
         for npc in self.npcs:
             self._prepare_npc_state(npc)
         for obj in self.objects.values():
             obj.setdefault(ATTR_TEMP, 20)
             obj.setdefault(ATTR_MATTER, MATTER_SOLID)
-
-        if transfer_state:
-            self.apply_transfer_state(transfer_state)
 
         self.effects: EffectProcessor = EffectProcessor(self)
         self.dialogue_system: DialogueSystem = DialogueSystem(self)
@@ -98,6 +100,11 @@ class GameState:
         self.quests.load_definitions(config.get("quests", {}))
         self.events: EventManager = EventManager(self)
         self.events.load_events(self.matrix + self.dynamic_events)
+        if transfer_state:
+            fired_ids = set(transfer_state.get("fired_common_event_ids", []))
+            for event in self.events.events:
+                if event.get("id") in fired_ids:
+                    event["triggered"] = True
 
         if not self.silent:
             self.events.update()
@@ -116,11 +123,18 @@ class GameState:
                 if location == LOC_INVENTORY:
                     held.append(copy.deepcopy(obj))
 
+            fired_ids = [
+                str(ev["id"])
+                for ev in self.events.events
+                if ev.get("triggered") and ev.get("id")
+            ]
             return {
-                "knowledge": set(self.knowledge),
+                "knowledge": sorted(self.knowledge),
                 "time": self.time,
                 "stability": self.stability,
                 "inventory_objects": held,
+                "fired_common_event_ids": fired_ids,
+                "recent_logs": list(self.logs[-5:]),
             }
 
     def apply_transfer_state(self, transfer_state: dict[str, Any]) -> None:
@@ -130,12 +144,28 @@ class GameState:
             self.knowledge = set(transfer_state.get("knowledge", set()))
             self.time = int(transfer_state.get("time", self.time))
             self.stability = float(transfer_state.get("stability", self.stability))
+            for entry in transfer_state.get("recent_logs", []):
+                if isinstance(entry, dict) and "text" in entry:
+                    self.logs.append(copy.deepcopy(entry))  # type: ignore[arg-type]
             for old_item in transfer_state.get("inventory_objects", []):
-                item_id = old_item["id"]
+                item_id = old_item.get("id")
+                if not item_id:
+                    continue
                 if item_id in self.objects:
                     target_obj = self.objects[item_id]
+                    if target_obj.get("type") == "fixture":
+                        continue
                     target_obj["location"] = old_item.get("location", LOC_INVENTORY)
-                    for state_key in ("is_open", "is_locked", "state", "count", ATTR_TEMP):
+                    for state_key in (
+                        "is_open",
+                        "is_locked",
+                        "state",
+                        "count",
+                        ATTR_TEMP,
+                        ATTR_NAME,
+                        ATTR_DESC,
+                        "jammed",
+                    ):
                         if state_key in old_item:
                             target_obj[state_key] = copy.deepcopy(old_item[state_key])  # type: ignore[literal-required]
                 else:
@@ -178,52 +208,57 @@ class GameState:
                 npc[key] = copy.deepcopy(value)  # type: ignore[literal-required]
 
     def set_npc_state(self, npc: NPCData, new_state: str | None) -> None:
-        if npc.get("states") and new_state not in npc["states"]:
-            raise ValueError(f"NPC '{npc.get('id')}': Zustand '{new_state}' fehlt.")
-        if new_state is not None:
-            npc["state"] = new_state
-        self._hydrate_npc(npc)
+        with self.lock:
+            if npc.get("states") and new_state not in npc["states"]:
+                raise ValueError(f"NPC '{npc.get('id')}': Zustand '{new_state}' fehlt.")
+            if new_state is not None:
+                npc["state"] = new_state
+            self._hydrate_npc(npc)
 
     def clone(self) -> GameState:
-        clone = GameState(self.config, silent=True)
-        if not clone.deserialize_state(self.serialize_state(), allow_chapter_mismatch=False):
-            raise ValueError("GameState konnte nicht geklont werden.")
-        clone.silent = True
-        return clone
+        with self.lock:
+            clone = GameState(self.config, silent=True)
+            clone.rng = random.Random(self.rng.randrange(1 << 30))
+            if not clone.deserialize_state(self.serialize_state(), allow_chapter_mismatch=False):
+                raise ValueError("GameState konnte nicht geklont werden.")
+            clone.silent = True
+            return clone
 
     def visit_room(self, room_id: str) -> None:
-        if room_id in self.rooms:
-            self.rooms[room_id]["visited"] = True
+        with self.lock:
+            if room_id in self.rooms:
+                self.rooms[room_id]["visited"] = True
 
     def render_room_desc(self, room_id: str) -> str:
-        if self.hidden_in:
-            container = self.objects.get(self.hidden_in)
-            name = container[ATTR_NAME] if container else Texts.STATE_HIDDEN_CONTAINER_FALLBACK
-            return Texts.STATE_HIDDEN_DESC.format(name=name)
+        with self.lock:
+            if self.hidden_in:
+                container = self.objects.get(self.hidden_in)
+                name = container[ATTR_NAME] if container else Texts.STATE_HIDDEN_CONTAINER_FALLBACK
+                return Texts.STATE_HIDDEN_DESC.format(name=name)
 
-        room = self.rooms.get(room_id)
-        if not room:
-            return f"ERROR: Raum '{room_id}' nicht gefunden."
+            room = self.rooms.get(room_id)
+            if not room:
+                return f"ERROR: Raum '{room_id}' nicht gefunden."
 
-        def replace_match(match: re.Match[str]) -> str:
-            key = match.group(1)
-            obj = self.objects.get(key)
-            if obj:
-                display = obj[ATTR_NAME]
-                if obj.get("state") == STATE_SABOTAGED:
-                    display += Texts.STATE_TAG_SABOTAGED
-                elif obj.get("state") == STATE_BROKEN:
-                    display += Texts.STATE_TAG_BROKEN
-                elif obj.get("type") == "container":
-                    display += Texts.STATE_TAG_OPEN if obj.get("is_open") else Texts.STATE_TAG_CLOSED
-                return display
-            target_room = self.rooms.get(key)
-            return target_room[ATTR_NAME] if target_room else f"ERROR:{key}"
+            def replace_match(match: re.Match[str]) -> str:
+                key = match.group(1)
+                obj = self.objects.get(key)
+                if obj:
+                    display = obj[ATTR_NAME]
+                    if obj.get("state") == STATE_SABOTAGED:
+                        display += Texts.STATE_TAG_SABOTAGED
+                    elif obj.get("state") == STATE_BROKEN:
+                        display += Texts.STATE_TAG_BROKEN
+                    elif obj.get("type") == "container":
+                        display += Texts.STATE_TAG_OPEN if obj.get("is_open") else Texts.STATE_TAG_CLOSED
+                    return display
+                target_room = self.rooms.get(key)
+                return target_room[ATTR_NAME] if target_room else f"ERROR:{key}"
 
-        description = re.sub(r"\{(\w+)\}", replace_match, room.get(ATTR_DESC, ""))
-        if self.elevation > 0:
-            description += Texts.STATE_ELEVATION_NOTE.format(level=self.elevation)
-        return description
+            description = re.sub(r"\{(\w+)\}", replace_match, room.get(ATTR_DESC, ""))
+            if self.elevation > 0:
+                description += Texts.STATE_ELEVATION_NOTE.format(level=self.elevation)
+            return description
 
     def log(self, type_str: str, text: Any) -> None:
         if self.silent:
@@ -290,24 +325,29 @@ class GameState:
             }
 
     def get_room(self, room_id: str) -> RoomData | None:
-        return self.rooms.get(room_id)
+        with self.lock:
+            return self.rooms.get(room_id)
 
     def add_knowledge(self, fact_id: str) -> bool:
-        if fact_id in self.knowledge:
-            return False
-        self.knowledge.add(fact_id)
-        return True
+        with self.lock:
+            if fact_id in self.knowledge:
+                return False
+            self.knowledge.add(fact_id)
+            return True
 
     def perform_combine(
         self, item1_name: str, item2_name: str, verb: str = "use"
     ) -> CraftResult:
-        return self.crafting.perform_combine(item1_name, item2_name, verb)
+        with self.lock:
+            return self.crafting.perform_combine(item1_name, item2_name, verb)
 
     def find_path(self, start: str, target: str) -> list[str] | None:
-        return self.pathfinder.find_path(start, target)
+        with self.lock:
+            return self.pathfinder.find_path(start, target)
 
     def get_direction_to(self, target_room_id: str) -> str | None:
-        return self.pathfinder.get_direction_to(self.location, target_room_id)
+        with self.lock:
+            return self.pathfinder.get_direction_to(self.location, target_room_id)
 
     def tick(self, minutes: int) -> None:
         if minutes <= 0:
@@ -375,8 +415,13 @@ class GameState:
         self, data: dict[str, Any], allow_chapter_mismatch: bool = False
     ) -> bool:
         with self.lock:
+            old_quest_states = copy.deepcopy(self.quests.states)
             try:
+                if not isinstance(data, dict):
+                    raise ValueError("Spielstand muss ein JSON-Objekt sein.")
                 meta = data.get("meta", {})
+                if not isinstance(meta, dict):
+                    raise ValueError("Metadaten im Spielstand fehlen oder sind ungültig.")
                 if meta.get("schema_version") != SAVE_SCHEMA_VERSION:
                     raise ValueError(
                         f"Saveformat {meta.get('schema_version')} wird nicht unterstützt "
@@ -394,47 +439,96 @@ class GameState:
                         f"Spielstand gehört zu '{saved_chapter}', nicht zu '{current_chapter}'."
                     )
 
-                rooms = copy.deepcopy(data["rooms"])
-                location = data["location"]
-                if location not in rooms:
-                    raise ValueError(f"Gespeicherter Raum '{location}' fehlt.")
+                raw_rooms = data["rooms"]
+                raw_objects = data["objects"]
+                raw_npcs = data["npcs"]
+                if not isinstance(raw_rooms, dict) or not raw_rooms:
+                    raise ValueError("'rooms' im Spielstand ungültig.")
+                if not isinstance(raw_objects, dict):
+                    raise ValueError("'objects' im Spielstand ungültig.")
+                if not isinstance(raw_npcs, list):
+                    raise ValueError("'npcs' im Spielstand ungültig.")
 
-                self.rooms = rooms
-                self.objects = copy.deepcopy(data["objects"])
-                self.npcs = copy.deepcopy(data["npcs"])
-                self.combinations = copy.deepcopy(data.get("combinations", self.combinations))
-                self.location = location
-                self.time = int(data.get("time", 0))
-                self.stability = float(data.get("stability", 100))
-                self.elevation = int(data.get("elevation", 0))
-                self.knowledge = set(data.get("knowledge", []))
-                self.hidden_in = data.get("hidden_in")
-                self.game_over = bool(data.get("game_over", False))
+                raw_combinations = data.get("combinations", self.combinations)
+                if not isinstance(raw_combinations, list):
+                    raise ValueError("'combinations' im Spielstand ungültig.")
+                raw_events = data.get("events", [])
+                if not isinstance(raw_events, list):
+                    raise ValueError("'events' im Spielstand ungültig.")
+                raw_quests = data.get("quests", {})
+                if not isinstance(raw_quests, dict):
+                    raise ValueError("'quests' im Spielstand ungültig.")
+                raw_knowledge = data.get("knowledge", [])
+                if not isinstance(raw_knowledge, (list, set, tuple)):
+                    raise ValueError("'knowledge' im Spielstand ungültig.")
+
+                new_rooms = copy.deepcopy(raw_rooms)
+                new_location = data["location"]
+                if not isinstance(new_location, str) or new_location not in new_rooms:
+                    raise ValueError(f"Gespeicherter Raum '{new_location}' fehlt.")
+
+                new_objects = copy.deepcopy(raw_objects)
+                new_npcs = copy.deepcopy(raw_npcs)
+                new_combinations = copy.deepcopy(raw_combinations)
+                new_time = int(data.get("time", 0))
+                new_stability = float(data.get("stability", 100))
+                new_elevation = int(data.get("elevation", 0))
+                new_knowledge = set(raw_knowledge)
+                new_hidden_in = data.get("hidden_in")
+                if new_hidden_in is not None and new_hidden_in not in new_objects:
+                    raise ValueError(f"Versteck-Objekt '{new_hidden_in}' fehlt.")
+                new_game_over = bool(data.get("game_over", False))
+
+                for npc in new_npcs:
+                    if not isinstance(npc, dict):
+                        raise ValueError("NPC-Eintrag im Spielstand ungültig.")
+                    self._prepare_npc_state(npc)
+                for obj in new_objects.values():
+                    if not isinstance(obj, dict):
+                        raise ValueError("Objekt-Eintrag im Spielstand ungültig.")
+                    obj.setdefault(ATTR_TEMP, 20)
+                    obj.setdefault(ATTR_MATTER, MATTER_SOLID)
+
+                self.quests.load_save_data(raw_quests)
+
+                saved_events = {
+                    event["id"]: event
+                    for event in raw_events
+                    if isinstance(event, dict) and "id" in event
+                }
+
+                # Atomar committen, nachdem alle Validierungen bestanden wurden
+                self.rooms = new_rooms
+                self.objects = new_objects
+                self.npcs = new_npcs
+                self.combinations = new_combinations
+                self.location = new_location
+                self.time = new_time
+                self.stability = new_stability
+                self.elevation = new_elevation
+                self.knowledge = new_knowledge
+                self.hidden_in = new_hidden_in
+                self.game_over = new_game_over
                 self.pending_chapter_load = None
                 self.pending_interaction = None
                 self.disambiguation = None
                 self.dialogue_active = False
                 self.dialogue_partner = None
+                self.logs.clear()
+                self.dialogue_system._conversation_history.clear()
 
-                for npc in self.npcs:
-                    self._prepare_npc_state(npc)
-                for obj in self.objects.values():
-                    obj.setdefault(ATTR_TEMP, 20)
-                    obj.setdefault(ATTR_MATTER, MATTER_SOLID)
-
-                self.quests.load_save_data(data.get("quests", {}))
-                saved_events = {
-                    event["id"]: event
-                    for event in data.get("events", [])
-                    if isinstance(event, dict) and "id" in event
-                }
                 for event in self.events.events:
                     saved = saved_events.get(event.get("id"))
                     if saved:
                         event["triggered"] = bool(saved.get("triggered", False))
                         event["last_triggered_at"] = saved.get("last_triggered_at")
+                    else:
+                        event["triggered"] = False
+                        event["last_triggered_at"] = None
+
                 self.visit_room(self.location)
                 return True
-            except (KeyError, ValueError, TypeError) as exc:
+            except (KeyError, ValueError, TypeError, AttributeError) as exc:
+                self.quests.states = old_quest_states
                 logger.error("Laden fehlgeschlagen: %s", exc)
                 return False

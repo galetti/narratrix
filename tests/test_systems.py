@@ -965,31 +965,34 @@ class GUIModularityAndClipboardTests(unittest.TestCase):
         self.assertIn("Operation Resonanz-Kern", str(snap["active_quest_info"]))
 
     def test_headless_game_gui_lifecycle_and_selection(self) -> None:
-        os.environ["SDL_VIDEODRIVER"] = "dummy"
         import pygame
-        pygame.init()
         from main_gui import GameGUI
 
-        gui = GameGUI(show_start_menu=False)
-        # 1. Render-Zyklus ohne Fehler
-        gui.draw()
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}), patch(
+            "main_gui.copy_to_clipboard", return_value=True
+        ):
+            pygame.init()
+            try:
+                gui = GameGUI(show_start_menu=False)
+                # 1. Render-Zyklus ohne Fehler
+                gui.draw()
 
-        # 2. Kopieren ohne Auswahl -> sauberes Log
-        gui.copy_selection_or_log()
-        self.assertEqual(gui.toast_msg, "✓ In Zwischenablage kopiert")
+                # 2. Kopieren ohne Auswahl -> sauberes Log
+                gui.copy_selection_or_log()
+                self.assertEqual(gui.toast_msg, "✓ In Zwischenablage kopiert")
 
-        # 3. Textauswahl im Log
-        gui.all_render_rows = [
-            [{"text": "Zeile A", "raw": "Zeile A"}],
-            [{"text": "Zeile B", "raw": "Zeile B"}],
-            [{"text": "Zeile C", "raw": "Zeile C"}],
-        ]
-        gui.selection_start_idx = 0
-        gui.selection_end_idx = 1
-        gui.copy_selection_or_log()
-        self.assertEqual(gui.toast_msg, "✓ In Zwischenablage kopiert")
-
-        pygame.quit()
+                # 3. Textauswahl im Log
+                gui.all_render_rows = [
+                    [{"text": "Zeile A", "raw": "Zeile A"}],
+                    [{"text": "Zeile B", "raw": "Zeile B"}],
+                    [{"text": "Zeile C", "raw": "Zeile C"}],
+                ]
+                gui.selection_start_idx = 0
+                gui.selection_end_idx = 1
+                gui.copy_selection_or_log()
+                self.assertEqual(gui.toast_msg, "✓ In Zwischenablage kopiert")
+            finally:
+                pygame.quit()
 
     def test_llm_bridge_list_available_models(self) -> None:
         from types import SimpleNamespace
@@ -1040,49 +1043,846 @@ class GUIModularityAndClipboardTests(unittest.TestCase):
         from engine.handlers.system import SystemHandler
         from main_gui import GameGUI
 
-        os.environ["SDL_VIDEODRIVER"] = "dummy"
-        pygame.init()
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            pygame.init()
+            try:
+                # 1. Startmenü-Rendering & Normaler Modus
+                gui = GameGUI(show_start_menu=True)
+                self.assertEqual(gui.menu_state, "main")
+                gui.draw()
+                gui._trigger_menu_action("mode_normal")
+                self.assertIsNone(gui.menu_state)
+                self.assertFalse(gui.game.config["use_llm_dialogue"])
 
-        # 1. Startmenü-Rendering & Normaler Modus
-        gui = GameGUI(show_start_menu=True)
-        self.assertEqual(gui.menu_state, "main")
-        gui.draw()
-        gui._trigger_menu_action("mode_normal")
-        self.assertIsNone(gui.menu_state)
-        self.assertFalse(gui.game.config["use_llm_dialogue"])
+                # 2. KI-Modus: Ollama-Ergebnis anwenden, Modell wählen & starten
+                gui_ai = GameGUI(show_start_menu=True)
+                gui_ai._apply_ollama_check_result(True, ["llama3.1:8b", "gemma4:12b"])
+                self.assertEqual(gui_ai.menu_state, "ai_setup")
+                self.assertTrue(gui_ai.ollama_active)
+                gui_ai.draw()
+                gui_ai._trigger_menu_action("model:0")
+                gui_ai._trigger_menu_action("ai_start")
+                self.assertIsNone(gui_ai.menu_state)
+                self.assertTrue(gui_ai.game.config["use_llm_dialogue"])
+                self.assertEqual(gui_ai.game.config["llm_model"], "llama3.1:8b")
 
-        # 2. KI-Modus: Ollama-Ergebnis anwenden, Modell wählen & starten
-        gui_ai = GameGUI(show_start_menu=True)
-        gui_ai._apply_ollama_check_result(True, ["llama3.1:8b", "gemma4:12b"])
-        self.assertEqual(gui_ai.menu_state, "ai_setup")
-        self.assertTrue(gui_ai.ollama_active)
-        gui_ai.draw()
-        gui_ai._trigger_menu_action("model:0")
-        gui_ai._trigger_menu_action("ai_start")
-        self.assertIsNone(gui_ai.menu_state)
-        self.assertTrue(gui_ai.game.config["use_llm_dialogue"])
-        self.assertEqual(gui_ai.game.config["llm_model"], "llama3.1:8b")
+                # 3. Spiel laden über Startmenü
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    save_path = os.path.join(tmp_dir, "slot1.json")
+                    gui.game.time = 42
+                    with open(save_path, "w", encoding="utf-8") as f:
+                        json.dump(gui.game.serialize_state(), f)
 
-        # 3. Spiel laden über Startmenü
+                    saves = SystemHandler.list_saves(save_dir=tmp_dir)
+                    self.assertEqual(len(saves), 1)
+                    self.assertEqual(saves[0]["filename"], "slot1.json")
+
+                    gui_load = GameGUI(show_start_menu=True)
+                    gui_load.save_list = saves
+                    gui_load.menu_state = "load_game"
+                    gui_load.draw()
+                    gui_load._trigger_menu_action("load_selected")
+                    self.assertIsNone(gui_load.menu_state)
+                    self.assertEqual(gui_load.game.time, 42)
+            finally:
+                pygame.quit()
+
+
+class Wave0BlockerTests(unittest.TestCase):
+    def test_llm_dialogue_does_not_hold_game_lock(self) -> None:
+        import threading
+
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP1, raise_on_error=True))
+        assert cfg is not None
+        cfg["use_llm_dialogue"] = True
+        game = GameState(cfg)
+        game.location = "room_inner_corridor_north"
+
+        entered = threading.Event()
+        release = threading.Event()
+
+        def fake_call(*_args: Any, **_kwargs: Any) -> str:
+            entered.set()
+            release.wait(timeout=5.0)
+            return "Alles klar, Thorne."
+
+        with patch("engine.systems.dialogue_system.LLMBridge.call", side_effect=fake_call):
+            worker = threading.Thread(
+                target=ActionDispatcher.dispatch,
+                args=(game, "talk", ["sato"]),
+                daemon=True,
+            )
+            worker.start()
+            self.assertTrue(entered.wait(timeout=2.0))
+
+            acquired = game.lock.acquire(blocking=False)
+            self.assertTrue(acquired, "game.lock must not be held during LLMBridge.call")
+            if acquired:
+                game.lock.release()
+            snap = game.get_snapshot()
+            self.assertEqual(snap["location"], "room_inner_corridor_north")
+
+            release.set()
+            worker.join(timeout=2.0)
+            self.assertFalse(worker.is_alive())
+
+    def test_put_rejects_fixture_and_connecting_door(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        game.location = "central_hub"
+        game.objects["amplifying_glass"]["location"] = LOC_INVENTORY
+
+        ActionDispatcher.dispatch(game, "put", ["Akustik-Glas", "auf", "Werkbank"])
+        self.assertEqual(game.objects["amplifying_glass"]["location"], LOC_INVENTORY)
+
+        game.objects["anteroom_door"]["is_open"] = True
+        ActionDispatcher.dispatch(game, "put", ["Akustik-Glas", "in", "Vorraum-Tür"])
+        self.assertEqual(game.objects["amplifying_glass"]["location"], LOC_INVENTORY)
+
+    def test_break_protects_npcs_doors_and_blocks_unchecked_void(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP1, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        game.location = "room_inner_corridor_north"
+        game.objects["parents_photo"]["location"] = LOC_INVENTORY
+
+        # Normal item cannot break NPC
+        ActionDispatcher.dispatch(game, "break", ["Sato", "mit", "Foto"])
+        sato = next(n for n in game.npcs if n["id"] == "sato")
+        self.assertNotEqual(sato.get("state"), "broken")
+
+        # Self-target rejected
+        ActionDispatcher.dispatch(game, "break", ["Foto", "mit", "Foto"])
+        self.assertNotEqual(game.objects["parents_photo"].get("state"), "broken")
+
+        # Hot/on fixture cannot void a locked door via separator "in"
+        cfg0 = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg0 is not None
+        game0 = GameState(cfg0)
+        game0.location = "central_hub"
+        game0.objects["workbench"]["state"] = "on"
+        ActionDispatcher.dispatch(game0, "break", ["Vorraum-Tür", "in", "Werkbank"])
+        self.assertEqual(game0.objects["anteroom_door"]["location"], "central_hub")
+
+    def test_listen_with_amplifying_glass_blocked_by_soundproof_door(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        game.location = "central_hub"
+        game.objects["amplifying_glass"]["location"] = LOC_INVENTORY
+        game.objects["soundproof_door"]["is_open"] = False
+
+        vol = game.acoustics.get_audibility_through_neighbor(
+            "secret_lab", "central_hub", "secret_lab", tool_bonus=0.45
+        )
+        self.assertEqual(vol, 0.0)
+
+        ActionDispatcher.dispatch(
+            game, "lausche", ["an", "schallschutztür", "mit", "glas"]
+        )
+        self.assertNotIn("sabotage_plan_uncovered", game.knowledge)
+
+    def test_cyclic_repeatable_events_do_not_recurse_infinitely(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg is not None
+        cfg["events"] = [
+            {
+                "id": "evt_a",
+                "trigger": "manual",
+                "repeat": True,
+                "effects": [{"type": "trigger_event", "id": "evt_b"}],
+            },
+            {
+                "id": "evt_b",
+                "trigger": "manual",
+                "repeat": True,
+                "effects": [{"type": "trigger_event", "id": "evt_a"}],
+            },
+        ]
+        game = GameState(cfg)
+        self.assertTrue(game.events.trigger_event_by_id("evt_a"))
+
+    def test_crafting_resolves_multi_stack_resource_id_and_preserves_ambiguity(self) -> None:
+        from engine.resolver import AmbiguityError
+
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg is not None
+        cfg["objects"]["scrap_a"] = {
+            "id": "scrap_a",
+            "name": "Metallschrott A",
+            "desc": "Schrott",
+            "aliases": ["schrott", "metallschrott"],
+            "location": LOC_INVENTORY,
+            "type": "item",
+            "resource_id": "scrap_metal",
+            "is_resource": True,
+            "count": 1,
+        }
+        cfg["objects"]["scrap_b"] = {
+            "id": "scrap_b",
+            "name": "Metallschrott B",
+            "desc": "Schrott",
+            "aliases": ["schrott", "metallschrott"],
+            "location": LOC_INVENTORY,
+            "type": "item",
+            "resource_id": "scrap_metal",
+            "is_resource": True,
+            "count": 1,
+        }
+        cfg["objects"]["wire_bundle"] = {
+            "id": "wire_bundle",
+            "name": "Drahtbündel",
+            "desc": "Draht",
+            "aliases": ["draht", "drahtbündel"],
+            "location": LOC_INVENTORY,
+            "type": "item",
+        }
+        cfg["objects"]["repaired_sensor"] = {
+            "id": "repaired_sensor",
+            "name": "Reparierter Sensor",
+            "desc": "Sensor",
+            "aliases": ["sensor"],
+            "location": "void",
+            "type": "item",
+        }
+        cfg["combinations"] = [
+            {
+                "verb": "use",
+                "items": ["scrap_metal", "wire_bundle"],
+                "ingredients": {"scrap_metal": 2, "wire_bundle": 1},
+                "result": "repaired_sensor",
+            }
+        ]
+        game = GameState(cfg)
+        res = game.perform_combine("schrott", "drahtbündel")
+        self.assertTrue(res.success, res.message)
+        self.assertEqual(game.objects["repaired_sensor"]["location"], LOC_INVENTORY)
+
+        # Unrelated ambiguous items must still raise AmbiguityError
+        cfg["objects"]["key_alpha"] = {
+            "id": "key_alpha",
+            "name": "Alpha-Schlüssel",
+            "desc": "A",
+            "aliases": ["schlüssel"],
+            "location": LOC_INVENTORY,
+            "type": "item",
+        }
+        cfg["objects"]["key_beta"] = {
+            "id": "key_beta",
+            "name": "Beta-Schlüssel",
+            "desc": "B",
+            "aliases": ["schlüssel"],
+            "location": LOC_INVENTORY,
+            "type": "item",
+        }
+        game2 = GameState(cfg)
+        with self.assertRaises(AmbiguityError):
+            game2.perform_combine("schlüssel", "drahtbündel")
+
+
+class Wave1HardeningTests(unittest.TestCase):
+    def test_deserialize_state_atomic_rollback_and_event_reset(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP1, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        game.location = "room_inner_corridor_north"
+        game.time = 15
+        game.log("info", "vorher")
+        game.dialogue_system._conversation_history.append(
+            {"role": "user", "content": "alt"}
+        )
+
+        # Valid save snapshot before corruption
+        valid_save = game.serialize_state()
+
+        # Corrupt save: non-existent hidden_in should roll back atomically
+        corrupt_save = copy.deepcopy(valid_save)
+        corrupt_save["location"] = "room_cryo_depot"
+        corrupt_save["time"] = 999
+        corrupt_save["hidden_in"] = "does_not_exist"
+        self.assertFalse(game.deserialize_state(corrupt_save))
+        self.assertEqual(game.location, "room_inner_corridor_north")
+        self.assertEqual(game.time, 15)
+
+        # Trigger an event in current session, then load valid_save lacking that event
+        game.events.events[0]["triggered"] = True
+        game.events.events[0]["last_triggered_at"] = 15
+        valid_save["events"] = []
+        self.assertTrue(game.deserialize_state(valid_save))
+        self.assertFalse(game.events.events[0]["triggered"])
+        self.assertIsNone(game.events.events[0]["last_triggered_at"])
+        self.assertEqual(game.dialogue_system._conversation_history, [])
+        self.assertEqual(game.logs, [])
+
+    def test_system_handler_rejects_non_dict_json_and_reserved_windows_names(self) -> None:
+        import json
+        import tempfile
+        from engine.handlers.system import SystemHandler
+
+        for bad_name in ("CON", "nul", "COM1", "LPT9"):
+            with self.assertRaises(ValueError):
+                SystemHandler._save_filename([bad_name])
+
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
         with tempfile.TemporaryDirectory() as tmp_dir:
-            save_path = os.path.join(tmp_dir, "slot1.json")
-            gui.game.time = 42
-            with open(save_path, "w", encoding="utf-8") as f:
-                json.dump(gui.game.serialize_state(), f)
+            save_path = os.path.join(tmp_dir, "bad_list.json")
+            with open(save_path, "w", encoding="utf-8") as handle:
+                json.dump([1, 2, 3], handle)
+            with patch.object(SystemHandler, "get_save_dir", return_value=tmp_dir):
+                SystemHandler.load(game, ["bad_list"])
+            self.assertTrue(any(e["type"] == "error" for e in game.logs))
 
-            saves = SystemHandler.list_saves(save_dir=tmp_dir)
-            self.assertEqual(len(saves), 1)
-            self.assertEqual(saves[0]["filename"], "slot1.json")
+    def test_dialogue_option_effects_plural_executed(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP1, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        sato = next(n for n in game.npcs if n["id"] == "sato")
+        game.dialogue_active = True
+        game.dialogue_partner = sato
+        entry: dict[str, Any] = {
+            "label": "Plural Test",
+            "text": "Notiert.",
+            "effects": [{"type": "learn", "fact": "plural_effect_ok"}],
+        }
+        game.dialogue_system.handle_selection(entry, topic_key="plural")
+        self.assertIn("plural_effect_ok", game.knowledge)
 
-            gui_load = GameGUI(show_start_menu=True)
-            gui_load.save_list = saves
-            gui_load.menu_state = "load_game"
-            gui_load.draw()
-            gui_load._trigger_menu_action("load_selected")
-            self.assertIsNone(gui_load.menu_state)
-            self.assertEqual(gui_load.game.time, 42)
+    def test_schema_validates_runtime_refs_and_validator_runs_quest_graph(self) -> None:
+        from engine.schema import ConfigurationError, validate_game_config
+        import tools.validator as validator_mod
 
-        pygame.quit()
+        base_cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert base_cfg is not None
+
+        # 1. Self-nested object
+        c1 = copy.deepcopy(base_cfg)
+        c1["objects"]["amplifying_glass"]["location"] = "amplifying_glass"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(c1)
+
+        # 2. Invalid key_id
+        c2 = copy.deepcopy(base_cfg)
+        c2["objects"]["soundproof_door"]["key_id"] = "missing_key"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(c2)
+
+        # 3. Empty outcomes: {}
+        c3 = copy.deepcopy(base_cfg)
+        first_q = next(iter(c3["quests"].values()))
+        first_q["outcomes"] = {}
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(c3)
+
+        # 4. set_npc_state without context npc at event level
+        c4 = copy.deepcopy(base_cfg)
+        c4["events"].append(
+            {
+                "id": "bad_evt",
+                "trigger": "manual",
+                "effects": [{"type": "set_npc_state", "value": "idle"}],
+            }
+        )
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(c4)
+
+        # 5. validator.validate_integrity fails on broken quest graph (unreachable stage 1)
+        broken_graph_cfg = copy.deepcopy(base_cfg)
+        broken_graph_cfg["quests"]["broken_q"] = {
+            "title": "Broken",
+            "desc": "Broken",
+            "stages": {0: "Start", 1: "Unreachable", 2: "End"},
+            "transitions": {0: [2], 1: [], 2: []},
+            "completion_stage": 2,
+        }
+        with patch("tools.validator.StoryLoader.load_chapter", return_value=broken_graph_cfg):
+            rc = validator_mod.validate_integrity("dummy")
+        self.assertEqual(rc, 1)
+
+    def test_clipboard_platform_commands_mocked(self) -> None:
+        import subprocess
+
+        fake_ok = subprocess.CompletedProcess(args=[], returncode=0)
+
+        with patch("engine.ui.config.sys.platform", "win32"), patch(
+            "engine.ui.config.subprocess.run", return_value=fake_ok
+        ) as mock_run:
+            self.assertTrue(copy_to_clipboard("ÄÖÜß"))
+            kwargs = mock_run.call_args.kwargs
+            self.assertEqual(kwargs["input"], "ÄÖÜß".encode("utf-16"))
+            self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
+            self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
+
+        with patch("engine.ui.config.sys.platform", "linux"), patch.dict(
+            os.environ, {}, clear=True
+        ), patch("engine.ui.config.subprocess.run", return_value=fake_ok) as mock_run:
+            self.assertTrue(copy_to_clipboard("Linux"))
+            self.assertEqual(mock_run.call_args.args[0], ["xclip", "-selection", "clipboard"])
+            self.assertEqual(mock_run.call_args.kwargs["stdout"], subprocess.DEVNULL)
+
+        with patch("engine.ui.config.sys.platform", "darwin"), patch(
+            "engine.ui.config.subprocess.run", return_value=fake_ok
+        ) as mock_run:
+            self.assertTrue(copy_to_clipboard("Mac"))
+            self.assertEqual(mock_run.call_args.args[0], ["pbcopy"])
+
+    def test_gui_ollama_probe_cancel_and_session_token(self) -> None:
+        import pygame
+        from main_gui import GameGUI
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            try:
+                gui = GameGUI(show_start_menu=True)
+                gui.menu_state = "ai_checking"
+                probe_id = gui._ollama_probe_id
+                gui._trigger_menu_action("back")
+                self.assertEqual(gui.menu_state, "main")
+
+                # Stale probe result must be ignored
+                gui.ollama_check_queue.put((probe_id, True, ["gemma4:12b"]))
+                gui.update()
+                self.assertEqual(gui.menu_state, "main")
+
+                # Stale session DONE token must not clear is_processing
+                gui.load_game_chapter(EP0, run_initial_look=False)
+                gui.is_processing = True
+                gui.result_queue.put((gui._session_id - 1, "DONE"))
+                gui.handle_events()
+                self.assertTrue(gui.is_processing)
+
+                gui.result_queue.put((gui._session_id, "DONE"))
+                gui.handle_events()
+                self.assertFalse(gui.is_processing)
+            finally:
+                pygame.quit()
+
+    def test_llm_bridge_null_content_and_single_provider_cooldown(self) -> None:
+        from types import SimpleNamespace
+        from engine.llm_bridge import LLMBridge
+
+        LLMBridge.reset_cooldowns()
+        null_resp = SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"choices": [{"message": {"content": None}}]},
+        )
+        with patch("engine.llm_bridge.requests.post", return_value=null_resp):
+            self.assertIsNone(
+                LLMBridge.call("sys", "usr", api_url="http://127.0.0.1:11434/v1/chat/completions")
+            )
+
+        calls = 0
+
+        def fail_conn(*_args: Any, **_kwargs: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            raise OSError("down")
+
+        import requests
+
+        with patch(
+            "engine.llm_bridge.requests.post",
+            side_effect=requests.exceptions.ConnectionError("down"),
+        ):
+            self.assertIsNone(
+                LLMBridge.call("sys", "usr", api_url="http://127.0.0.1:11434/v1/chat/completions", model="m1")
+            )
+            # Second call with same (url, model) must fast-skip via cooldown
+            with patch("engine.llm_bridge.requests.post", side_effect=fail_conn):
+                self.assertIsNone(
+                    LLMBridge.call("sys", "usr", api_url="http://127.0.0.1:11434/v1/chat/completions", model="m1")
+                )
+        self.assertEqual(calls, 0)
+        LLMBridge.reset_cooldowns()
+
+    def test_llm_grounding_regex_truncation_and_normalized_facts(self) -> None:
+        self.assertIsNotNone(sanitize_reply("There was an air leak in sector 2."))
+        self.assertIsNotNone(sanitize_reply("Das liegt als Kiste im Raum."))
+        self.assertIsNone(sanitize_reply("Als KI kann ich das nicht tun."))
+        self.assertIsNone(sanitize_reply("Hallo <end_of_turn>"))
+
+        long_reply = "Dr. Thorne ist bereit. " + ("X" * 400)
+        cleaned = sanitize_reply(long_reply, max_chars=60)
+        assert cleaned is not None
+        self.assertNotEqual(cleaned, "Dr.")
+
+        prefixed = sanitize_reply("Dr. Sato: \"Alles ruhig.\"", npc_name="Dr. Sato")
+        self.assertEqual(prefixed, "Alles ruhig.")
+
+        self.assertTrue(preserves_core_facts("Gewicht: 1.50 kg, Quartier 4B", "Es sind 1,5 kg in Quartier 4B."))
+        self.assertFalse(preserves_core_facts("Gewicht: 1.50 kg", "Es sind 150 kg."))
+        self.assertFalse(preserves_core_facts("Quartier 4B", "Quartier 4A"))
+        self.assertFalse(preserves_core_facts("Ebene 1", "Ebene 10"))
+
+    def test_dialogue_history_strict_alternation_and_disabled_npc_skips_llm(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP1, raise_on_error=True))
+        assert cfg is not None
+        cfg["use_llm_dialogue"] = True
+        game = GameState(cfg)
+        game.location = "room_inner_corridor_north"
+        sato = next(n for n in game.npcs if n["id"] == "sato")
+
+        with patch("engine.systems.dialogue_system.LLMBridge.call", return_value="Hallo Thorne.") as mock_call:
+            game.dialogue_system.start_dialogue(sato)
+            self.assertEqual(game.dialogue_system._conversation_history, [])
+            game.dialogue_system.handle_fallback("Wie ist die Lage?")
+            hist = game.dialogue_system._conversation_history
+            self.assertEqual([t["role"] for t in hist], ["user", "assistant"])
+            self.assertEqual(mock_call.call_count, 2)
+
+        rusty = next(n for n in game.npcs if n["id"] == "rusty")
+        rusty["state"] = "disabled"
+        with patch("engine.systems.dialogue_system.LLMBridge.call", return_value="Sollte nicht") as mock_call:
+            game.dialogue_system.print_dialogue(rusty, "Der Bot ist abgeschaltet.", prompt_context="Hallo?")
+            mock_call.assert_not_called()
+
+
+class Wave2FidelityTests(unittest.TestCase):
+    def test_acoustics_monotonic_tool_bonus_and_open_exit_override(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        game.rooms["test_chamber"]["acoustics"] = {"central_hub": 0.49}
+        game.objects["amplifying_glass"]["location"] = "bag_open"
+        game.objects["bag_open"] = {
+            "id": "bag_open",
+            "name": "Offene Tasche",
+            "desc": "Tasche",
+            "aliases": ["tasche"],
+            "location": LOC_INVENTORY,
+            "type": TYPE_CONTAINER,
+            "is_open": True,
+        }
+
+        vol_49, _ = game.acoustics.get_audibility_info("test_chamber", "central_hub", use_player_tools=True)
+        game.rooms["test_chamber"]["acoustics"] = {"central_hub": 0.50}
+        vol_50, _ = game.acoustics.get_audibility_info("test_chamber", "central_hub", use_player_tools=True)
+        self.assertGreaterEqual(vol_50, vol_49)
+        self.assertAlmostEqual(vol_49, 0.94, places=2)
+        self.assertAlmostEqual(vol_50, 0.95, places=2)
+
+    def test_effect_short_circuit_and_crafting_no_double_count(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP1, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        sato = next(n for n in game.npcs if n["id"] == "sato")
+        game.dialogue_active = True
+        game.dialogue_partner = sato
+
+        game.effects.process(
+            [
+                {"type": "game_over", "reason": "Ende"},
+                {"type": "learn", "fact": "must_not_run"},
+            ]
+        )
+        self.assertTrue(game.game_over)
+        self.assertNotIn("must_not_run", game.knowledge)
+        self.assertFalse(game.dialogue_active)
+
+        # Overlapping id + resource_id with count=1 must not double-count
+        cfg0 = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg0 is not None
+        cfg0["objects"]["single_wire"] = {
+            "id": "single_wire",
+            "resource_id": "wire_res",
+            "name": "Einzeldraht",
+            "desc": "Draht",
+            "aliases": ["einzeldraht"],
+            "location": LOC_INVENTORY,
+            "type": "item",
+            "is_resource": True,
+            "count": 1,
+        }
+        cfg0["objects"]["crafted_gizmo"] = {
+            "id": "crafted_gizmo",
+            "name": "Gizmo",
+            "desc": "Gizmo",
+            "aliases": ["gizmo"],
+            "location": "void",
+            "type": "item",
+        }
+        cfg0["combinations"] = [
+            {
+                "verb": "use",
+                "items": ["single_wire", "amplifying_glass"],
+                "ingredients": {"single_wire": 1, "wire_res": 1},
+                "result": "crafted_gizmo",
+            }
+        ]
+        game0 = GameState(cfg0)
+        game0.location = "central_hub"
+        game0.objects["amplifying_glass"]["location"] = LOC_INVENTORY
+        res = game0.perform_combine("einzeldraht", "glas")
+        self.assertFalse(res.success)
+        self.assertEqual(res.code, "ingredients")
+
+    def test_guard_ai_clears_unreachable_noise_and_flee_respects_closed_doors(self) -> None:
+        from utils import rng
+
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        game.objects["soundproof_door"]["is_open"] = False
+        guard = {
+            "id": "guard_1",
+            "name": "Wachbot",
+            "desc": "Bot",
+            "aliases": ["wachbot"],
+            "location": "central_hub",
+            "state": "active",
+            "behavior_id": "guard",
+            "memory": {"last_noise_loc": "soundproof_office"},
+        }
+        game.npcs.append(guard)  # type: ignore[arg-type]
+        game.ai.process_all_npcs(1)
+        self.assertIsNone(guard["memory"]["last_noise_loc"])
+
+        # Fearful NPC must not flee through closed soundproof door
+        game.location = "central_hub"
+        fearful = {
+            "id": "fearful_1",
+            "name": "Scheuer Bot",
+            "desc": "Bot",
+            "aliases": ["scheu"],
+            "location": "soundproof_office",
+            "state": "active",
+            "behavior_id": "fearful",
+        }
+        game.npcs.append(fearful)  # type: ignore[arg-type]
+        self.assertFalse(game.ai._act_flee(fearful, game.ai))  # type: ignore[arg-type]
+
+        # rng.chance(0.5) must succeed occasionally (deterministic seed)
+        seeded = __import__("random").Random(42)
+        hits = sum(1 for _ in range(1000) if rng.chance(0.5, rng_instance=seeded))
+        self.assertGreater(hits, 0)
+
+    def test_climb_reachability_use_state_guard_and_closed_container_held(self) -> None:
+        from engine.handlers.common import CommonHandler
+        from engine.parser.spacy_parser import SpacyParser
+
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP1, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        game.location = "room_outer_waste"
+        game.elevation = 0
+        # maintenance_shaft is at level 2 -> cannot climb from elevation 0
+        ActionDispatcher.dispatch(game, "climb", ["wartungsschacht"])
+        self.assertEqual(game.elevation, 0)
+
+        # use must not overwrite STATE_SABOTAGED
+        cfg0 = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg0 is not None
+        game0 = GameState(cfg0)
+        game0.location = "central_hub"
+        ActionDispatcher.dispatch(game0, "use", ["relais"])
+        self.assertEqual(game0.objects["sabotaged_relay"]["state"], "sabotaged")
+
+        # Key inside closed carried container is NOT held
+        game0.objects["closed_box"] = {
+            "id": "closed_box",
+            "name": "Box",
+            "desc": "Box",
+            "aliases": ["box"],
+            "location": LOC_INVENTORY,
+            "type": TYPE_CONTAINER,
+            "is_open": False,
+        }
+        game0.objects["amplifying_glass"]["location"] = "closed_box"
+        self.assertFalse(CommonHandler.is_held_by_player(game0, game0.objects["amplifying_glass"]))
+
+        # Resolver normalizes periods ("dr sato")
+        game.location = "room_inner_corridor_north"
+        sato = Resolver.find_mentioned_npc(game, ["dr", "sato"])
+        self.assertIsNotNone(sato)
+        assert sato is not None
+        self.assertEqual(sato["id"], "sato")
+
+        # SpacyParser prefers VERB over noun alias ("karte")
+        parser = SpacyParser(game0)
+        if parser.available:
+            game0.objects["test_card"] = {
+                "id": "test_card",
+                "name": "Karte",
+                "desc": "Karte",
+                "aliases": ["karte"],
+                "location": "central_hub",
+                "type": "item",
+                "weight": 0.1,
+            }
+            parser.parse("die karte nehmen")
+            self.assertEqual(game0.objects["test_card"]["location"], LOC_INVENTORY)
+
+    def test_rich_text_preserves_tag_punctuation_unknown_tags_and_long_words(self) -> None:
+        import pygame
+        from engine.ui import RichTextRenderer
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            pygame.init()
+            try:
+                font = pygame.font.SysFont("Arial", 16)
+                renderer = RichTextRenderer(font, (255, 255, 255))
+                rows = renderer.parse_and_wrap("Wort (<accent>Test</accent>) <Enter>", 400)
+                rendered = "".join(seg["raw"] for row in rows for seg in row)
+                self.assertEqual(rendered, "Wort (Test) <Enter>")
+
+                long_rows = renderer.parse_and_wrap("A" * 80, 60)
+                self.assertGreater(len(long_rows), 1)
+                self.assertTrue(all(len(row) > 0 for row in long_rows))
+            finally:
+                pygame.quit()
+
+    def test_episode_transfer_preserves_fired_common_events_and_logs(self) -> None:
+        ep1 = copy.deepcopy(StoryLoader.load_chapter(EP1, raise_on_error=True))
+        ep2 = copy.deepcopy(StoryLoader.load_chapter("data.modules.deep_zero.chapters.ep2_habitat_sector.config", raise_on_error=True))
+        assert ep1 is not None and ep2 is not None
+        game1 = GameState(ep1)
+        game1.time = 105
+        game1.events.update()
+        amb1 = next(ev for ev in game1.events.events if ev["id"] == "evt_global_ambience")
+        self.assertTrue(amb1["triggered"])
+        game1.log("character", "Abschiedsnachricht")
+
+        transfer = game1.export_transfer_state()
+        game2 = GameState(ep2, transfer_state=transfer)
+        amb2 = next(ev for ev in game2.events.events if ev["id"] == "evt_global_ambience")
+        self.assertTrue(amb2["triggered"])
+        self.assertTrue(any(e["text"] == "Abschiedsnachricht" for e in game2.logs))
+
+
+class Wave3HardeningTests(unittest.TestCase):
+    def test_theme_color_panel_alias_and_blink_speed_clamp(self) -> None:
+        theme.set_active_theme(
+            {
+                "color_panel_bg": "#112233",
+                "color_accent": "#GGGGGG",
+                "cursor_blink_speed": 0,
+            }
+        )
+        self.assertEqual(theme.COLOR_PANEL_BG, (0x11, 0x22, 0x33))
+        self.assertEqual(theme.COLOR_ACCENT, theme.DEFAULT_THEME["color_accent"])
+        self.assertGreaterEqual(theme.CURSOR_BLINK_SPEED, 1)
+        theme.set_active_theme("default")
+
+    def test_asset_loader_read_only_and_extension_support(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from engine.ui import AssetLoader
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            non_existent = Path(tmp_dir) / "missing_assets_dir"
+            loader = AssetLoader(non_existent)
+            self.assertFalse(non_existent.exists())
+
+            existing_dir = Path(tmp_dir) / "real_assets"
+            existing_dir.mkdir()
+            img_file = existing_dir / "sample.png"
+            img_file.write_bytes(b"")
+            loader.set_base_dir(existing_dir)
+            self.assertEqual(loader._find_image_path("sample.png"), img_file)
+            self.assertEqual(loader._find_image_path("sample"), img_file)
+
+    def test_sim_viewer_bfs_layout_separates_deep_zero_rooms(self) -> None:
+        from tools.sim_viewer import compute_room_layout
+
+        cfg = StoryLoader.load_chapter(EP1, raise_on_error=True)
+        assert cfg is not None
+        layout = compute_room_layout(cfg["rooms"])
+        self.assertEqual(set(layout.keys()), set(cfg["rooms"].keys()))
+        self.assertEqual(len(set(layout.values())), len(cfg["rooms"]))
+
+    def test_validator_rejects_broken_room_desc_placeholder(self) -> None:
+        import tools.validator as validator_mod
+
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg is not None
+        first_room = next(iter(cfg["rooms"].values()))
+        first_room["desc"] += " {missing_placeholder_xyz}"
+        with patch("tools.validator.StoryLoader.load_chapter", return_value=cfg):
+            self.assertEqual(validator_mod.validate_integrity("dummy"), 1)
+
+    def test_world_editor_preserves_v6_fields_roundtrip(self) -> None:
+        from tools.world_editor import build_export_payload, extract_extra_data
+
+        sample_v6: dict[str, Any] = {
+            "meta": {"name": "V6", "start_room": "r1"},
+            "rooms": {"r1": {"id": "r1", "name": "R1", "desc": "D", "exits": {}}},
+            "objects": {},
+            "npcs": [],
+            "theme": "deep_zero",
+            "asset_dir": "data/modules/deep_zero/assets/images",
+            "common_module": "data.modules.deep_zero.common.config",
+            "settings": {"language": "de"},
+            "vocabulary": {"verbs": {"scan": ["scannen"]}},
+            "events": [],
+            "combinations": [],
+            "quests": {},
+        }
+        extra = extract_extra_data(sample_v6)
+        rooms_editor = {"r1": {"data": sample_v6["rooms"]["r1"], "x": 100, "y": 200, "z": 0}}
+        exported = build_export_payload(
+            sample_v6["meta"], rooms_editor, sample_v6["objects"], sample_v6["npcs"], extra
+        )
+        self.assertEqual(exported["theme"], "deep_zero")
+        self.assertEqual(exported["asset_dir"], sample_v6["asset_dir"])
+        self.assertEqual(exported["common_module"], sample_v6["common_module"])
+        self.assertEqual(exported["settings"], {"language": "de"})
+        self.assertEqual(exported["vocabulary"], {"verbs": {"scan": ["scannen"]}})
+
+    def test_theme_dataclass_snapshot_is_immutable(self) -> None:
+        from dataclasses import FrozenInstanceError
+
+        theme.set_active_theme("reactor")
+        snap = theme.get_active_theme()
+        self.assertEqual(snap.name, "reactor")
+        self.assertEqual(snap.color_bg, theme.COLOR_BG)
+        with self.assertRaises(FrozenInstanceError):
+            snap.name = "mutated"  # type: ignore[misc]
+        theme.set_active_theme("default")
+
+    def test_llm_world_context_english_exits_hidden_player_and_connecting_doors(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        game.location = "briefing_anteroom"
+        sato_like = {
+            "id": "tester",
+            "name": "Tester",
+            "desc": "Tester",
+            "location": "briefing_anteroom",
+            "state": "idle",
+        }
+        ctx = build_world_context(game, sato_like)  # type: ignore[arg-type]
+        self.assertIn("Exits: east, north", ctx)
+        self.assertIn("Vorraum-Tür", ctx)
+        self.assertIn("the player", ctx)
+
+        game.hidden_in = "hazmat_locker"
+        ctx_hidden = build_world_context(game, sato_like)  # type: ignore[arg-type]
+        self.assertIn("Present characters: none", ctx_hidden)
+
+    def test_deep_zero_assets_wired_and_core_scoped(self) -> None:
+        from engine.ui import AssetLoader
+
+        for ep in (
+            EP1,
+            "data.modules.deep_zero.chapters.ep2_habitat_sector.config",
+            "data.modules.deep_zero.chapters.ep3_reactor_core.config",
+        ):
+            cfg = StoryLoader.load_chapter(ep, raise_on_error=True)
+            assert cfg is not None
+            loader = AssetLoader(cfg["asset_dir"])
+            for room_id, room in cfg["rooms"].items():
+                self.assertTrue(room.get("img"), f"{ep}:{room_id} missing img")
+                self.assertIsNotNone(loader._find_image_path(str(room["img"])))
+
+        ep1_cfg = StoryLoader.load_chapter(EP1, raise_on_error=True)
+        assert ep1_cfg is not None
+        game1 = GameState(ep1_cfg)
+        core = next(n for n in game1.npcs if n["id"] == "core_ai")
+        topics = game1.dialogue_system.get_visible_topics(core)[0]
+        joined_text = " ".join(str(e.get("text", "")) for _, e in topics if isinstance(e, dict))
+        self.assertNotIn("Elena Vance", joined_text)
 
 
 if __name__ == "__main__":

@@ -36,7 +36,23 @@ class RichTextRenderer:
             "blue": (100, 200, 255),
             "header": (255, 255, 100),
         }
-        self.tag_pattern: re.Pattern[str] = re.compile(r"(<[/a-zA-Z0-9]+>)")
+        self.tag_pattern: re.Pattern[str] = re.compile(r"(<[/a-zA-Z0-9_]+>)")
+
+    def _split_long_word(self, word: str, color: ColorTuple, max_width: int) -> list[TextSegment]:
+        if max_width <= 0 or self.font.size(word)[0] <= max_width:
+            return [{"text": word, "color": color, "width": self.font.size(word)[0], "raw": word}]
+        chunks: list[TextSegment] = []
+        buf = ""
+        for ch in word:
+            candidate = buf + ch
+            if buf and self.font.size(candidate)[0] > max_width:
+                chunks.append({"text": buf, "color": color, "width": self.font.size(buf)[0], "raw": buf})
+                buf = ch
+            else:
+                buf = candidate
+        if buf:
+            chunks.append({"text": buf, "color": color, "width": self.font.size(buf)[0], "raw": buf})
+        return chunks
 
     def parse_and_wrap(
         self, text: str, max_width: int, base_color: ColorTuple | None = None
@@ -64,60 +80,57 @@ class RichTextRenderer:
 
                 if part.startswith("<") and part.endswith(">"):
                     tag_content = part[1:-1]
-                    if tag_content.startswith("/"):
+                    if tag_content.startswith("/") and tag_content[1:] in self.color_map:
                         if len(color_stack) > 1:
                             color_stack.pop()
-                    elif tag_content in self.color_map:
+                        continue
+                    if tag_content in self.color_map:
                         color_stack.append(self.color_map[tag_content])
-                    continue
+                        continue
+                    # Unknown <...> token: render literally
 
-                words = part.split(" ")
                 current_col = color_stack[-1]
-
-                for i, w in enumerate(words):
-                    if w:
-                        w_width = self.font.size(w)[0]
+                for token in re.findall(r"\S+|\s+", part):
+                    if token.isspace():
+                        sp_w = self.font.size(token)[0]
                         segments.append(
-                            {"text": w, "color": current_col, "width": w_width, "raw": w}
+                            {"text": token, "color": current_col, "width": sp_w, "raw": token}
                         )
-                    elif i < len(words) - 1:
-                        sp_w = self.font.size(" ")[0]
-                        segments.append(
-                            {"text": " ", "color": current_col, "width": sp_w, "raw": ""}
-                        )
+                    else:
+                        segments.extend(self._split_long_word(token, current_col, max_width))
 
-            current_line: list[tuple[TextSegment, int]] = []
+            current_line: list[TextSegment] = []
             current_width = 0
-            space_width = self.font.size(" ")[0]
 
             for seg in segments:
                 seg_w = seg["width"]
-                needs_space = False
-                add_width = seg_w
+                if seg["text"].isspace():
+                    if not current_line:
+                        # Preserve leading indentation
+                        current_line.append(seg)
+                        current_width += seg_w
+                    elif current_width + seg_w <= max_width:
+                        current_line.append(seg)
+                        current_width += seg_w
+                    else:
+                        all_wrapped_lines.append(current_line)
+                        current_line = []
+                        current_width = 0
+                    continue
 
-                if current_line and seg["text"] != " " and current_line[-1][0]["text"] != " ":
-                    needs_space = True
-                    add_width += space_width
-
-                if current_width + add_width <= max_width:
-                    if needs_space:
-                        space_dict: TextSegment = {
-                            "text": " ",
-                            "color": seg["color"],
-                            "width": space_width,
-                            "raw": " ",
-                        }
-                        current_line.append((space_dict, space_width))
-                        current_width += space_width
-
-                    current_line.append((seg, seg_w))
+                if current_width + seg_w <= max_width or not current_line:
+                    current_line.append(seg)
                     current_width += seg_w
                 else:
-                    all_wrapped_lines.append([s[0] for s in current_line])
-                    current_line = [(seg, seg_w)]
+                    # Trim trailing whitespace on wrapped line
+                    while current_line and current_line[-1]["text"].isspace():
+                        current_line.pop()
+                    if current_line:
+                        all_wrapped_lines.append(current_line)
+                    current_line = [seg]
                     current_width = seg_w
 
             if current_line:
-                all_wrapped_lines.append([s[0] for s in current_line])
+                all_wrapped_lines.append(current_line)
 
         return all_wrapped_lines

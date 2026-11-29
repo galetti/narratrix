@@ -129,10 +129,8 @@ class AISystem:
         return True
 
     def _act_idle_nervous(self, npc: NPCData, sys: AISystem) -> bool:
-        if random.random() < 0.1:
-            # FIX: Nur loggen, wenn Spieler anwesend ist
-            if sys.game.location == npc['location']:
-                sys.game.log('character', Texts.NPC_NERVOUS.format(npc=npc[ATTR_NAME]))
+        if sys.game.location == npc['location'] and sys.game.rng.random() < 0.1:
+            sys.game.log('character', Texts.NPC_NERVOUS.format(npc=npc[ATTR_NAME]))
         return True
 
     def _act_flee(self, npc: NPCData, sys: AISystem) -> bool:
@@ -143,44 +141,47 @@ class AISystem:
             return False
         best_exit = None
         for direction, target in room.get('exits', {}).items():
-            if target != player_loc:
+            if target != player_loc and sys.game.pathfinder._is_exit_passable(current, direction):
                 best_exit = target
                 break
         if best_exit:
-            sys.move_npc(npc['id'], best_exit)
-            return True
-        return False 
+            return sys.move_npc(npc['id'], best_exit)
+        return False
 
     def _act_patrol(self, npc: NPCData, sys: AISystem) -> bool:
         waypoints = npc.get('waypoints', [])
-        if not waypoints: return False
-        if npc.get('target_location'): return True
-        
-        idx = npc.get('waypoint_index', 0)
+        if not waypoints:
+            return False
+        if npc.get('target_location') and npc.get('path'):
+            return True
+        if npc.get('target_location') and not npc.get('path'):
+            npc['target_location'] = None
+
+        idx = int(npc.get('waypoint_index', 0)) % len(waypoints)
+        npc['waypoint_index'] = idx
         target = waypoints[idx]
-        
+
         if npc['location'] == target:
             idx = (idx + 1) % len(waypoints)
             npc['waypoint_index'] = idx
             target = waypoints[idx]
-            
-        sys.move_npc(npc['id'], target)
-        return True
+
+        return sys.move_npc(npc['id'], target)
 
     def _act_investigate_noise(self, npc: NPCData, sys: AISystem) -> bool:
         target = npc.get('memory', {}).get('last_noise_loc')
-        if not target: return False
-        
+        if not target:
+            return False
+
         if npc['location'] == target:
-            # Angekommen
-            # FIX: Nur loggen, wenn Spieler anwesend ist
             if sys.game.location == npc['location']:
                 sys.game.log('character', Texts.NPC_SEARCHING.format(npc=npc[ATTR_NAME]))
-            
-            npc['memory']['last_noise_loc'] = None 
+            npc['memory']['last_noise_loc'] = None
             return True
-            
-        sys.move_npc(npc['id'], target)
+
+        if not sys.move_npc(npc['id'], target):
+            npc['memory']['last_noise_loc'] = None
+            return False
         return True
 
     # --- MOVEMENT LOGIC ---
@@ -197,7 +198,10 @@ class AISystem:
             return True
 
         start_room = npc.get('location')
-        if start_room == target_room_id: return True
+        if start_room == target_room_id:
+            npc['path'] = []
+            npc['target_location'] = None
+            return True
 
         if npc.get('target_location') == target_room_id and npc.get('path'):
             return True
@@ -211,7 +215,7 @@ class AISystem:
             if self.game.location == start_room:
                 first_step = path[0]
                 direction = self._get_exit_direction(start_room, first_step)
-                dir_str = f" nach {direction}" if direction else ""
+                dir_str = Texts.AI_DIR_TO.format(direction=direction) if direction else ""
                 self.game.log('character', Texts.NPC_DEPARTS.format(npc=npc[ATTR_NAME], direction=dir_str))
             return True
         return False
@@ -227,18 +231,18 @@ class AISystem:
         while current_acc >= 1.0 and path:
             next_room_id = path.pop(0)
             old_room_id = npc['location']
-            canonical_direction = next(
-                (
-                    key
-                    for key, value in self.game.rooms[old_room_id].get('exits', {}).items()
-                    if value == next_room_id
-                ),
-                None,
+            if old_room_id not in self.game.rooms:
+                npc['path'] = []
+                npc['target_location'] = None
+                npc['move_acc'] = 0.0
+                return
+            exits = self.game.rooms[old_room_id].get('exits', {})
+            has_passable = any(
+                self.game.pathfinder._is_exit_passable(old_room_id, key)
+                for key, value in exits.items()
+                if value == next_room_id
             )
-            if (
-                canonical_direction is None
-                or not self.game.pathfinder._is_exit_passable(old_room_id, canonical_direction)
-            ):
+            if not has_passable:
                 npc['path'] = []
                 npc['target_location'] = None
                 npc['move_acc'] = 0.0
@@ -250,6 +254,12 @@ class AISystem:
             steps_taken += 1
             
             self._broadcast_movement(npc, old_room_id, next_room_id)
+            if (
+                self.game.dialogue_active
+                and self.game.dialogue_partner is npc
+                and next_room_id != self.game.location
+            ):
+                self.game.dialogue_system.end_dialogue(reason=Texts.EFFECT_PARTNER_LEFT)
             
         npc['move_acc'] = current_acc
         
@@ -263,11 +273,11 @@ class AISystem:
 
         if player_loc == old_room:
             direction = self._get_exit_direction(old_room, new_room)
-            dir_text = f" nach {direction}" if direction else ""
+            dir_text = Texts.AI_DIR_TO.format(direction=direction) if direction else ""
             self.game.log('character', Texts.NPC_LEAVES.format(npc=npc_name, direction=dir_text))
         elif player_loc == new_room:
             direction = self._get_exit_direction(new_room, old_room)
-            dir_text = f" aus {direction}" if direction else ""
+            dir_text = Texts.AI_DIR_FROM.format(direction=direction) if direction else ""
             self.game.log('character', Texts.NPC_ENTERS.format(npc=npc_name, direction=dir_text))
 
     def _get_exit_direction(self, source_id: str, target_id: str) -> str | None:
@@ -283,9 +293,12 @@ class AISystem:
     def notify_noise(self, origin_id: str, volume: float) -> None:
         source_volume = max(0.0, float(volume))
         for npc in self.game.npcs:
+            if npc.get('behavior_id') != 'guard':
+                continue
             propagated, _ = self.game.acoustics.get_audibility_info(
                 origin_id, npc['location'], use_player_tools=False
             )
             if propagated * source_volume > 0.2:
-                if 'memory' not in npc: npc['memory'] = {}
+                if 'memory' not in npc:
+                    npc['memory'] = {}
                 npc['memory']['last_noise_loc'] = origin_id

@@ -89,12 +89,26 @@ COMMON_NPCS: list[NPCData] = [
                             "um Ihre Freigabe für den Habitat-Sektor zu erhalten."
                         ),
                     },
-                    "mission": {
+                    "mission_ep1": {
                         "label": "Aktuelle Prioritäten",
-                        "condition": {"type": "npc_state", "npc": "rusty", "state": "disabled", "not": True},
+                        "condition": {"type": "npc_state", "npc": "rusty", "state": "malfunction"},
                         "text": (
-                            "Koordinieren Sie sich mit den leitenden Ingenieuren vor Ort: Dr. Sato im Inneren Ring "
-                            "sowie Dr. Elena Vance im Biosphären-Trakt."
+                            "Koordinieren Sie sich mit Chefingenieur Dr. Sato im Inneren Ring "
+                            "und lokalisieren Sie Wartungsbot Rusty in den Wartungsschächten."
+                        ),
+                    },
+                    "mission_sector": {
+                        "label": "Aktuelle Prioritäten",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "npc_state", "npc": "rusty", "state": "malfunction", "not": True},
+                                {"type": "npc_state", "npc": "rusty", "state": "disabled", "not": True},
+                            ],
+                        },
+                        "text": (
+                            "Koordinieren Sie sich mit dem zuständigen Sektorpersonal vor Ort "
+                            "und stabilisieren Sie die gemeldeten Systemstörungen."
                         ),
                     },
                     "default": "Ich empfange Ihre Anfrage über das Headset, Dr. Thorne. Formulieren Sie Ihr Anliegen präzise.",

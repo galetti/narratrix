@@ -16,10 +16,13 @@ as referenceable facts.
 """
 from __future__ import annotations
 
+from collections import Counter
+from decimal import Decimal, InvalidOperation
 import re
 from typing import TYPE_CHECKING, Any
 
-from engine.constants import ATTR_NAME, LOC_INVENTORY
+from engine.access import get_connecting_doors
+from engine.constants import ATTR_NAME, LOC_INVENTORY, TYPE_CONTAINER, TYPE_SURFACE
 from engine.strings import Texts
 
 if TYPE_CHECKING:
@@ -41,20 +44,67 @@ LANGUAGE_NAMES: dict[str, str] = {
 }
 
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
-_DIGIT_GROUP = re.compile(r"\d+")
 _WHITESPACE = re.compile(r"\s+")
-_FORBIDDEN_MARKERS: tuple[str, ...] = (
-    "als ki",
-    "als künstliche intelligenz",
-    "sprachmodell",
-    "as an ai",
-    "language model",
-    "system prompt",
-    "systemprompt",
-    "<think",
-    "</think",
-    "<|",
+_NUMERIC_TOKEN = re.compile(r"(?<![A-Za-z0-9.,-])(-?\d+(?:[.,]\d+)?)(?![A-Za-z0-9])")
+_ALNUM_CODE_TOKEN = re.compile(r"\b(?:[A-Za-z]+-\d+|\d+[A-Za-z]+|[A-Za-z]+\d+)\b")
+_FORBIDDEN_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bals\s+ki\b", re.IGNORECASE),
+    re.compile(r"\bals\s+künstliche\s+intelligenz\b", re.IGNORECASE),
+    re.compile(r"\bich\s+bin\s+eine\s+ki\b", re.IGNORECASE),
+    re.compile(r"\bsprachmodell\b", re.IGNORECASE),
+    re.compile(r"\bas\s+an\s+ai\b", re.IGNORECASE),
+    re.compile(r"\bi['’]m\s+an\s+ai\b", re.IGNORECASE),
+    re.compile(r"\blanguage\s+model\b", re.IGNORECASE),
+    re.compile(r"\bsystem\s*prompt\b", re.IGNORECASE),
+    re.compile(r"</?think\b", re.IGNORECASE),
+    re.compile(r"<\|"),
+    re.compile(r"<(?:start|end)_of_turn>", re.IGNORECASE),
 )
+_QUOTE_PAIRS: tuple[tuple[str, str], ...] = (
+    ('"', '"'),
+    ("'", "'"),
+    ("„", "“"),
+    ("“", "”"),
+    ("«", "»"),
+)
+_ABBREVIATIONS: tuple[str, ...] = (
+    "dr.",
+    "mr.",
+    "mrs.",
+    "ms.",
+    "prof.",
+    "st.",
+    "z.b.",
+    "bzw.",
+)
+
+
+def _strip_matching_quotes(text: str) -> str:
+    changed = True
+    while changed and len(text) >= 2:
+        changed = False
+        for left, right in _QUOTE_PAIRS:
+            if text.startswith(left) and text.endswith(right):
+                text = text[len(left) : -len(right)].strip()
+                changed = True
+                break
+    return text
+
+
+def _extract_fact_tokens(text: str) -> Counter[str]:
+    tokens: Counter[str] = Counter()
+    for match in _NUMERIC_TOKEN.finditer(text):
+        raw = match.group(1).replace(",", ".")
+        try:
+            normalized = format(Decimal(raw).normalize(), "f")
+            if "." in normalized:
+                normalized = normalized.rstrip("0").rstrip(".")
+            tokens[f"num:{normalized}"] += 1
+        except InvalidOperation:
+            tokens[f"num:{raw}"] += 1
+    for match in _ALNUM_CODE_TOKEN.finditer(text):
+        tokens[f"code:{match.group(0).upper()}"] += 1
+    return tokens
 
 
 def _clip(text: str, limit: int) -> str:
@@ -85,12 +135,17 @@ def get_target_language(game: GameState) -> tuple[str, str]:
 
 
 def _room_desc(game: GameState, room_id: str) -> str:
-    # render_room_desc() returns a "you are hidden" text while hiding, which
-    # describes the player, not the room; fall back to the raw description.
-    if not game.hidden_in and room_id in game.rooms:
-        return game.render_room_desc(room_id)
     raw = str(game.rooms.get(room_id, {}).get("desc", ""))
-    return re.sub(r"\{[^}]*\}", "", raw)
+
+    def _replace(match: re.Match[str]) -> str:
+        key = match.group(1)
+        obj = game.objects.get(key)
+        if obj:
+            return str(obj[ATTR_NAME])
+        target_room = game.rooms.get(key)
+        return str(target_room[ATTR_NAME]) if target_room else key
+
+    return re.sub(r"\{(\w+)\}", _replace, raw)
 
 
 def _format_npc_entry(
@@ -151,11 +206,37 @@ def build_world_context(
     room = game.rooms.get(room_id, {})
     npc_id = npc.get("id")
 
-    objects_here = [
-        str(obj[ATTR_NAME])
-        for obj in game.objects.values()
-        if obj.get("location") == room_id
+    def _fmt_obj(obj: Any) -> str:
+        tags: list[str] = []
+        state = obj.get("state")
+        if state in ("broken", "sabotaged"):
+            tags.append(str(state))
+        level = int(obj.get("level", 0))
+        if level > 0:
+            tags.append(f"level {level}")
+        if obj.get("linked_exit"):
+            tags.append("open" if obj.get("is_open", True) else "closed")
+        suffix = f" [{', '.join(tags)}]" if tags else ""
+        return f"{obj[ATTR_NAME]}{suffix}"
+
+    room_objs = [
+        obj for obj in game.objects.values() if obj.get("location") == room_id
     ]
+    for door in get_connecting_doors(game, room_id):
+        if door not in room_objs:
+            room_objs.append(door)
+
+    objects_here: list[str] = []
+    for obj in room_objs:
+        objects_here.append(_fmt_obj(obj))
+        if (
+            obj.get("type") == TYPE_SURFACE
+            or (obj.get("type") == TYPE_CONTAINER and obj.get("is_open", True) and not obj.get("linked_exit"))
+        ):
+            for child in game.objects.values():
+                if child.get("location") == obj.get("id"):
+                    objects_here.append(_fmt_obj(child))
+
     carried = [
         str(obj[ATTR_NAME])
         for obj in game.objects.values()
@@ -170,14 +251,19 @@ def build_world_context(
         f"{other[ATTR_NAME]} [state: {other.get('state', 'default')}]"
         for other in local_npcs
     ]
-    if room_id == game.location:
+    player_hidden = bool(game.hidden_in) and not is_remote
+    if room_id == game.location and not player_hidden:
         others.append("the player")
-    exits = [Texts.direction_name(d) for d in room.get("exits", {})]
-    player_items = [
-        str(obj[ATTR_NAME])
-        for obj in game.objects.values()
-        if obj.get("location") == LOC_INVENTORY
-    ]
+    exits = [str(d) for d in room.get("exits", {})]
+    player_items = (
+        []
+        if player_hidden
+        else [
+            str(obj[ATTR_NAME])
+            for obj in game.objects.values()
+            if obj.get("location") == LOC_INVENTORY
+        ]
+    )
     stress = "HIGH" if game.stability < 50 else "LOW"
 
     lines = [
@@ -201,6 +287,7 @@ def build_world_context(
             other
             for other in game.npcs
             if other is not npc
+            and other not in local_npcs
             and not other.get("remote_comms", False)
             and other.get("location") in game.rooms
         ]
@@ -288,21 +375,42 @@ def sanitize_reply(
         return None
     text = _THINK_BLOCK.sub("", raw)
     text = _WHITESPACE.sub(" ", text).strip()
+    text = _strip_matching_quotes(text)
     if npc_name and text.lower().startswith(npc_name.lower() + ":"):
         text = text[len(npc_name) + 1 :].strip()
-    text = text.strip(" \"'„“”«»")
+        text = _strip_matching_quotes(text)
     if not text:
         return None
-    lowered = text.lower()
-    if any(marker in lowered for marker in _FORBIDDEN_MARKERS):
+    if any(pattern.search(text) for pattern in _FORBIDDEN_PATTERNS):
         return None
     if len(text) > max_chars:
         cut = text[:max_chars]
-        boundary = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+        boundary = -1
+        search_end = len(cut)
+        while search_end > 0:
+            cand = max(
+                cut.rfind(". ", 0, search_end),
+                cut.rfind("! ", 0, search_end),
+                cut.rfind("? ", 0, search_end),
+            )
+            if cand <= 0:
+                break
+            prefix_lower = cut[: cand + 1].lower()
+            if cut[cand] == "." and any(
+                prefix_lower.endswith(abbr) for abbr in _ABBREVIATIONS
+            ):
+                search_end = cand
+                continue
+            boundary = cand
+            break
         text = cut[: boundary + 1] if boundary > 0 else cut.rstrip() + "…"
     return text
 
 
 def preserves_core_facts(core_text: str, reply: str) -> bool:
-    """A rephrase must keep every number of the authored line (codes, counts)."""
-    return all(group in reply for group in _DIGIT_GROUP.findall(core_text))
+    """A rephrase must keep every normalized number and code of the authored line."""
+    core_tokens = _extract_fact_tokens(core_text)
+    if not core_tokens:
+        return True
+    reply_tokens = _extract_fact_tokens(reply)
+    return all(reply_tokens[token] >= count for token, count in core_tokens.items())

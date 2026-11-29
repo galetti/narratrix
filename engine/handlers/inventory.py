@@ -26,7 +26,7 @@ from engine.access import (
     is_directly_reachable,
     reach_error,
 )
-from engine.schema import DialogueOptionData, ObjectData
+from engine.schema import DialogueOptionData, NPCData, ObjectData
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -90,15 +90,15 @@ class InventoryHandler:
             tool_words = args[idx+1:]
 
         if any(w.lower() in {"all", "alles", "alle"} for w in args):
-            # Alles nehmen (nur reachable)
+            # Alles nehmen (nur reachable, nicht bereits im Inventar)
             candidates = Resolver._collect_candidates(game, FILTER_RECURSIVE)
             object_identities = {id(obj) for obj in game.objects.values()}
             candidates = [
                 obj for obj in candidates
                 if id(obj) in object_identities
-                and obj['location'] != LOC_INVENTORY
+                and not CommonHandler.is_held_by_player(game, obj)
                 and InventoryHandler._is_takeable(obj)
-                and obj.get(ATTR_WEIGHT, float('inf')) < float('inf')
+                and CommonHandler.get_total_weight(game, obj) < float('inf')
             ]
             taken: list[str] = []
             for item in candidates:
@@ -243,6 +243,8 @@ class InventoryHandler:
         try:
             target = Resolver.resolve_target(game, clean_args, location_filter=FILTER_INVENTORY, verb='drop')
             if target:
+                if target.get(ATTR_MATTER) == MATTER_LIQUID:
+                    return game.log('error', Texts.TAKE_LIQUID_ERROR)
                 target['location'] = game.location
                 # Item landet auf aktueller Ebene
                 target['level'] = game.elevation
@@ -253,73 +255,112 @@ class InventoryHandler:
 
     @staticmethod
     def give(game: GameState, args: list[str]) -> None:
-        if game.hidden_in: return game.log('error', Texts.ERR_HIDDEN)
-        
-        if not args: return game.log('error', Texts.GIVE_MISSING_ARGS)
-        
-        separators = ["an", "to", "dem", "der"]
-        sep_indices = [i for i, w in enumerate(args) if w.lower() in separators]
-        
-        if sep_indices:
-            idx = sep_indices[0]
-            item_words = args[:idx]
-            npc_words = args[idx+1:]
-        else:
-            item_words = args[:-1]
-            npc_words = [args[-1]]
-        
-        try:
-            item = Resolver.resolve_target(game, item_words, location_filter=FILTER_INVENTORY, verb='give_item')
-            if item:
+        npc: NPCData | None = None
+        reaction_entry: DialogueOptionData | None = None
+
+        with game.lock:
+            if game.hidden_in:
+                game.log('error', Texts.ERR_HIDDEN)
+                return
+
+            if not args:
+                game.log('error', Texts.GIVE_MISSING_ARGS)
+                return
+
+            separators = ["an", "to", "dem", "der"]
+            sep_indices = [i for i, w in enumerate(args) if w.lower() in separators]
+
+            if sep_indices:
+                idx = sep_indices[0]
+                item_words = args[:idx]
+                npc_words = args[idx + 1 :]
+            else:
+                item_words = args[:-1]
+                npc_words = [args[-1]]
+
+            try:
+                item = Resolver.resolve_target(
+                    game, item_words, location_filter=FILTER_INVENTORY, verb='give_item'
+                )
+                if not item:
+                    return
                 npc = Resolver.find_mentioned_npc(game, npc_words)
-                if not npc: return game.log('error', Texts.GIVE_NPC_NOT_HERE)
+                if not npc:
+                    game.log('error', Texts.GIVE_NPC_NOT_HERE)
+                    return
                 if not is_directly_reachable(game, npc):
-                    return game.log('error', reach_error(game, npc))
-                
+                    game.log('error', reach_error(game, npc))
+                    return
+
                 trigger_ids = [f"received_{item[ATTR_ID]}"]
                 if item.get('type') == TYPE_CONTAINER:
-                    contents = [o for o in game.objects.values() if o['location'] == item[ATTR_ID]]
-                    for c in contents: trigger_ids.append(f"received_{c[ATTR_ID]}")
-                
+                    contents = [
+                        o for o in game.objects.values() if o['location'] == item[ATTR_ID]
+                    ]
+                    for c in contents:
+                        trigger_ids.append(f"received_{c[ATTR_ID]}")
+
                 current_state = npc.get('state', 'default')
-                dialogue_db = {}
                 if 'states' in npc:
                     dialogue_db = npc['states'].get(current_state, {}).get('dialogue', {})
                 else:
                     dialogue_db = npc.get('dialogue', {}).get(current_state, {})
 
-                reaction_entry: DialogueOptionData | None = None
-                for topic, entry in dialogue_db.items():
+                for _topic, entry in dialogue_db.items():
                     if isinstance(entry, dict) and 'condition' in entry:
                         cond = entry['condition']
-                        if isinstance(cond, dict) and cond.get('type') == 'knowledge' and cond.get('value') in trigger_ids: 
-                            reaction_entry = entry; break
-                        elif isinstance(cond, str) and cond in trigger_ids: 
-                            reaction_entry = entry; break
-                
-                if reaction_entry:
-                    game.log('success', Texts.GIVE_SUCCESS.format(item=item[ATTR_NAME], npc=npc[ATTR_NAME]))
-                    item['location'] = LOC_VOID 
-                    for obj in game.objects.values():
-                        if obj.get('location') == item[ATTR_ID]:
-                            obj['location'] = LOC_VOID
-                    for t_id in trigger_ids: game.add_knowledge(t_id)
-                    
-                    game.dialogue_active = True
-                    game.dialogue_partner = npc
-                    
-                    game.log(
-                        'event',
-                        Texts.DIALOGUE_HEADER.format(npc=npc[ATTR_NAME].upper()),
-                    )
-                    game.dialogue_system.print_dialogue(npc, reaction_entry)
-                    
-                    if 'effect' in reaction_entry:
-                         game.effects.process(reaction_entry['effect'], context_npc=npc)
-                    game.tick(1)
-                else: 
+                        if (
+                            isinstance(cond, dict)
+                            and cond.get('type') == 'knowledge'
+                            and cond.get('value') in trigger_ids
+                        ):
+                            reaction_entry = entry
+                            break
+                        if isinstance(cond, str) and cond in trigger_ids:
+                            reaction_entry = entry
+                            break
+
+                if not reaction_entry:
                     game.log('character', Texts.GIVE_REFUSED.format(npc=npc[ATTR_NAME]))
-        except ResolutionError as e: game.log('error', str(e))
+                    return
+
+                game.log(
+                    'success',
+                    Texts.GIVE_SUCCESS.format(item=item[ATTR_NAME], npc=npc[ATTR_NAME]),
+                )
+                def _void_recursive(entity_id: str) -> None:
+                    for obj in game.objects.values():
+                        if obj.get('location') == entity_id:
+                            obj['location'] = LOC_VOID
+                            _void_recursive(obj[ATTR_ID])
+
+                item['location'] = LOC_VOID
+                _void_recursive(item[ATTR_ID])
+                for t_id in trigger_ids:
+                    game.add_knowledge(t_id)
+
+                game.dialogue_active = True
+                game.dialogue_partner = npc
+                game.dialogue_system._conversation_history.clear()
+
+                game.log(
+                    'event',
+                    Texts.DIALOGUE_HEADER.format(npc=npc[ATTR_NAME].upper()),
+                )
+            except ResolutionError as e:
+                game.log('error', str(e))
+                return
+
+        if npc is None or reaction_entry is None:
+            return
+
+        game.dialogue_system.print_dialogue(npc, reaction_entry)
+
+        with game.lock:
+            effects = reaction_entry.get('effects', reaction_entry.get('effect'))
+            if effects:
+                game.effects.process(effects, context_npc=npc)
+            game.tick(1)
 
     @staticmethod
     def _find_resource_in_inventory(game: GameState, item_id: str) -> ObjectData | None:
@@ -336,6 +377,8 @@ class InventoryHandler:
 
     @staticmethod
     def _is_takeable(obj: dict[str, Any]) -> bool:
+        if obj.get('movable') is False:
+            return False
         if obj.get('movable') is True:
             return True
         if obj.get('linked_exit'):

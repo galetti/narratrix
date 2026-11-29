@@ -28,8 +28,9 @@ class QuestManager:
 
     def load_definitions(self, quests_data: dict[str, QuestDefinitionData]) -> None:
         self.definitions = quests_data
-        for quest_id in self.definitions:
-            self.states.setdefault(quest_id, self._default_state())
+        self.states = {
+            quest_id: self._default_state() for quest_id in self.definitions
+        }
 
     def _definition(self, quest_id: str) -> QuestDefinitionData:
         definition = self.definitions.get(quest_id)
@@ -43,8 +44,13 @@ class QuestManager:
         if state.get("status") != "inactive":
             return False
 
+        exclusive_peers = set(definition.get("exclusive_with", []))
+        for other_id, other_def in self.definitions.items():
+            if quest_id in other_def.get("exclusive_with", []):
+                exclusive_peers.add(other_id)
+
         # Block starting if a mutually exclusive quest is already completed.
-        for other_id in definition.get("exclusive_with", []):
+        for other_id in exclusive_peers:
             other_state = self.states.get(other_id, {})
             if other_state.get("status") == "completed":
                 return False
@@ -65,7 +71,7 @@ class QuestManager:
         self.game.log("info", Texts.QUEST_GOAL.format(goal=stages[start_stage]))
 
         # Automatically fail active quests that are mutually exclusive with this one.
-        for other_id in definition.get("exclusive_with", []):
+        for other_id in exclusive_peers:
             other_state = self.states.get(other_id)
             if other_state and other_state.get("status") == "active":
                 self.fail_quest(other_id)
@@ -138,6 +144,10 @@ class QuestManager:
         state["outcome"] = validated_outcome
         if "completion_stage" in definition:
             comp_stage = int(definition["completion_stage"])
+            if comp_stage not in definition.get("stages", {}):
+                raise ValueError(
+                    f"Quest '{quest_id}': completion_stage {comp_stage} fehlt in stages."
+                )
             state["stage"] = comp_stage
             history = list(state.get("history", []))
             if not history or history[-1] != comp_stage:

@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine.access import get_connecting_doors, get_door_target_room
+from engine.access import (
+    get_connecting_doors,
+    get_door_target_room,
+    is_directly_reachable,
+    reach_error,
+)
 from engine.resolver import Resolver, ResolutionError
 from engine.constants import (
     ATTR_DESC,
@@ -42,14 +47,16 @@ class ExplorationHandler:
             target = Resolver.resolve_target(game, clean_args, location_filter=FILTER_ROOM, verb='hide')
             
             if target:
-                if target.get('type') != TYPE_CONTAINER:
+                if target.get('type') != TYPE_CONTAINER or target.get('linked_exit'):
                     return game.log('error', Texts.HIDE_ERROR_TYPE)
+                if not is_directly_reachable(game, target):
+                    return game.log('error', reach_error(game, target))
                 
                 # Check Size via Weight heuristic (Objekte unter 100kg sind meist zu klein zum Verstecken)
                 if target.get(ATTR_WEIGHT, 0) < 100 and target.get(ATTR_WEIGHT, 0) != float('inf'):
                      return game.log('error', Texts.HIDE_ERROR_SIZE)
                 
-                if not target.get('is_open', True):
+                if not CommonHandler.is_container_open(target):
                     return game.log('error', Texts.HIDE_ERROR_CLOSED)
 
                 game.hidden_in = target[ATTR_ID]
@@ -80,7 +87,7 @@ class ExplorationHandler:
 
         if not args:
             # Raum-Name und Beschreibung
-            game.log('location', room.get(ATTR_NAME, "Unbekannt"))
+            game.log('location', room.get(ATTR_NAME, Texts.UNKNOWN_ROOM))
             game.log('story', game.render_room_desc(game.location))
             
             # Ausgänge anzeigen
@@ -118,21 +125,22 @@ class ExplorationHandler:
                 
                 # Türen/Schotts extra anzeigen (Status)
                 elif obj.get('linked_exit'):
-                    state = Texts.LOOK_OPEN if obj.get('is_open') else Texts.LOOK_CLOSED
-                    game.log('info', Texts.LOOK_DOOR_STATUS.format(name=obj[ATTR_NAME], state=state))
-                    
+                    state = Texts.LOOK_OPEN if obj.get('is_open', True) else Texts.LOOK_CLOSED
+                    door_label = CommonHandler.format_with_elevation(game, obj)
+                    game.log('info', Texts.LOOK_DOOR_STATUS.format(name=door_label, state=state))
+
+                # Geschlossene Nicht-Tür-Container anzeigen
+                elif obj.get('type') == TYPE_CONTAINER:
+                    visible_objs.append(
+                        CommonHandler.format_with_elevation(game, obj) + Texts.STATE_TAG_CLOSED
+                    )
+
                 # Normale Items & Fixtures
                 elif (
                     obj.get('type') in (TYPE_ITEM, TYPE_FIXTURE)
                     or (not obj.get('type') and obj.get(ATTR_WEIGHT, float('inf')) < float('inf'))
                 ):
-                    obj_level = int(obj.get('level', 0))
-                    label = obj[ATTR_NAME]
-                    if obj_level > game.elevation:
-                        label += Texts.LEVEL_INFO_UP.format(level=obj_level)
-                    elif obj_level < game.elevation:
-                        label += Texts.LEVEL_INFO_DOWN.format(level=obj_level)
-                    visible_objs.append(label)
+                    visible_objs.append(CommonHandler.format_with_elevation(game, obj))
             
             if visible_objs: 
                 game.log('info', Texts.LOOK_GROUND.format(', '.join(visible_objs)))
@@ -196,19 +204,12 @@ class ExplorationHandler:
         target_neighbor_id: str,
         tool_bonus: float = 0.0,
     ) -> float:
-        for neighbor, transmission, _ in game.acoustics._neighbors(listener_id):
-            if neighbor != target_neighbor_id:
-                continue
-            effective = transmission
-            if tool_bonus and transmission < 0.5:
-                effective = min(1.0, transmission + tool_bonus)
-            remote = game.acoustics._max_transmission(
-                source_id,
-                neighbor,
-                forbidden={listener_id},
-            )
-            return remote * effective
-        return 0.0
+        return game.acoustics.get_audibility_through_neighbor(
+            source_id,
+            listener_id,
+            target_neighbor_id,
+            tool_bonus=tool_bonus,
+        )
 
     @staticmethod
     def listen(game: GameState, args: list[str]) -> None:
@@ -255,8 +256,8 @@ class ExplorationHandler:
             (
                 obj
                 for obj in game.objects.values()
-                if obj.get("location") == LOC_INVENTORY
-                and float(obj.get("acoustic_boost", 0.0)) > 0.0
+                if float(obj.get("acoustic_boost", 0.0)) > 0.0
+                and CommonHandler.is_held_by_player(game, obj)
             ),
             None,
         )
@@ -268,6 +269,9 @@ class ExplorationHandler:
                     game, clean_target, location_filter=FILTER_RECURSIVE, verb="listen_target"
                 )
                 if not target:
+                    return
+                if not is_directly_reachable(game, target):
+                    game.log("error", reach_error(game, target))
                     return
 
                 target_room_id = get_door_target_room(game, target, game.location)
@@ -298,7 +302,7 @@ class ExplorationHandler:
                                 game.location,
                                 target_room_id,
                                 tool_bonus=tool_bonus,
-                            )
+                            ) * max(0.0, float(ev.get("volume", 1.0)))
                             if vol > best_vol:
                                 best_vol = vol
                                 best_event = ev
@@ -312,10 +316,14 @@ class ExplorationHandler:
                                     message=best_event["sound_msg"],
                                 ),
                             )
-                            if best_event.get("listen_effects"):
-                                game.effects.process(best_event["listen_effects"])
-                            if best_event.get("effects"):
-                                game.effects.process(best_event["effects"])
+                            can_trigger = not best_event.get("triggered") or best_event.get("repeat", False)
+                            if can_trigger:
+                                best_event["triggered"] = True
+                                best_event["last_triggered_at"] = game.time
+                                if best_event.get("listen_effects"):
+                                    game.effects.process(best_event["listen_effects"])
+                                if best_event.get("effects"):
+                                    game.effects.process(best_event["effects"])
                             game.tick(1)
                             return
                         elif best_vol > 0.0:

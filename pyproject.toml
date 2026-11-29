@@ -7,7 +7,7 @@ name = "narratrix"
 version = "6.0.0"
 description = "Modulare, datengetriebene Textadventure-Engine mit Akustik- und Eventsimulation"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
     "pygame==2.6.1",
     "requests==2.32.5",
@@ -34,13 +34,13 @@ include = ["engine*", "data*", "tools*", "utils*"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.10"
 warn_return_any = true
 warn_unused_configs = true
 check_untyped_defs = true

@@ -4,7 +4,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from utils import rng
-from engine.constants import ATTR_NAME
+from engine.access import is_connecting_door
+from engine.constants import ATTR_NAME, LOC_VOID
 from engine.schema import ObjectBehaviorData, ObjectData
 from engine.strings import Texts
 
@@ -30,21 +31,25 @@ class ObjectBehaviorSystem:
     def _process_single_object(
         self, obj: ObjectData, behavior: ObjectBehaviorData, minutes: int = 1
     ) -> None:
+        if obj.get('location') == LOC_VOID or obj.get('is_locked') or obj.get('jammed'):
+            return
+
         b_type = behavior.get('type')
-        
+
         # 1. Defekte Tür/Schott (Öffnet und schließt sich zufällig)
         if b_type == 'random_open_close':
-            # Keep the configured per-minute probability stable for larger
-            # time jumps (e.g. "wait" advances ten minutes).
+            # Odd-parity toggle probability over `minutes` independent 1-minute steps.
             per_minute = max(0.0, min(100.0, float(behavior.get('chance', 20)))) / 100.0
-            chance = (1 - ((1 - per_minute) ** minutes)) * 100
-            if rng.chance(chance):
+            chance = ((1.0 - ((1.0 - 2.0 * per_minute) ** minutes)) / 2.0) * 100.0
+            if rng.chance(chance, rng_instance=self.game.rng):
                 # Toggle Zustand
                 was_open = obj.get('is_open', False)
                 obj['is_open'] = not was_open
-                
-                # Wenn der Spieler im gleichen Raum ist -> Feedback
-                if obj['location'] == self.game.location:
+
+                # Wenn der Spieler im gleichen Raum (oder am angrenzenden Schott) ist -> Feedback
+                if obj['location'] == self.game.location or is_connecting_door(
+                    self.game, obj, self.game.location
+                ):
                     name = obj[ATTR_NAME]
                     if obj['is_open']:
                         self.game.log('event', Texts.OBJ_AUTO_OPEN.format(name=name))

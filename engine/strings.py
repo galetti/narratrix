@@ -345,5 +345,10 @@ class Texts:
         "  map           - Karte anzeigen"
     )
 
-    # --- General Errors ---
+    # --- General Errors & Fallbacks ---
     ERR_HIDDEN: str = "Nicht während du versteckt bist."
+    UNKNOWN_ROOM: str = "Unbekannt"
+    TARGET_FALLBACK: str = "Das Ziel"
+    GAME_OVER_DEFAULT: str = "Game Over"
+    AI_DIR_TO: str = " nach {direction}"
+    AI_DIR_FROM: str = " aus {direction}"

@@ -53,7 +53,7 @@ class MechanicsHandler:
                 return game.log("error", Texts.PUT_PHYSICALLY_IMPOSSIBLE)
             if not is_directly_reachable(game, target):
                 return game.log("error", reach_error(game, target))
-            if target.get("type") not in {TYPE_CONTAINER, TYPE_SURFACE, TYPE_FIXTURE}:
+            if target.get("type") not in {TYPE_CONTAINER, TYPE_SURFACE} or target.get("linked_exit"):
                 return game.log("error", Texts.PUT_CANNOT_PLACE.format(target=target[ATTR_NAME]))
             if target.get("type") == TYPE_CONTAINER and not target.get("is_open", False):
                 return game.log("error", Texts.PUT_CONTAINER_CLOSED.format(target=target[ATTR_NAME]))
@@ -62,30 +62,52 @@ class MechanicsHandler:
                     "error",
                     Texts.PUT_LIQUID_ON_SURFACE.format(target=target[ATTR_NAME]),
                 )
+            if target.get(ATTR_MATTER) == MATTER_LIQUID:
+                return game.log(
+                    "error",
+                    Texts.PUT_CANNOT_PLACE.format(target=target[ATTR_NAME]),
+                )
             if CommonHandler.is_contained_in(game, target, item[ATTR_ID]):
                 return game.log("error", Texts.PUT_CYCLIC_CONTAINER)
 
             item_weight = CommonHandler.get_total_weight(game, item)
-            current_load = CommonHandler.get_contained_weight(game, target[ATTR_ID])
-            explicit_cap = target.get("max_weight", target.get("capacity"))
-            if explicit_cap is not None:
-                max_capacity = float(explicit_cap)
-            elif (
-                target.get("type") == TYPE_CONTAINER
-                and float(target.get(ATTR_WEIGHT, float("inf"))) < float("inf")
-            ):
-                # Portable containers cannot hold objects heavier than 10x their own mass
-                max_capacity = max(10.0, float(target.get(ATTR_WEIGHT, 1.0)) * 10.0)
-            else:
-                max_capacity = float("inf")
+            already_inside = CommonHandler.is_contained_in(game, item, target[ATTR_ID])
+            added_weight = 0.0 if already_inside else item_weight
 
-            if current_load + item_weight > max_capacity:
-                return game.log(
-                    "error",
-                    Texts.PUT_TOO_HEAVY_FOR_CONTAINER.format(
-                        item=item[ATTR_NAME], target=target[ATTR_NAME]
-                    ),
-                )
+            ancestor: dict[str, Any] | None = target
+            visited_ancestors: set[str] = set()
+            while ancestor is not None:
+                anc_id = ancestor.get(ATTR_ID)
+                if not isinstance(anc_id, str) or anc_id in visited_ancestors:
+                    break
+                visited_ancestors.add(anc_id)
+                current_load = CommonHandler.get_contained_weight(game, anc_id)
+                explicit_cap = ancestor.get("max_weight", ancestor.get("capacity"))
+                if explicit_cap is not None:
+                    max_capacity = float(explicit_cap)
+                elif (
+                    ancestor.get("type") == TYPE_CONTAINER
+                    and float(ancestor.get(ATTR_WEIGHT, float("inf"))) < float("inf")
+                ):
+                    max_capacity = max(10.0, float(ancestor.get(ATTR_WEIGHT, 1.0)) * 10.0)
+                else:
+                    max_capacity = float("inf")
+
+                if current_load + added_weight > max_capacity:
+                    return game.log(
+                        "error",
+                        Texts.PUT_TOO_HEAVY_FOR_CONTAINER.format(
+                            item=item[ATTR_NAME], target=ancestor[ATTR_NAME]
+                        ),
+                    )
+                if already_inside:
+                    break
+                parent_id = ancestor.get("location")
+                if not isinstance(parent_id, str) or parent_id not in game.objects:
+                    break
+                if CommonHandler.is_contained_in(game, item, parent_id):
+                    break
+                ancestor = game.objects[parent_id]
 
             item["location"] = target[ATTR_ID]
             item["level"] = target.get("level", 0)
@@ -134,7 +156,7 @@ class MechanicsHandler:
             if not is_directly_reachable(game, target):
                 return game.log("error", reach_error(game, target))
             if target.get("type") == TYPE_FIXTURE or target.get("usable", False):
-                if "state" in target:
+                if target.get("state") in {"on", "off"}:
                     target["state"] = "on" if target["state"] == "off" else "off"
                     game.log(
                         "success",
@@ -261,6 +283,9 @@ class MechanicsHandler:
             if target.get("state") == STATE_BROKEN:
                 return game.log("info", Texts.BREAK_ALREADY_BROKEN.format(target=target[ATTR_NAME]))
 
+            target_is_npc = target in game.npcs
+            target_is_door = bool(target.get("linked_exit"))
+
             if tool_words:
                 tool_filter = FILTER_ROOM if separator == "in" else FILTER_INVENTORY
                 tool = Resolver.resolve_target(
@@ -270,6 +295,8 @@ class MechanicsHandler:
                     return
                 if not is_directly_reachable(game, tool):
                     return game.log("error", reach_error(game, tool))
+                if tool is target or tool.get(ATTR_ID) == target.get(ATTR_ID):
+                    return game.log("error", Texts.PUT_PHYSICALLY_IMPOSSIBLE)
 
                 result = game.perform_combine(
                     " ".join(target_words), " ".join(tool_words), verb="break"
@@ -281,20 +308,18 @@ class MechanicsHandler:
                 if result.code == "not_reachable":
                     return game.log("error", result.message)
 
-                if separator == "in" and (
-                    tool.get("state") == "on" or tool.get("hot", False)
-                ):
-                    target["location"] = LOC_VOID
+                if target_is_npc or target_is_door:
                     game.log(
-                        "success",
-                        Texts.BREAK_IN_CONTAINER_SUCCESS.format(
-                            target=target[ATTR_NAME], tool=tool[ATTR_NAME]
+                        "info",
+                        Texts.BREAK_TOOL_NOT_STRONG.format(
+                            tool=tool[ATTR_NAME], target=target[ATTR_NAME]
                         ),
                     )
-                    game.tick(1)
                     return
 
-                if tool.get("damage", 1) >= target.get("toughness", 1):
+                tool_damage = float(tool.get("damage", 0))
+                target_toughness = float(target.get("toughness", float("inf")))
+                if target.get("fragile", False) or tool_damage >= target_toughness:
                     MechanicsHandler._mark_broken(target)
                     game.log(
                         "success",
@@ -312,7 +337,11 @@ class MechanicsHandler:
                     )
                 return
 
-            if target.get("fragile", False) or target.get("toughness", 1) == 0:
+            if target_is_npc or target_is_door:
+                game.log("info", Texts.BREAK_NEED_TOOL)
+                return
+
+            if target.get("fragile", False) or target.get("toughness", float("inf")) == 0:
                 MechanicsHandler._mark_broken(target)
                 game.log(
                     "success",

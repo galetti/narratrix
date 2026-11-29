@@ -344,6 +344,9 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertEqual(
             game.quests.states["investigate_sabotage"]["status"], "completed"
         )
+        axiom = next(n for n in game.npcs if n["id"] == "evaluator_droid")
+        visible_axiom, _ = game.dialogue_system.get_visible_topics(axiom)
+        self.assertIn("sabotage_report", [t[0] for t in visible_axiom])
 
     def test_parser_handles_short_direction_and_hyphenated_commands(self) -> None:
         game = GameState(self.ep0, silent=True)
@@ -414,28 +417,41 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertEqual(game.location, "hydroponics_bay")
         self.assertIn("Dr. Elena Vance", game.get_snapshot()["present_npcs"])
 
-        # 5. Quest starten via Dialog
-        game.events.trigger_event_by_id("event_quest_start")
+        # 5. Quest starten via Dialog & Lösungsthema in "waiting" prüfen
+        parser.parse("rede mit vance")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "1")
         self.assertEqual(game.quests.states["biosphere_pressure"]["status"], "active")
+        vance = next(npc for npc in game.npcs if npc["id"] == "dr_vance")
+        visible_topics, _ = game.dialogue_system.get_visible_topics(vance)
+        self.assertIn("solution", [t[0] for t in visible_topics])
+        DialogueHandler.step(game, "ende")
 
-        # 6. Auf Ebene 1 klettern
-        parser.parse("klettere service-leiter")
-        self.assertEqual(game.elevation, 1)
-
-        # 7. Ventil kalibrieren & Dampfleitung versiegeln
+        # 6. Negativtest: Vom Boden (Ebene 0) darf Ventil auf Ebene 2 nicht erreichbar sein
         parser.parse("benutze omni-tool mit ventil")
-        self.assertIn("valve_calibrated", game.knowledge)
+        self.assertNotIn("valve_calibrated", game.knowledge)
+
+        # Auf Ebene 2 klettern
+        parser.parse("klettere service-leiter")
+        self.assertEqual(game.elevation, 2)
+
+        # 7. Dampfleitung zuerst versiegeln -> Vance darf noch NICHT "relieved" sein
         parser.parse("benutze dichtungsband mit dampfleitung")
         self.assertIn("steam_fixed", game.knowledge)
+        self.assertNotEqual(vance["state"], "relieved")
 
-        # 8. Hinabsteigen und Belohnung erhalten (Übergang in Episode 3)
+        # Ventil kalibrieren -> beide Bedingungen erfüllt, Vance wird "relieved", Stage 2
+        parser.parse("benutze omni-tool mit ventil")
+        self.assertIn("valve_calibrated", game.knowledge)
+        self.assertEqual(vance["state"], "relieved")
+        self.assertEqual(game.quests.states["biosphere_pressure"]["stage"], 2)
+
+        # 8. Hinabsteigen und Belohnung über regulären Dialog erhalten (Übergang in Episode 3)
         parser.parse("klettere runter")
         self.assertEqual(game.elevation, 0)
 
-        vance = next(npc for npc in game.npcs if npc["id"] == "dr_vance")
-        reward_entry = vance["dialogue"]["relieved"]["reward"]
-        assert isinstance(reward_entry, dict)
-        game.effects.process(reward_entry["effect"], context_npc=vance)
+        parser.parse("rede mit vance")
+        DialogueHandler.step(game, "1")
 
         self.assertEqual(game.objects["core_access_chip"]["location"], "inventory")
         self.assertEqual(game.quests.states["biosphere_pressure"]["status"], "completed")
@@ -458,9 +474,19 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertEqual(game.location, "control_room")
         self.assertIn("Dr. Sato", game.get_snapshot()["present_npcs"])
 
-        # Quest starten
-        game.events.trigger_event_by_id("event_quest_start")
+        # Quest via regulärem Dialog starten & Lösungsthema in "waiting" prüfen
+        parser.parse("rede mit sato")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "1")
         self.assertEqual(game.quests.states["reactor_overdrive"]["status"], "active")
+        sato = next(npc for npc in game.npcs if npc["id"] == "sato")
+        visible_topics, _ = game.dialogue_system.get_visible_topics(sato)
+        self.assertIn("solution", [t[0] for t in visible_topics])
+        DialogueHandler.step(game, "ende")
+
+        # Negativtest: Steuerkonsole darf vor Kühlung des Kerns nicht stabilisiert werden können
+        parser.parse("benutze omni-tool mit steuerkonsole")
+        self.assertNotIn("core_stabilized", game.knowledge)
 
         parser.parse("nimm isolierhandschuhe")
         self.assertEqual(game.objects["insulating_gloves"]["location"], "inventory")
@@ -506,11 +532,9 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertEqual(core["state"], "online")
         self.assertEqual(core["img"], "face_ai_calm")
 
-        # 9. Dr. Sato überreicht den Generalschlüssel und das Spiel endet siegreich
-        sato = next(npc for npc in game.npcs if npc["id"] == "sato")
-        reward_entry = sato["dialogue"]["celebrating"]["reward"]
-        assert isinstance(reward_entry, dict)
-        game.effects.process(reward_entry["effect"], context_npc=sato)
+        # 9. Dr. Sato überreicht den Generalschlüssel per Dialog und das Spiel endet siegreich
+        parser.parse("rede mit sato")
+        DialogueHandler.step(game, "1")
 
         self.assertEqual(game.objects["master_station_key"]["location"], "inventory")
         self.assertEqual(game.quests.states["reactor_overdrive"]["status"], "completed")
@@ -551,6 +575,9 @@ class NarratrixEngineTests(unittest.TestCase):
         parser1 = SpacyParser(game1)
         parser1.parse("o")
         game1.events.trigger_event_by_id("quest_start_rusty")
+        sato1 = next(npc for npc in game1.npcs if npc["id"] == "sato")
+        visible_sato1, _ = game1.dialogue_system.get_visible_topics(sato1)
+        self.assertIn("solution", [t[0] for t in visible_sato1])
         parser1.parse("nimm rohrzange")
         parser1.parse("o")
         parser1.parse("o")
@@ -642,12 +669,24 @@ class NarratrixEngineTests(unittest.TestCase):
     def test_codebase_hygiene_and_type_annotations(self) -> None:
         root = Path(__file__).resolve().parent.parent
         issues: list[str] = []
+        excluded_dirs = {".git", "__pycache__", ".venv", "venv", "env", "build", "dist"}
+        py311_typing = {"Self", "NotRequired", "Required", "Never", "LiteralString"}
 
         for py_file in sorted(root.rglob("*.py")):
-            if ".git" in py_file.parts or "__pycache__" in py_file.parts:
+            if any(part in excluded_dirs for part in py_file.parts):
                 continue
             rel = py_file.relative_to(root)
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(rel))
+
+            if rel.parts[0] == "engine" and py_file.name != "__init__.py":
+                has_future_annotations = any(
+                    isinstance(stmt, ast.ImportFrom)
+                    and stmt.module == "__future__"
+                    and any(alias.name == "annotations" for alias in stmt.names)
+                    for stmt in tree.body
+                )
+                if not has_future_annotations:
+                    issues.append(f"{rel}:1 missing 'from __future__ import annotations'")
 
             for node in ast.walk(tree):
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -668,6 +707,12 @@ class NarratrixEngineTests(unittest.TestCase):
                 elif isinstance(node, ast.ImportFrom):
                     if any(alias.name == "*" for alias in node.names):
                         issues.append(f"{rel}:{node.lineno} wildcard import")
+                    if rel.parts[0] == "engine" and node.module == "typing":
+                        for alias in node.names:
+                            if alias.name in py311_typing:
+                                issues.append(
+                                    f"{rel}:{node.lineno} Python 3.11+ typing.{alias.name}"
+                                )
                 elif isinstance(node, ast.ExceptHandler) and node.type is None:
                     issues.append(f"{rel}:{node.lineno} bare except")
                 elif (

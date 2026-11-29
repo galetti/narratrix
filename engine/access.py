@@ -161,7 +161,7 @@ def get_exit_doors(
 def reach_error(game: GameState, entity: EntityData) -> str:
     top_entity, _, _ = _root_entity_and_location(game, entity)
     level = int(top_entity.get("level", entity.get("level", 0)))
-    name = entity.get('name', 'Das Ziel')
+    name = entity.get('name', Texts.TARGET_FALLBACK)
     if level > game.elevation:
         return Texts.REACH_TOO_HIGH_GENERIC.format(name=name, level=level)
     return Texts.REACH_UNREACHABLE_GENERIC.format(name=name)

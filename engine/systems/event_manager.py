@@ -12,9 +12,13 @@ if TYPE_CHECKING:
 
 
 class EventManager:
+    MAX_TRIGGER_DEPTH: int = 16
+
     def __init__(self, game: GameState) -> None:
         self.game: GameState = game
         self.events: list[EventData] = []
+        self._active_events: set[str] = set()
+        self._trigger_depth: int = 0
 
     def load_events(self, events_data: list[EventData]) -> None:
         self.events = events_data
@@ -26,6 +30,8 @@ class EventManager:
 
     def update(self) -> None:
         for event in self.events:
+            if self.game.game_over or self.game.pending_chapter_load:
+                break
             if event.get("triggered") and not event.get("repeat", False):
                 continue
             if (
@@ -37,6 +43,11 @@ class EventManager:
                 self._execute_event(event)
 
     def trigger_event_by_id(self, event_id: str) -> bool:
+        if (
+            event_id in self._active_events
+            or self._trigger_depth >= self.MAX_TRIGGER_DEPTH
+        ):
+            return False
         event = next((entry for entry in self.events if entry.get("id") == event_id), None)
         if not event:
             return False
@@ -132,32 +143,40 @@ class EventManager:
             ):
                 matches = matches and quest.get("status") == condition.get("status", "active")
             if "stage" in condition:
-                matches = matches and quest.get("stage") == int(condition["stage"])
+                try:
+                    matches = matches and quest.get("stage") == int(condition["stage"])
+                except (TypeError, ValueError):
+                    return False
             if "outcome" in condition:
                 matches = matches and quest.get("outcome") == condition.get("outcome")
             if "visited_stage" in condition:
-                matches = matches and int(condition["visited_stage"]) in quest.get(
-                    "history", []
-                )
+                try:
+                    matches = matches and int(condition["visited_stage"]) in quest.get(
+                        "history", []
+                    )
+                except (TypeError, ValueError):
+                    return False
             result = matches
         elif condition_type in {"all", "any", "complex"}:
             sub_conditions = condition.get("conditions", [])
-            if isinstance(sub_conditions, list) and sub_conditions:
-                operator = (
-                    "AND"
-                    if condition_type == "all"
-                    else (
-                        "OR"
-                        if condition_type == "any"
-                        else str(condition.get("operator", "AND")).upper()
-                    )
-                )
-                sub_results = [self.evaluate_condition(sub) for sub in sub_conditions]
-                result = all(sub_results) if operator == "AND" else any(sub_results)
+            if not isinstance(sub_conditions, list) or not sub_conditions:
+                return False
+            if condition_type == "all":
+                operator = "AND"
+            elif condition_type == "any":
+                operator = "OR"
             else:
-                result = False
+                raw_op = condition.get("operator", "AND")
+                if not isinstance(raw_op, str) or raw_op.upper() not in {"AND", "OR"}:
+                    return False
+                operator = raw_op.upper()
+            sub_results = [self.evaluate_condition(sub) for sub in sub_conditions]
+            result = all(sub_results) if operator == "AND" else any(sub_results)
         elif condition_type == "stability":
-            threshold = float(condition.get("value", 0))
+            try:
+                threshold = float(condition.get("value", 0))
+            except (TypeError, ValueError):
+                return False
             operator = condition.get("op", "<")
             comparisons = {
                 "<": self.game.stability < threshold,
@@ -165,8 +184,11 @@ class EventManager:
                 ">": self.game.stability > threshold,
                 ">=": self.game.stability >= threshold,
                 "==": self.game.stability == threshold,
+                "!=": self.game.stability != threshold,
             }
-            result = comparisons.get(operator, False)
+            if operator not in comparisons:
+                return False
+            result = comparisons[operator]
         elif condition_type == "event_triggered":
             target = next(
                 (entry for entry in self.events if entry.get("id") == condition.get("id")),
@@ -177,63 +199,79 @@ class EventManager:
             # Backward-compatible convenience condition.
             item_id = condition.get("item")
             item = self.game.objects.get(item_id) if isinstance(item_id, str) else None
-            result = bool(item and item.get("location") == LOC_INVENTORY)
+            result = bool(item and CommonHandler.is_held_by_player(self.game, item))
         else:
-            result = False
+            return False
 
         return not result if negate else result
 
     def _execute_event(self, event: EventData) -> None:
-        event["triggered"] = True
-        event["last_triggered_at"] = self.game.time
+        if self._trigger_depth >= self.MAX_TRIGGER_DEPTH:
+            return
+        event_id = event.get("id")
+        if isinstance(event_id, str) and event_id:
+            if event_id in self._active_events:
+                return
+            self._active_events.add(event_id)
+        else:
+            event_id = None
 
-        origin = event.get("origin_id")
-        if "description" in event and (not origin or origin == self.game.location):
-            if event.get("title"):
-                self.game.log("event", event["title"])
-            self.game.log("story", event["description"])
+        self._trigger_depth += 1
+        try:
+            event["triggered"] = True
+            event["last_triggered_at"] = self.game.time
 
-        if "sound_msg" in event:
-            source_volume = max(0.0, float(event.get("volume", 1.0)))
-            if origin:
-                self.game.ai.notify_noise(origin, source_volume)
+            origin = event.get("origin_id")
+            if "description" in event and (not origin or origin == self.game.location):
+                if event.get("title"):
+                    self.game.log("event", event["title"])
+                self.game.log("story", event["description"])
 
-            if origin and origin != self.game.location:
-                propagated, direction = self.game.acoustics.get_audibility_info(
-                    origin, self.game.location
-                )
-                heard_volume = min(1.0, propagated * source_volume)
-                if heard_volume > 0.05:
-                    prefix = Texts.LISTEN_PREFIX_QUIET if heard_volume < 0.3 else ""
-                    if heard_volume > 0.8:
-                        prefix = Texts.LISTEN_PREFIX_LOUD
-                    formatted_direction = (
-                        direction[0].upper() + direction[1:]
-                        if direction
-                        else Texts.LISTEN_SOMEWHERE
+            if "sound_msg" in event:
+                source_volume = max(0.0, float(event.get("volume", 1.0)))
+                if origin:
+                    self.game.ai.notify_noise(origin, source_volume)
+
+                if origin and origin != self.game.location:
+                    propagated, direction = self.game.acoustics.get_audibility_info(
+                        origin, self.game.location
                     )
-                    msg = (
-                        event["muffled_msg"]
-                        if heard_volume < 0.3 and "muffled_msg" in event
-                        else event["sound_msg"]
-                    )
-                    self.game.log(
-                        "event",
-                        Texts.LISTEN_HEAR_SOUND.format(
-                            direction=formatted_direction, prefix=prefix, sound=msg
-                        ),
-                    )
-            elif origin == self.game.location and "description" not in event:
-                self.game.log("event", event["sound_msg"])
+                    heard_volume = min(1.0, propagated * source_volume)
+                    if heard_volume > 0.05:
+                        prefix = Texts.LISTEN_PREFIX_QUIET if heard_volume < 0.3 else ""
+                        if heard_volume > 0.8:
+                            prefix = Texts.LISTEN_PREFIX_LOUD
+                        formatted_direction = (
+                            direction[0].upper() + direction[1:]
+                            if direction
+                            else Texts.LISTEN_SOMEWHERE
+                        )
+                        msg = (
+                            event["muffled_msg"]
+                            if heard_volume < 0.3 and "muffled_msg" in event
+                            else event["sound_msg"]
+                        )
+                        self.game.log(
+                            "event",
+                            Texts.LISTEN_HEAR_SOUND.format(
+                                direction=formatted_direction, prefix=prefix, sound=msg
+                            ),
+                        )
+                elif origin == self.game.location and "description" not in event:
+                    self.game.log("event", event["sound_msg"])
 
-        if "message" in event:
-            self.game.log("info", event["message"])
-        if "quest_start" in event:
-            self.game.quests.start_quest(event["quest_start"])
-        if "quest_update" in event:
-            payload = event["quest_update"]
-            self.game.quests.update_quest(payload["id"], payload["stage"])
-        if "quest_complete" in event:
-            self.game.quests.complete_quest(event["quest_complete"])
-        if "effects" in event:
-            self.game.effects.process(event["effects"])
+            if "message" in event:
+                self.game.log("info", event["message"])
+            if "quest_start" in event:
+                self.game.quests.start_quest(event["quest_start"])
+            if "quest_update" in event:
+                payload = event["quest_update"]
+                self.game.quests.update_quest(payload["id"], payload["stage"])
+            if "quest_complete" in event:
+                self.game.quests.complete_quest(event["quest_complete"])
+            if "effects" in event:
+                self.game.effects.process(event["effects"])
+        finally:
+            self._trigger_depth -= 1
+            if event_id is not None:
+                self._active_events.discard(event_id)

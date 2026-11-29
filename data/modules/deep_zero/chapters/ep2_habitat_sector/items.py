@@ -184,30 +184,30 @@ ITEMS: dict[str, ObjectData] = {
     "catwalk_ladder": {
         ATTR_ID: "catwalk_ladder",
         ATTR_NAME: "Service-Leiter",
-        ATTR_DESC: "Eine feuerverzinkte Leiter, die hinauf zur Überdruckbühne auf Ebene 1 führt.",
+        ATTR_DESC: "Eine feuerverzinkte Leiter, die hinauf zur Überdruckbühne auf Ebene 2 führt.",
         ATTR_ALIASES: ["leiter", "service-leiter", "trittstufen", "stufen"],
         "location": "hydroponics_bay",
         "type": TYPE_FIXTURE,
         "climbable": True,
-        "target_elevation": 1,
+        "target_elevation": 2,
     },
     "steam_pipe": {
         ATTR_ID: "steam_pipe",
         ATTR_NAME: "Dampfleitung",
-        ATTR_DESC: "Eine isolierte Hochdruckleitung auf Ebene 1. An der Schweißnaht entweicht zischend heißer Dampf.",
+        ATTR_DESC: "Eine isolierte Hochdruckleitung auf Ebene 2. An der Schweißnaht entweicht zischend heißer Dampf.",
         ATTR_ALIASES: ["leitung", "dampfleitung", "rohr", "dampfrohr", "überdruckleitung"],
         "location": "hydroponics_bay",
         "type": TYPE_FIXTURE,
-        "level": 1,
+        "level": 2,
     },
     "pressure_valve": {
         ATTR_ID: "pressure_valve",
         ATTR_NAME: "Überdruckventil",
-        ATTR_DESC: "Ein massives rotes Bypass-Ventil auf Ebene 1. Der Stellmotor klemmt und benötigt eine Kalibrierung.",
+        ATTR_DESC: "Ein massives rotes Bypass-Ventil auf Ebene 2. Der Stellmotor klemmt und benötigt eine Kalibrierung.",
         ATTR_ALIASES: ["ventil", "überdruckventil", "handrad", "bypass", "stellmotor"],
         "location": "hydroponics_bay",
         "type": TYPE_FIXTURE,
-        "level": 1,
+        "level": 2,
     },
     # --- BELOHNUNG & REZEPT-ERGEBNISSE ---
     "core_access_chip": {
@@ -237,6 +237,7 @@ COMBINATIONS: list[RecipeData] = [
     {
         "verb": "use",
         "items": ["sealant_tape", "steam_pipe"],
+        "ingredients": {"sealant_tape": 1},
         "condition": {"type": "knowledge", "value": "steam_fixed", "not": True},
         "message": (
             "Du wickelst mehrere Lagen des hitzebeständigen Nanopolymer-Bands fest um die Schweißnaht. "

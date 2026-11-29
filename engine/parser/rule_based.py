@@ -15,6 +15,9 @@ class RuleBasedParser:
 
     def parse(self, user_input: str) -> None:
         text = user_input.lower().strip()
+        if text == "?":
+            ActionDispatcher.dispatch(self.game, "help", [])
+            return
         # Einfache Bereinigung von Satzzeichen
         for char in ".,!?;:": text = text.replace(char, "")
         words = text.split()

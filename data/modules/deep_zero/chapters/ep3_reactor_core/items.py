@@ -178,6 +178,7 @@ COMBINATIONS: list[RecipeData] = [
     {
         "verb": "use",
         "items": ["cryo_canister", "coolant_manifold"],
+        "ingredients": {"cryo_canister": 1},
         "tools": ["insulating_gloves"],
         "condition": {"type": "knowledge", "value": "core_cooled", "not": True},
         "message": (
@@ -192,7 +193,13 @@ COMBINATIONS: list[RecipeData] = [
     {
         "verb": "use",
         "items": ["tool_omni", "control_console"],
-        "condition": {"type": "knowledge", "value": "core_stabilized", "not": True},
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "core_cooled"},
+                {"type": "knowledge", "value": "core_stabilized", "not": True},
+            ],
+        },
         "message": (
             "Du schließt das Omni-Tool an den Diagnoseport der Steuerkonsole an. "
             "Mit präzisen Phasenanpassungen stimmst du die Magnetfeldresonanz ab. "

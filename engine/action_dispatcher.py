@@ -25,6 +25,11 @@ HandlerFunc = Callable[["GameState", list[str]], None]
 
 
 class ActionDispatcher:
+    LOCK_FREE_HANDLERS: frozenset[HandlerFunc] = frozenset({
+        DialogueHandler.talk,
+        InventoryHandler.give,
+    })
+
     COMMAND_MAP: dict[str, HandlerFunc] = {
         # Exploration
         'look': ExplorationHandler.look, 'l': ExplorationHandler.look, 'x': ExplorationHandler.look,
@@ -64,7 +69,21 @@ class ActionDispatcher:
     }
 
     @staticmethod
+    def _set_disambiguation(game: GameState, verb: str, args: list[str], err: AmbiguityError) -> None:
+        names = [m[ATTR_NAME] for m in err.candidates]
+        game.log('info', Texts.DISAMBIGUATION_PROMPT.format(', '.join(names)))
+        game.disambiguation = {
+            'verb': verb,
+            'full_args': args,
+            'ambiguous_words': err.query_words,
+            'candidates': err.candidates,
+        }
+
+    @staticmethod
     def dispatch(game: GameState, verb: str, args: list[str]) -> None:
+        redispatch: tuple[str, list[str]] | None = None
+        lock_free_handler: HandlerFunc | None = None
+
         with game.lock:
             # 1. Check auf ausstehende Interaktionen
             if game.pending_interaction:
@@ -73,36 +92,44 @@ class ActionDispatcher:
 
             # 2. Check auf Disambiguierung
             if game.disambiguation:
-                ActionDispatcher._handle_disambiguation(game, verb, args)
-                return
-
-            # 3. Normales Dispatching mit Ambiguity Handling
-            handler_func = ActionDispatcher.COMMAND_MAP.get(verb)
-            if handler_func:
-                try:
-                    handler_func(game, args)
-                except AmbiguityError as e:
-                    # Hier fangen wir den Fehler vom Resolver
-                    names = [m[ATTR_NAME] for m in e.candidates]
-                    game.log('info', Texts.DISAMBIGUATION_PROMPT.format(', '.join(names)))
-                    
-                    # Wir speichern den Kontext, um den Befehl später neu bauen zu können
-                    game.disambiguation = {
-                        'verb': verb,
-                        'full_args': args,             # Die vollen Argumente (z.B. ["key", "with", "door"])
-                        'ambiguous_words': e.query_words, # Der Teil, der mehrdeutig war (z.B. ["key"])
-                        'candidates': e.candidates
-                    }
-                return
-
-            # 4. Fallback: Richtung?
-            vocab_dirs = game.config.get('vocabulary', {}).get('directions', {})
-            for canonical, synonyms in vocab_dirs.items():
-                if verb == canonical or verb in synonyms:
-                    MovementHandler.handle(game, [verb])
+                redispatch = ActionDispatcher._handle_disambiguation(game, verb, args)
+                if redispatch is None:
                     return
 
-            game.log('error', Texts.UNKNOWN_VERB.format(verb))
+            if redispatch is None:
+                # 3. Normales Dispatching mit Ambiguity Handling
+                handler_func = ActionDispatcher.COMMAND_MAP.get(verb)
+                if handler_func:
+                    if handler_func in ActionDispatcher.LOCK_FREE_HANDLERS:
+                        lock_free_handler = handler_func
+                    else:
+                        try:
+                            handler_func(game, args)
+                        except AmbiguityError as e:
+                            ActionDispatcher._set_disambiguation(game, verb, args, e)
+                        return
+                else:
+                    # 4. Fallback: Richtung?
+                    vocab_dirs = game.config.get('vocabulary', {}).get('directions', {})
+                    for canonical, synonyms in vocab_dirs.items():
+                        if verb == canonical or verb in synonyms:
+                            MovementHandler.handle(game, [verb])
+                            return
+
+                    game.log('error', Texts.UNKNOWN_VERB.format(verb))
+                    return
+
+        if redispatch is not None:
+            re_verb, re_args = redispatch
+            ActionDispatcher.dispatch(game, re_verb, re_args)
+            return
+
+        if lock_free_handler is not None:
+            try:
+                lock_free_handler(game, args)
+            except AmbiguityError as e:
+                with game.lock:
+                    ActionDispatcher._set_disambiguation(game, verb, args, e)
 
     @staticmethod
     def dialogue_step(game: GameState, user_input: str) -> None:
@@ -129,10 +156,12 @@ class ActionDispatcher:
         game.pending_interaction = None
 
     @staticmethod
-    def _handle_disambiguation(game: GameState, verb: str, args: list[str]) -> None:
+    def _handle_disambiguation(
+        game: GameState, verb: str, args: list[str]
+    ) -> tuple[str, list[str]] | None:
         state = game.disambiguation
         if not state:
-            return
+            return None
         candidates = state['candidates']
         
         # User Input verarbeiten
@@ -148,7 +177,7 @@ class ActionDispatcher:
         if filter_text in cancel_words:
             game.log('info', Texts.DISAMBIGUATION_CANCELLED)
             game.disambiguation = None
-            return
+            return None
 
         # Filtern der Kandidaten
         matches = []
@@ -206,12 +235,12 @@ class ActionDispatcher:
             # Reset State
             game.disambiguation = None 
             
-            # Erneuter Dispatch mit präzisiertem Befehl
-            # game.log('info', f"DEBUG: Executing '{original_verb} {new_args}'")
-            ActionDispatcher.dispatch(game, original_verb, new_args)
+            # Erneuter Dispatch mit präzisiertem Befehl außerhalb von game.lock
+            return (original_verb, new_args)
 
         elif len(matches) > 1:
             names = [m['name'] for m in matches]
             game.log('info', Texts.DISAMBIGUATION_STILL_AMBIGUOUS.format(names=', '.join(names)))
         else:
             game.log('info', Texts.DISAMBIGUATION_INVALID)
+        return None

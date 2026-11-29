@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from engine.access import get_connecting_doors, get_exit_doors, is_directly_reachable
+from engine.access import (
+    get_connecting_doors,
+    get_exit_doors,
+    is_directly_reachable,
+    reach_error,
+)
 from engine.constants import (
     ATTR_CLIMBABLE,
     ATTR_ID,
@@ -170,6 +175,9 @@ class MovementHandler:
 
     @staticmethod
     def _climb_target(game: GameState, target: ObjectData) -> None:
+        if not is_directly_reachable(game, target, upward_reach=1):
+            game.log('error', reach_error(game, target))
+            return
         if not target.get(ATTR_CLIMBABLE, False):
             game.log('info', Texts.MOVE_CLIMB_CANNOT.format(target=target[ATTR_NAME]))
             return

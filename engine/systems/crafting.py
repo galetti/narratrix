@@ -123,15 +123,36 @@ class CraftingSystem:
                 )
 
         ingredient_plan: dict[str, tuple[int, list[ObjectData]]] = {}
+        remaining_by_obj: dict[str, int] = {}
         missing: list[str] = []
         for ingredient_id, required_count in recipe.get("ingredients", {}).items():
-            stacks = self._inventory_entities(ingredient_id)
-            available = sum(
-                int(entity.get("count", 1)) if entity.get("is_resource") else 1
-                for entity in stacks
-            )
+            stacks = [
+                entity
+                for entity in self._inventory_entities(ingredient_id)
+                if not any(
+                    child.get("location") == entity.get("id")
+                    for child in self.game.objects.values()
+                )
+            ]
+            available = 0
+            for entity in stacks:
+                obj_id = entity["id"]
+                if obj_id not in remaining_by_obj:
+                    remaining_by_obj[obj_id] = (
+                        int(entity.get("count", 1)) if entity.get("is_resource") else 1
+                    )
+                available += remaining_by_obj[obj_id]
             if available < required_count:
                 missing.append(f"{required_count}x {ingredient_id}")
+            else:
+                to_reserve = required_count
+                for entity in stacks:
+                    obj_id = entity["id"]
+                    take_amt = min(to_reserve, remaining_by_obj[obj_id])
+                    remaining_by_obj[obj_id] -= take_amt
+                    to_reserve -= take_amt
+                    if to_reserve == 0:
+                        break
             ingredient_plan[ingredient_id] = (required_count, stacks)
         if missing:
             return CraftResult(
@@ -145,6 +166,8 @@ class CraftingSystem:
             remaining = required_count
             for entity in stacks:
                 available = int(entity.get("count", 1)) if entity.get("is_resource") else 1
+                if available <= 0:
+                    continue
                 consumed = min(remaining, available)
                 remaining -= consumed
                 if entity.get("is_resource") and consumed < available:
@@ -154,6 +177,11 @@ class CraftingSystem:
                 if remaining == 0:
                     break
 
+        result_name = None
+        if result_id and result_obj:
+            result_obj["location"] = LOC_INVENTORY
+            result_name = result_obj[ATTR_NAME]
+
         effects = recipe.get("effects", recipe.get("effect"))
         if effects:
             context_npc = next(
@@ -161,11 +189,6 @@ class CraftingSystem:
                 None,
             )
             self.game.effects.process(effects, context_npc)  # type: ignore[arg-type]
-
-        result_name = None
-        if result_id and result_obj:
-            result_obj["location"] = LOC_INVENTORY
-            result_name = result_obj[ATTR_NAME]
 
         message = recipe.get("message")
         if not message and result_name:
@@ -192,9 +215,28 @@ class CraftingSystem:
         return None
 
     def _find_obj_or_npc_by_name(self, name: str) -> dict[str, Any] | None:
+        raw_words = name.split()
+        words = Resolver.clean_args(raw_words) or raw_words
+        if not words:
+            return None
         try:
             return Resolver.resolve_target(
-                self.game, name.split(), location_filter=FILTER_RECURSIVE, verb="craft"
+                self.game, words, location_filter=FILTER_RECURSIVE, verb="craft"
             )
-        except (ResolutionError, AmbiguityError):
+        except AmbiguityError as exc:
+            resource_ids = {
+                cand.get("resource_id")
+                for cand in exc.candidates
+                if isinstance(cand.get("resource_id"), str) and cand.get("resource_id")
+            }
+            if len(resource_ids) == 1 and len(exc.candidates) > 1 and all(
+                cand.get("resource_id") in resource_ids for cand in exc.candidates
+            ):
+                for cand in exc.candidates:
+                    _, root_loc, blocked = _root_entity_and_location(self.game, cand)
+                    if root_loc == LOC_INVENTORY and not blocked:
+                        return cand
+                return exc.candidates[0]
+            raise
+        except ResolutionError:
             return None

@@ -8,6 +8,7 @@ ROOMS: dict[str, RoomData] = {
     "reactor_bridge": {
         ATTR_ID: "reactor_bridge",
         ATTR_NAME: "Reaktor-Zugangsbrücke",
+        "img": "scifi_reactor_bridge",
         ATTR_DESC: (
             "Ein schmaler Gittersteg überspannt die dunkle Kluft des inneren Rings. "
             "Nach Osten führt der Weg in den {control_room}. Nach Norden liegt das {coolant_depot}, "
@@ -28,6 +29,7 @@ ROOMS: dict[str, RoomData] = {
     "control_room": {
         ATTR_ID: "control_room",
         ATTR_NAME: "Reaktor-Leitstand",
+        "img": "scifi_bridge",
         ATTR_DESC: (
             "Pulte voller flackernder Warnleuchten und holografischer Statusdiagramme. "
             "In der Mitte dominiert die {control_console} zur Stabilisierung des Magnetfelds. "
@@ -44,6 +46,7 @@ ROOMS: dict[str, RoomData] = {
     "coolant_depot": {
         ATTR_ID: "coolant_depot",
         ATTR_NAME: "Kryo-Kühllager",
+        "img": "scifi_cryo_depot",
         ATTR_DESC: (
             "Eisiger weißer Reif bedeckt die Metallwände dieses Hochsicherheitslagers. "
             "Ein mechanischer {crane} hängt über den Kühlmittelbehältern. "
@@ -60,6 +63,7 @@ ROOMS: dict[str, RoomData] = {
     "reactor_chamber": {
         ATTR_ID: "reactor_chamber",
         ATTR_NAME: "Reaktorkammer (Containment)",
+        "img": "scifi_reactor",
         ATTR_DESC: (
             "Die gigantische Herzkammer von Deep Zero. In der Mitte schwebt der {dark_matter_core}, "
             "umgeben von violett pulsierenden Energiebögen und Hitzeflimmern. "
@@ -71,7 +75,7 @@ ROOMS: dict[str, RoomData] = {
             "north": "reactor_bridge",
         },
         "acoustics": {
-            "reactor_bridge": {"transmission": 0.4, "direction_text": "aus dem Reaktorkern"},
+            "reactor_bridge": {"transmission": 0.4, "direction_text": "von der Reaktor-Zugangsbrücke"},
         },
     },
 }

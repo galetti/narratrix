@@ -14,6 +14,7 @@ QUESTS: dict[str, QuestDefinitionData] = {
             3: "Der Resonanz-Kern ist geborgen! Repariere ihn mit einem Werkzeug und setze ihn in das Zentral-Terminal ein.",
             4: "Der Resonanz-Kern läuft stabil. Testlabor-Protokoll erfolgreich abgeschlossen!",
         },
+        "transitions": {0: [1, 2, 3], 1: [2, 3], 2: [3], 3: [4], 4: []},
         "completion_stage": 4,
     },
     "investigate_sabotage": {

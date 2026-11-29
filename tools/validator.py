@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import re
 import sys
 
+PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from engine.analysis import validate_quest_state_graph
 from engine.schema import ConfigurationError, validate_game_config
 from engine.story_loader import StoryLoader
 
-
-PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
 DEFAULT_CHAPTER: str = "data.modules.deep_zero.chapters.ep1_deep_zero.config"
 
 
@@ -30,6 +34,21 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
     except (ConfigurationError, ImportError, OSError, ValueError) as exc:
         print(f"❌ DATENFEHLER: {exc}")
         return 1
+
+    graph_errors = validate_quest_state_graph(config)
+    if graph_errors:
+        for err in graph_errors:
+            print(f"❌ QUEST-GRAPH: {err}")
+        return 1
+
+    valid_placeholders = set(config["objects"]) | set(config["rooms"])
+    for room_id, room in config["rooms"].items():
+        for placeholder in re.findall(r"\{(\w+)\}", room.get("desc", "")):
+            if placeholder not in valid_placeholders:
+                print(
+                    f"❌ DATENFEHLER: Raum '{room_id}': Unbekannter Platzhalter '{{{placeholder}}}'."
+                )
+                return 1
 
     warnings: list[str] = []
     asset_dir = _resolve_asset_dir(config)

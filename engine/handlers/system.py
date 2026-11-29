@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import tempfile
 from typing import TYPE_CHECKING, Any
 
 from engine.constants import ATTR_NAME, STATE_SABOTAGED
@@ -63,11 +64,25 @@ class SystemHandler:
         entries.sort(key=lambda item: item[0], reverse=True)
         return [item[1] for item in entries]
 
+    _WINDOWS_RESERVED_STEMS: frozenset[str] = frozenset(
+        {
+            "CON",
+            "PRN",
+            "AUX",
+            "NUL",
+            *(f"COM{i}" for i in range(1, 10)),
+            *(f"LPT{i}" for i in range(1, 10)),
+        }
+    )
+
     @staticmethod
     def _save_filename(args: list[str]) -> str:
         stem = args[0] if args else "savegame"
         stem = stem[:-5] if stem.lower().endswith(".json") else stem
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", stem):
+        if (
+            not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", stem)
+            or stem.upper() in SystemHandler._WINDOWS_RESERVED_STEMS
+        ):
             raise ValueError(Texts.SAVE_INVALID_NAME)
         return f"{stem}.json"
     
@@ -80,17 +95,31 @@ class SystemHandler:
             return game.log('error', str(exc))
         
         save_dir = SystemHandler.get_save_dir()
-        if not os.path.exists(save_dir):
-            os.makedirs(save_dir)
-            
         filepath = os.path.join(save_dir, filename)
+        tmp_path: str | None = None
         
         try:
+            os.makedirs(save_dir, exist_ok=True)
             data = game.serialize_state()
-            with open(filepath, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=4)
+            with tempfile.NamedTemporaryFile(
+                mode='w',
+                encoding='utf-8',
+                dir=save_dir,
+                prefix='.tmp_',
+                suffix='.json',
+                delete=False,
+            ) as tmp_file:
+                tmp_path = tmp_file.name
+                json.dump(data, tmp_file, indent=4)
+            os.replace(tmp_path, filepath)
+            tmp_path = None
             game.log('success', Texts.SAVE_SUCCESS.format(filename=filename))
         except (OSError, TypeError, ValueError) as e:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
             logger.error("Fehler beim Speichern von '%s': %s", filename, e)
             game.log('error', Texts.SAVE_ERROR.format(error=e))
 
@@ -112,6 +141,10 @@ class SystemHandler:
             with open(filepath, 'r', encoding='utf-8') as f:
                 data = json.load(f)
             
+            if not isinstance(data, dict):
+                game.log('error', Texts.LOAD_PROCESS_ERROR)
+                return
+
             success = game.deserialize_state(data)
             if success:
                 game.log('success', Texts.LOAD_SUCCESS)

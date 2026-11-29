@@ -30,10 +30,18 @@ def generate_future_matrix(
         return []
     simulation = initial_state.clone()
     timeline: list[TimelineSnapshot] = []
+    remaining = minutes_to_simulate
 
-    for _ in range(0, minutes_to_simulate, step_size):
+    while remaining > 0:
+        if simulation.game_over or simulation.pending_chapter_load:
+            break
+        chunk = min(step_size, remaining)
+        remaining -= chunk
         previous_time = simulation.time
-        simulation.tick(step_size)
+        for _ in range(chunk):
+            simulation.tick(1)
+            if simulation.game_over or simulation.pending_chapter_load:
+                break
         snapshot: TimelineSnapshot = {
             "time": simulation.time,
             "rooms": {
@@ -91,22 +99,56 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
     reachable_by_quest: dict[str, set[int]] = {}
 
     for quest_id, quest in quests.items():
-        stages: dict[int, str] = {int(k): str(v) for k, v in quest.get("stages", {}).items()}
+        try:
+            stages: dict[int, str] = {
+                int(k): str(v) for k, v in quest.get("stages", {}).items()
+            }
+        except (TypeError, ValueError):
+            issues.append(f"Quest '{quest_id}': Ungültige Stage-ID in stages.")
+            continue
         if not stages:
             issues.append(f"Quest '{quest_id}': Keine Stages definiert.")
             continue
 
-        start_stage = int(quest.get("start_stage", min(stages)))
+        try:
+            start_stage = int(quest.get("start_stage", min(stages)))
+        except (TypeError, ValueError):
+            issues.append(f"Quest '{quest_id}': Ungültige start_stage.")
+            continue
         if start_stage not in stages:
             issues.append(f"Quest '{quest_id}': Start-Stage {start_stage} fehlt.")
             continue
 
+        if "completion_stage" in quest:
+            try:
+                comp_stage = int(quest["completion_stage"])
+                if comp_stage not in stages:
+                    issues.append(
+                        f"Quest '{quest_id}': completion_stage {comp_stage} fehlt in stages."
+                    )
+            except (TypeError, ValueError):
+                issues.append(f"Quest '{quest_id}': Ungültige completion_stage.")
+
         raw_transitions = quest.get("transitions")
         if isinstance(raw_transitions, dict):
-            transitions: dict[int, list[int]] = {
-                int(src): [int(dst) for dst in dsts]
-                for src, dsts in raw_transitions.items()
-            }
+            try:
+                transitions: dict[int, list[int]] = {
+                    int(src): [int(dst) for dst in dsts]
+                    for src, dsts in raw_transitions.items()
+                }
+            except (TypeError, ValueError):
+                issues.append(f"Quest '{quest_id}': Ungültige Stage-ID in transitions.")
+                continue
+            for src, dsts in transitions.items():
+                if src not in stages:
+                    issues.append(
+                        f"Quest '{quest_id}': Quell-Stage {src} in transitions fehlt in stages."
+                    )
+                for dst in dsts:
+                    if dst not in stages:
+                        issues.append(
+                            f"Quest '{quest_id}': Ziel-Stage {dst} in transitions fehlt in stages."
+                        )
             reachable = _reachable_stages(start_stage, transitions)
             if "completion_stage" in quest:
                 reachable.add(int(quest["completion_stage"]))
@@ -133,6 +175,9 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
             reachable_by_quest[quest_id] = set(stages)
 
         for other_id in quest.get("exclusive_with", []):
+            if other_id == quest_id:
+                issues.append(f"Quest '{quest_id}': Darf nicht mit sich selbst exklusiv sein.")
+                continue
             other_quest = quests.get(other_id)
             if not other_quest:
                 issues.append(

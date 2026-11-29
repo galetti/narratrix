@@ -16,26 +16,36 @@ if TYPE_CHECKING:
 class DialogueHandler:
     @staticmethod
     def talk(game: GameState, args_words: list[str]) -> None:
-        clean_args = [w for w in args_words if w.lower() not in ["mit", "zu", "an"]]
-        target_npc = Resolver.find_mentioned_npc(game, clean_args)
-        
-        if not target_npc:
-            local = [n for n in game.npcs if n['location'] == game.location]
-            if len(local) == 1: 
-                target_npc = local[0]
-            else: 
-                return game.log('error', Texts.TALK_WHO)
-        if not target_npc.get("remote_comms", False) and not is_directly_reachable(
-            game, target_npc, upward_reach=0
-        ):
-            return game.log('error', reach_error(game, target_npc))
+        with game.lock:
+            clean_args = [w for w in args_words if w.lower() not in ["mit", "zu", "an"]]
+            target_npc = Resolver.find_mentioned_npc(game, clean_args)
 
-        # Delegiere Start an System
+            if not target_npc:
+                local = [n for n in game.npcs if n['location'] == game.location]
+                if not clean_args and len(local) == 1:
+                    target_npc = local[0]
+                else:
+                    game.log('error', Texts.TALK_WHO)
+                    return
+            if game.hidden_in and not target_npc.get("remote_comms", False):
+                game.log('error', Texts.ERR_HIDDEN)
+                return
+            if not target_npc.get("remote_comms", False) and not is_directly_reachable(
+                game, target_npc, upward_reach=0
+            ):
+                game.log('error', reach_error(game, target_npc))
+                return
+
+        # Delegiere Start an System außerhalb von game.lock (LLM-Aufruf blockiert nicht)
         game.dialogue_system.start_dialogue(target_npc)
 
     @staticmethod
     def step(game: GameState, user_input: str) -> None:
         text = user_input.strip().lower()
+        give_args: list[str] | None = None
+        chosen_entry: DialogueEntry | None = None
+        chosen_topic_key: str | None = None
+
         with game.lock:
             npc = game.dialogue_partner
             if not npc:
@@ -50,36 +60,33 @@ class DialogueHandler:
             # "Gib Item" Sonderfall im Dialog
             args = text.split()
             if args and args[0] in ["gib", "give", "geb", "geben", "reich"]:
-                # Dieser Import ist okay, da InventoryHandler keine Abhängigkeit mehr zu DialogueHandler hat.
-                from engine.handlers.inventory import InventoryHandler
                 if "an" not in args and "to" not in args:
-                    new_args = args[1:] + ["an", npc[ATTR_NAME]]
-                    InventoryHandler.give(game, new_args)
+                    give_args = args[1:] + ["an", npc[ATTR_NAME]]
                 else:
-                    InventoryHandler.give(game, args[1:])
-
-                # Refresh Topics nach Item-Übergabe
-                game.dialogue_system.refresh_topics()
-                return
-
-            # Auswahl-Logik
-            visible_topics, _ = game.dialogue_system.get_visible_topics(npc)
-
-            chosen_entry: DialogueEntry | None = None
-            chosen_topic_key: str | None = None
-
-            if text.isdigit():
-                idx = int(text) - 1
-                if 0 <= idx < len(visible_topics):
-                    chosen_topic_key, chosen_entry = visible_topics[idx]
+                    give_args = args[1:]
             else:
-                # Textsuche
-                for topic, entry in visible_topics:
-                    label = entry.get('label', '') if isinstance(entry, dict) else ''
-                    if topic.lower() in text or (label and label.lower() in text):
-                        chosen_entry = entry
-                        chosen_topic_key = topic
-                        break
+                # Auswahl-Logik
+                visible_topics, _ = game.dialogue_system.get_visible_topics(npc)
+
+                if text.isdigit():
+                    idx = int(text) - 1
+                    if 0 <= idx < len(visible_topics):
+                        chosen_topic_key, chosen_entry = visible_topics[idx]
+                else:
+                    # Textsuche
+                    for topic, entry in visible_topics:
+                        label = entry.get('label', '') if isinstance(entry, dict) else ''
+                        if topic.lower() in text or (label and label.lower() in text):
+                            chosen_entry = entry
+                            chosen_topic_key = topic
+                            break
+
+        if give_args is not None:
+            from engine.handlers.inventory import InventoryHandler
+            InventoryHandler.give(game, give_args)
+            with game.lock:
+                game.dialogue_system.refresh_topics()
+            return
 
         if chosen_entry:
             game.dialogue_system.handle_selection(chosen_entry, chosen_topic_key)

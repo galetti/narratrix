@@ -368,7 +368,11 @@ def _unique_ids(entries: Iterable[dict[str, Any]], label: str) -> set[str]:
     return ids
 
 
-def _validate_condition(condition: Any, context: str) -> None:
+def _validate_condition(
+    condition: Any,
+    context: str,
+    refs: dict[str, Any] | None = None,
+) -> None:
     if isinstance(condition, str):
         _require(bool(condition), f"{context}: Leere Wissensbedingung.")
         return
@@ -379,13 +383,85 @@ def _validate_condition(condition: Any, context: str) -> None:
         f"{context}: Unbekannter Bedingungstyp '{condition_type}'.",
     )
     if condition_type in {"all", "any", "complex"}:
+        if condition_type == "complex" and "operator" in condition:
+            operator = condition.get("operator")
+            _require(
+                isinstance(operator, str) and operator.upper() in {"AND", "OR"},
+                f"{context}: Ungültiger Operator '{operator}'.",
+            )
         sub_conditions = condition.get("conditions")
         _require(
             isinstance(sub_conditions, list) and bool(sub_conditions),
             f"{context}: Zusammengesetzte Bedingung benötigt 'conditions'.",
         )
         for index, sub in enumerate(sub_conditions):
-            _validate_condition(sub, f"{context}.conditions[{index}]")
+            _validate_condition(sub, f"{context}.conditions[{index}]", refs=refs)
+        return
+
+    if refs is None:
+        return
+
+    room_ids: set[str] = refs["room_ids"]
+    object_ids: set[str] = refs["object_ids"]
+    valid_locations: set[str] = refs["valid_locations"]
+    known_entity_ids: set[str] = refs["known_entity_ids"]
+    npc_ids: set[str] = refs["npc_ids"]
+    quests: dict[str, Any] = refs["quests"]
+    event_ids: set[str] = refs["event_ids"]
+
+    if condition_type == "location":
+        _require(
+            condition.get("value") in room_ids,
+            f"{context}: Bedingung 'location' verweist auf unbekannten Raum '{condition.get('value')}'.",
+        )
+    elif condition_type == "item_location":
+        _require(
+            condition.get("item") in object_ids,
+            f"{context}: Bedingung 'item_location' verweist auf unbekanntes Objekt '{condition.get('item')}'.",
+        )
+        _require(
+            condition.get("location") in valid_locations,
+            f"{context}: Bedingung 'item_location' hat ungültige Location '{condition.get('location')}'.",
+        )
+    elif condition_type == "object_state":
+        _require(
+            condition.get("item") in (object_ids | npc_ids),
+            f"{context}: Bedingung 'object_state' verweist auf unbekanntes Ziel '{condition.get('item')}'.",
+        )
+    elif condition_type == "scale_weight":
+        target = (
+            condition.get("item")
+            or condition.get("id")
+            or condition.get("target")
+            or condition.get("container")
+        )
+        _require(
+            target in object_ids,
+            f"{context}: Bedingung 'scale_weight' verweist auf unbekanntes Objekt '{target}'.",
+        )
+    elif condition_type == "quest_state":
+        quest_id = condition.get("quest") or condition.get("id")
+        _require(
+            quest_id in quests,
+            f"{context}: Bedingung 'quest_state' verweist auf unbekannte Quest '{quest_id}'.",
+        )
+    elif condition_type == "event_triggered":
+        event_ref = condition.get("event") or condition.get("id")
+        _require(
+            event_ref in event_ids,
+            f"{context}: Bedingung 'event_triggered' verweist auf unbekanntes Event '{event_ref}'.",
+        )
+    elif condition_type == "inventory":
+        item_ref = condition.get("item") or condition.get("value")
+        _require(
+            item_ref in known_entity_ids,
+            f"{context}: Bedingung 'inventory' verweist auf unbekanntes Item '{item_ref}'.",
+        )
+    elif condition_type == "stability" and "op" in condition:
+        _require(
+            condition.get("op") in {"<", "<=", ">", ">=", "==", "!="},
+            f"{context}: Bedingung 'stability' hat ungültigen Operator '{condition.get('op')}'.",
+        )
 
 
 def _validate_effect(effect: Any, context: str) -> None:
@@ -416,6 +492,14 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         _require(isinstance(room.get("exits", {}), dict), f"Raum '{room_id}': exits muss Dict sein.")
         for direction, target in room.get("exits", {}).items():
             _require(target in room_ids, f"Raum '{room_id}': Exit '{direction}' -> '{target}' fehlt.")
+        acoustics = room.get("acoustics")
+        if acoustics is not None:
+            _require(isinstance(acoustics, dict), f"Raum '{room_id}': acoustics muss Dict sein.")
+            for target_room in acoustics:
+                _require(
+                    target_room in room_ids,
+                    f"Raum '{room_id}': Akustik-Ziel '{target_room}' fehlt.",
+                )
 
     object_ids = set(objects)
     resource_ids: set[str] = set()
@@ -423,6 +507,10 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         _require(isinstance(obj, dict), f"Objekt '{object_id}' muss ein Dict sein.")
         _require(obj.get("id") == object_id, f"Objekt-Schlüssel und ID weichen ab: '{object_id}'.")
         _require(bool(obj.get("name")), f"Objekt '{object_id}' hat keinen Namen.")
+        _require(
+            obj.get("location") != object_id,
+            f"Objekt '{object_id}' darf nicht in sich selbst liegen.",
+        )
         if obj.get("resource_id"):
             resource_ids.add(obj["resource_id"])
 
@@ -433,13 +521,57 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             obj.get("location") in valid_locations,
             f"Objekt '{object_id}' hat ungültige Location '{obj.get('location')}'.",
         )
+        if obj.get("key_id"):
+            _require(
+                obj["key_id"] in object_ids,
+                f"Objekt '{object_id}': key_id '{obj['key_id']}' fehlt.",
+            )
+        if "linked_exit" in obj and obj["linked_exit"] is not None:
+            _require(
+                isinstance(obj["linked_exit"], str) and bool(obj["linked_exit"]),
+                f"Objekt '{object_id}': linked_exit muss ein nicht-leerer String sein.",
+            )
+            if obj.get("location") in room_ids:
+                _require(
+                    obj["linked_exit"] in rooms[obj["location"]].get("exits", {}),
+                    f"Objekt '{object_id}': linked_exit '{obj['linked_exit']}' existiert nicht in Raum '{obj['location']}'.",
+                )
+        if obj.get("destination"):
+            _require(
+                obj["destination"] in room_ids,
+                f"Objekt '{object_id}': destination '{obj['destination']}' fehlt.",
+            )
+        if isinstance(obj.get("climb_targets"), dict):
+            for dir_key, climb_target in obj["climb_targets"].items():
+                _require(
+                    (isinstance(climb_target, int) and not isinstance(climb_target, bool))
+                    or climb_target in room_ids,
+                    f"Objekt '{object_id}': climb_targets['{dir_key}'] ungültig ('{climb_target}').",
+                )
     for npc in npcs:
+        _require(
+            isinstance(npc.get("name"), str) and bool(npc.get("name")),
+            f"NPC '{npc['id']}' hat keinen Namen.",
+        )
         npc_loc = npc.get("location")
         is_remote = bool(npc.get("remote_comms", False))
         _require(
             npc_loc in room_ids or (is_remote and npc_loc == LOC_VOID),
             f"NPC '{npc['id']}' hat ungültige Location '{npc_loc}'.",
         )
+        states = npc.get("states")
+        if isinstance(states, dict) and states:
+            init_state = npc.get("initial_state", npc.get("state"))
+            _require(
+                init_state in states,
+                f"NPC '{npc['id']}': Initial-Zustand '{init_state}' fehlt in states.",
+            )
+        if isinstance(npc.get("waypoints"), list):
+            for wp in npc["waypoints"]:
+                _require(
+                    wp in room_ids,
+                    f"NPC '{npc['id']}': Waypoint '{wp}' fehlt.",
+                )
 
     quests = config.get("quests", {})
     _require(isinstance(quests, dict), "'quests' muss ein Dict sein.")
@@ -494,9 +626,32 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     norm_targets.append(dst_stage)
                 normalized_transitions[src_stage] = norm_targets
             quest["transitions"] = normalized_transitions
+        if "start_stage" in quest:
+            try:
+                start_stage = int(quest["start_stage"])
+            except (TypeError, ValueError) as exc:
+                raise ConfigurationError(
+                    f"Quest '{quest_id}': start_stage '{quest['start_stage']}' ungültig."
+                ) from exc
+            _require(
+                start_stage in normalized_stages,
+                f"Quest '{quest_id}': start_stage {start_stage} existiert nicht.",
+            )
+        if "completion_stage" in quest:
+            try:
+                completion_stage = int(quest["completion_stage"])
+            except (TypeError, ValueError) as exc:
+                raise ConfigurationError(
+                    f"Quest '{quest_id}': completion_stage '{quest['completion_stage']}' ungültig."
+                ) from exc
+            _require(
+                completion_stage in normalized_stages,
+                f"Quest '{quest_id}': completion_stage {completion_stage} existiert nicht.",
+            )
         if "outcomes" in quest:
             _require(
                 isinstance(quest["outcomes"], dict)
+                and bool(quest["outcomes"])
                 and all(isinstance(k, str) and bool(k) for k in quest["outcomes"]),
                 f"Quest '{quest_id}': outcomes muss ein nicht-leeres String-Dict sein.",
             )
@@ -513,8 +668,22 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 f"Quest '{quest_id}': Ungültige exclusive_with-Referenz '{other_id}'.",
             )
 
-    events = list(config.get("narrative_matrix", [])) + list(config.get("events", []))
+    raw_matrix = config.get("narrative_matrix", [])
+    raw_events = config.get("events", [])
+    _require(isinstance(raw_matrix, list), "'narrative_matrix' muss eine Liste sein.")
+    _require(isinstance(raw_events, list), "'events' muss eine Liste sein.")
+    events = list(raw_matrix) + list(raw_events)
     event_ids = _unique_ids(events, "Event")
+    known_entity_ids = object_ids | npc_ids | resource_ids
+    cond_refs: dict[str, Any] = {
+        "room_ids": room_ids,
+        "object_ids": object_ids,
+        "valid_locations": valid_locations,
+        "known_entity_ids": known_entity_ids,
+        "npc_ids": npc_ids,
+        "quests": quests,
+        "event_ids": event_ids,
+    }
     for event in events:
         event_id = event["id"]
         trigger = event.get("trigger", "manual")
@@ -528,14 +697,38 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             target = event.get("location", event.get("value"))
             _require(target in room_ids, f"Event '{event_id}': Zielraum '{target}' fehlt.")
         if trigger == "condition":
-            _validate_condition(event.get("condition"), f"Event '{event_id}'")
+            _validate_condition(event.get("condition"), f"Event '{event_id}'", refs=cond_refs)
         elif "condition" in event:
-            _validate_condition(event["condition"], f"Event '{event_id}'")
+            _validate_condition(event["condition"], f"Event '{event_id}'", refs=cond_refs)
         if trigger == "complex":
             conditions = event.get("conditions")
             _require(isinstance(conditions, list) and conditions, f"Event '{event_id}': conditions fehlen.")
             for index, condition in enumerate(conditions):
-                _validate_condition(condition, f"Event '{event_id}' Bedingung #{index}")
+                _validate_condition(condition, f"Event '{event_id}' Bedingung #{index}", refs=cond_refs)
+        if "quest_start" in event:
+            _require(
+                event["quest_start"] in quests,
+                f"Event '{event_id}': quest_start '{event['quest_start']}' fehlt.",
+            )
+        if "quest_complete" in event:
+            _require(
+                event["quest_complete"] in quests,
+                f"Event '{event_id}': quest_complete '{event['quest_complete']}' fehlt.",
+            )
+        if "quest_update" in event:
+            q_payload = event["quest_update"]
+            _require(
+                isinstance(q_payload, dict) and q_payload.get("id") in quests,
+                f"Event '{event_id}': quest_update verweist auf fehlende Quest.",
+            )
+            try:
+                q_stage = int(q_payload.get("stage"))
+            except (TypeError, ValueError) as exc:
+                raise ConfigurationError(f"Event '{event_id}': quest_update Stage ungültig.") from exc
+            _require(
+                q_stage in quests[q_payload["id"]]["stages"],
+                f"Event '{event_id}': quest_update Stage {q_stage} fehlt.",
+            )
         for key in ("effects", "listen_effects"):
             effects = event.get(key, [])
             if not isinstance(effects, list):
@@ -543,7 +736,6 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             for index, effect in enumerate(effects):
                 _validate_effect(effect, f"Event '{event_id}' {key} #{index}")
 
-    known_entity_ids = object_ids | npc_ids | resource_ids
     combinations = config.get("combinations", [])
     _require(isinstance(combinations, list), "'combinations' muss eine Liste sein.")
     for index, recipe in enumerate(combinations):
@@ -561,10 +753,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             _require(recipe["station"] in known_entity_ids, f"{context}: Station fehlt.")
         if recipe.get("result"):
             _require(recipe["result"] in object_ids, f"{context}: Ergebnis '{recipe['result']}' fehlt.")
+        if recipe.get("spawn_item"):
+            _require(recipe["spawn_item"] in object_ids, f"{context}: spawn_item '{recipe['spawn_item']}' fehlt.")
         for item_id in recipe.get("items", []):
             _require(item_id in known_entity_ids, f"{context}: Interaktionsziel '{item_id}' fehlt.")
         if "condition" in recipe:
-            _validate_condition(recipe["condition"], context)
+            _validate_condition(recipe["condition"], context, refs=cond_refs)
         effects = recipe.get("effects", recipe.get("effect", []))
         if not isinstance(effects, list):
             effects = [effects]
@@ -575,7 +769,9 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
     start_room = meta.get("start_room")
     _require(start_room in room_ids, f"Start-Raum '{start_room}' fehlt.")
 
-    def validate_effect_references(effect: dict[str, Any], context: str) -> None:
+    def validate_effect_references(
+        effect: dict[str, Any], context: str, *, has_context_npc: bool = False
+    ) -> None:
         effect_type = effect.get("type")
         if effect_type in {"move_npc", "teleport_npc"}:
             _require(effect.get("npc") in npc_ids, f"{context}: NPC fehlt.")
@@ -584,15 +780,52 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         elif effect_type in {"move_player", "teleport_player"}:
             target = effect.get("room") or effect.get("target")
             _require(target in room_ids, f"{context}: Zielraum '{target}' fehlt.")
-        elif effect_type in {"set_state", "set_npc_state"} and effect.get("npc"):
-            _require(effect["npc"] in npc_ids, f"{context}: NPC '{effect['npc']}' fehlt.")
+        elif effect_type in {"set_state", "set_npc_state"}:
+            _require(
+                isinstance(effect.get("value"), str) and bool(effect.get("value")),
+                f"{context}: '{effect_type}' benötigt nicht-leeres 'value'.",
+            )
+            if effect.get("npc"):
+                _require(effect["npc"] in npc_ids, f"{context}: NPC '{effect['npc']}' fehlt.")
+            else:
+                _require(
+                    has_context_npc,
+                    f"{context}: '{effect_type}' benötigt 'npc' außerhalb von NPC-Dialogen.",
+                )
+        elif effect_type == "learn":
+            fact_val = effect.get("fact") or effect.get("value")
+            _require(
+                isinstance(fact_val, str) and bool(fact_val),
+                f"{context}: 'learn' benötigt 'fact' oder 'value'.",
+            )
         elif effect_type in {"spawn_item", "receive_item"}:
             item_id = effect.get("item") or effect.get("item_id")
             _require(item_id in object_ids, f"{context}: Item '{item_id}' fehlt.")
+            if effect_type == "spawn_item" and effect.get("location") is not None:
+                _require(
+                    effect.get("location") in valid_locations,
+                    f"{context}: spawn_item Location '{effect.get('location')}' ungültig.",
+                )
         elif effect_type == "update_object":
             _require(
                 effect.get("target") in object_ids | npc_ids,
                 f"{context}: Update-Ziel '{effect.get('target')}' fehlt.",
+            )
+            _require(
+                isinstance(effect.get("updates"), dict),
+                f"{context}: 'update_object' benötigt 'updates'-Dict.",
+            )
+        elif effect_type == "message":
+            msg_val = effect.get("message") or effect.get("text")
+            _require(
+                isinstance(msg_val, str) and bool(msg_val),
+                f"{context}: 'message' benötigt Text.",
+            )
+        elif effect_type == "load_chapter":
+            chap_val = effect.get("chapter") or effect.get("target")
+            _require(
+                isinstance(chap_val, str) and bool(chap_val),
+                f"{context}: 'load_chapter' benötigt Zielkapitel.",
             )
         elif effect_type == "trigger_event":
             _require(effect.get("id") in event_ids, f"{context}: Event '{effect.get('id')}' fehlt.")
@@ -612,7 +845,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
     def walk_content(node: Any, context: str) -> None:
         if isinstance(node, dict):
             if "condition" in node:
-                _validate_condition(node["condition"], context)
+                _validate_condition(node["condition"], context, refs=cond_refs)
             for key in ("effect", "effects"):
                 if key in node:
                     effects_to_check = node[key]
@@ -621,7 +854,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     for effect_index, effect in enumerate(effects_to_check):
                         _validate_effect(effect, f"{context} Effekt #{effect_index}")
                         validate_effect_references(
-                            effect, f"{context} Effekt #{effect_index}"
+                            effect, f"{context} Effekt #{effect_index}", has_context_npc=True
                         )
             for key, value in node.items():
                 if key not in {"effect", "effects", "condition"}:

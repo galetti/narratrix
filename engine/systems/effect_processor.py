@@ -29,6 +29,8 @@ class EffectProcessor:
             return
         effects = effects_data if isinstance(effects_data, list) else [effects_data]
         for effect in effects:
+            if self.game.game_over or self.game.pending_chapter_load:
+                break
             self._execute_single_effect(effect, context_npc)
 
     def _execute_single_effect(
@@ -48,11 +50,12 @@ class EffectProcessor:
                     f"{effect_type}: NPC '{npc_id}' oder Raum '{room_id}' ungültig."
                 )
             self.game.ai.move_npc(npc_id, room_id, instant=effect_type == "teleport_npc")
+            partner = self.game.dialogue_partner
             if (
-                context_npc
-                and context_npc.get("id") == npc_id
+                self.game.dialogue_active
+                and partner
+                and partner.get("id") == npc_id
                 and room_id != self.game.location
-                and self.game.dialogue_active
             ):
                 self.game.dialogue_system.end_dialogue(reason=Texts.EFFECT_PARTNER_LEFT)
             return
@@ -65,6 +68,7 @@ class EffectProcessor:
                 )
             self.game.location = room_id
             self.game.elevation = 0
+            self.game.hidden_in = None
             self.game.visit_room(room_id)
             if self.game.dialogue_active:
                 self.game.dialogue_system.end_dialogue(reason=Texts.EFFECT_LEFT_LOCATION)
@@ -105,13 +109,21 @@ class EffectProcessor:
 
         if effect_type == "update_object":
             target_id = effect.get("target")
-            target_entity: dict[str, Any] | None = self._find_object(target_id) or self._find_npc(target_id)  # type: ignore[assignment]
-            if not target_entity:
+            target_obj = self._find_object(target_id)
+            target_npc = None if target_obj else self._find_npc(target_id)
+            if not target_obj and not target_npc:
                 raise EffectProcessingError(f"Objekt/NPC '{target_id}' für Update fehlt.")
             updates = effect.get("updates")
             if not isinstance(updates, dict):
                 raise EffectProcessingError("update_object benötigt ein 'updates'-Dict.")
-            target_entity.update(updates)
+            safe_updates = {k: v for k, v in updates.items() if k != "id"}
+            if target_npc is not None:
+                if "state" in safe_updates:
+                    new_state = safe_updates.pop("state")
+                    self.game.set_npc_state(target_npc, new_state)
+                target_npc.update(safe_updates)  # type: ignore[typeddict-item]
+            elif target_obj is not None:
+                target_obj.update(safe_updates)  # type: ignore[typeddict-item]
             return
 
         if effect_type == "damage_stability":
@@ -122,9 +134,11 @@ class EffectProcessor:
             return
 
         if effect_type == "game_over":
-            reason = effect.get("reason", "Game Over")
+            reason = effect.get("reason", Texts.GAME_OVER_DEFAULT)
             self.game.log("alarm", reason)
             self.game.game_over = True
+            if self.game.dialogue_active:
+                self.game.dialogue_system.end_dialogue()
             return
 
         if effect_type == "trigger_event":
@@ -177,6 +191,8 @@ class EffectProcessor:
             if not target:
                 raise EffectProcessingError("load_chapter benötigt ein Ziel.")
             self.game.pending_chapter_load = target
+            if self.game.dialogue_active:
+                self.game.dialogue_system.end_dialogue()
 
     def _find_object(self, identifier: str | None) -> ObjectData | None:
         if not identifier:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from typing import Any, Callable, TypedDict
 import urllib.parse
@@ -26,12 +27,14 @@ class LLMBridge:
     CONNECT_TIMEOUT: float = 2.0
     TIMEOUT: float = 30.0
     COOLDOWN_SECONDS: float = 30.0
-    _unreachable_until: dict[str, float] = {}
+    _cooldown_lock: threading.Lock = threading.Lock()
+    _unreachable_until: dict[tuple[str, str], float] = {}
 
     @classmethod
     def reset_cooldowns(cls) -> None:
         """Clear cached provider failure cooldowns."""
-        cls._unreachable_until.clear()
+        with cls._cooldown_lock:
+            cls._unreachable_until.clear()
 
     @staticmethod
     def get_api_url(configured_url: str | None = None) -> str:
@@ -134,12 +137,14 @@ class LLMBridge:
         if requests is None:
             return None
         url = provider["url"]
+        model_name = str(provider.get("model", cls.DEFAULT_MODEL))
+        cooldown_key = (url, model_name)
         headers: dict[str, str] = {"Content-Type": "application/json"}
         api_key = provider.get("api_key")
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         payload: dict[str, Any] = {
-            "model": provider.get("model", cls.DEFAULT_MODEL),
+            "model": model_name,
             "messages": messages,
             "temperature": 0.7,
             "max_tokens": 1024,
@@ -153,18 +158,37 @@ class LLMBridge:
             )
             response.raise_for_status()
             data = response.json()
-            choices = data.get("choices", [])
-            if choices:
-                cls._unreachable_until.pop(url, None)
-                return str(choices[0]["message"]["content"]).strip().strip('"')
+            if not isinstance(data, dict):
+                return None
+            choices = data.get("choices")
+            if not isinstance(choices, list) or not choices:
+                return None
+            first_choice = choices[0]
+            if not isinstance(first_choice, dict):
+                return None
+            message = first_choice.get("message")
+            if not isinstance(message, dict):
+                return None
+            content = message.get("content")
+            if not isinstance(content, str):
+                return None
+            cleaned = content.strip().strip('"')
+            if not cleaned:
+                return None
+            with cls._cooldown_lock:
+                cls._unreachable_until.pop(cooldown_key, None)
+            return cleaned
         except requests.exceptions.ConnectionError:
-            cls._unreachable_until[url] = time.monotonic() + cls.COOLDOWN_SECONDS
+            with cls._cooldown_lock:
+                cls._unreachable_until[cooldown_key] = time.monotonic() + cls.COOLDOWN_SECONDS
         except requests.exceptions.Timeout:
             logger.warning("LLM Timeout (%s) - Server antwortet zu langsam.", url)
-            cls._unreachable_until[url] = time.monotonic() + cls.COOLDOWN_SECONDS
-        except (ValueError, KeyError, requests.RequestException) as exc:
+            with cls._cooldown_lock:
+                cls._unreachable_until[cooldown_key] = time.monotonic() + cls.COOLDOWN_SECONDS
+        except (ValueError, KeyError, TypeError, AttributeError, requests.RequestException) as exc:
             logger.warning("LLM Fehler (%s): %s", url, exc)
-            cls._unreachable_until[url] = time.monotonic() + cls.COOLDOWN_SECONDS
+            with cls._cooldown_lock:
+                cls._unreachable_until[cooldown_key] = time.monotonic() + cls.COOLDOWN_SECONDS
         return None
 
     @staticmethod
@@ -206,15 +230,17 @@ class LLMBridge:
             return None
 
         now = time.monotonic()
-        active_chain = chain
-        if len(chain) > 1:
-            healthy = [
+        with LLMBridge._cooldown_lock:
+            active_chain = [
                 spec
                 for spec in chain
-                if LLMBridge._unreachable_until.get(spec["url"], 0.0) <= now
+                if LLMBridge._unreachable_until.get(
+                    (spec["url"], spec.get("model", LLMBridge.DEFAULT_MODEL)), 0.0
+                )
+                <= now
             ]
-            if healthy:
-                active_chain = healthy
+        if not active_chain:
+            return None
 
         for spec in active_chain:
             raw = LLMBridge._post_completion(spec, messages)

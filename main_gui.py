@@ -8,6 +8,7 @@ import logging
 import math
 from pathlib import Path
 import queue
+import re
 import sys
 import threading
 from typing import Any
@@ -80,7 +81,9 @@ class GameGUI:
         self._reload_theme_fonts_and_renderer()
 
         self.assets: AssetLoader = AssetLoader()
-        self.result_queue: queue.Queue[str] = queue.Queue()
+        self._session_id: int = 0
+        self._ollama_probe_id: int = 0
+        self.result_queue: queue.Queue[tuple[int, str]] = queue.Queue()
 
         # Zwischenablage & Auswahl
         self.selection_start_idx: int | None = None
@@ -89,6 +92,9 @@ class GameGUI:
         self.copy_btn_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self.rendered_line_rects: list[tuple[int, pygame.Rect, str]] = []
         self.all_render_rows: list[list[TextSegment]] = []
+        self._log_pane_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self._log_wrap_cache: tuple[int, int, str, list[list[TextSegment]]] | None = None
+        self._scaled_img_cache: dict[tuple[int, int, int], pygame.Surface] = {}
         self.toast_msg: str | None = None
         self.toast_timer: int = 0
 
@@ -99,7 +105,7 @@ class GameGUI:
         self.menu_error: str | None = None
         self.llm_enabled_override: bool | None = None
         self.llm_model_override: str | None = None
-        self.ollama_check_queue: queue.Queue[tuple[bool, list[str]]] = queue.Queue()
+        self.ollama_check_queue: queue.Queue[tuple[int, bool, list[str]]] = queue.Queue()
         self.ollama_active: bool = False
         self.ollama_models: list[str] = []
         self.selected_model_idx: int = 0
@@ -157,6 +163,15 @@ class GameGUI:
         if not new_config:
             logger.critical("Konnte Kapitel '%s' nicht laden!", chapter_path)
             sys.exit(1)
+
+        self._session_id += 1
+        self._scaled_img_cache.clear()
+        self._log_wrap_cache = None
+        try:
+            while not self.result_queue.empty():
+                self.result_queue.get_nowait()
+        except queue.Empty:
+            pass
 
         # 1. Theme- und Asset-Verzeichnis deklarativ aus Kapitel-/Modul-Config übernehmen
         theme_spec = new_config.get("theme") or "default"
@@ -240,10 +255,10 @@ class GameGUI:
             clean_lines: list[str] = []
             for entry in self.game.get_logs():
                 entry_type = entry.get("type", "")
-                text = entry.get("text", "")
+                text = re.sub(r"<[^>]+>", "", str(entry.get("text", "")))
                 if entry_type == "user":
-                    clean_lines.append(f"> {text}")
-                elif entry_type in ("story", "info", "location", "success", "event", "alarm", "character"):
+                    clean_lines.append(text if text.startswith("> ") else f"> {text}")
+                elif entry_type in ("story", "info", "location", "success", "event", "alarm", "character", "error"):
                     clean_lines.append(text)
             text_to_copy = "\n".join(clean_lines)
 
@@ -256,21 +271,22 @@ class GameGUI:
             self.toast_timer = 75
 
     def _get_row_index_at_y(self, my: int) -> int | None:
+        if not self.rendered_line_rects:
+            return None
+        if self._log_pane_rect.height > 0 and not (
+            self._log_pane_rect.top <= my <= self._log_pane_rect.bottom
+        ):
+            return None
         for row_idx, r_rect, _ in self.rendered_line_rects:
             if r_rect.collidepoint(r_rect.centerx, my):
                 return row_idx
-        if self.rendered_line_rects:
-            if my < self.rendered_line_rects[0][1].top:
-                return self.rendered_line_rects[0][0]
-            if my > self.rendered_line_rects[-1][1].bottom:
-                return self.rendered_line_rects[-1][0]
         return None
 
     def handle_events(self) -> None:
         try:
             while not self.result_queue.empty():
-                msg = self.result_queue.get_nowait()
-                if msg == "DONE":
+                msg_session, msg_tag = self.result_queue.get_nowait()
+                if msg_tag == "DONE" and msg_session == self._session_id:
                     self.is_processing = False
         except queue.Empty:
             pass
@@ -281,14 +297,14 @@ class GameGUI:
                 sys.exit()
             elif event.type == pygame.VIDEORESIZE:
                 self.screen = pygame.display.set_mode(
-                    (event.w, event.h), pygame.RESIZABLE
+                    (max(640, event.w), max(480, event.h)), pygame.RESIZABLE
                 )
 
             if self.menu_state is not None:
                 self.handle_menu_event(event)
                 continue
 
-            if self.game.game_over:
+            if self.game.get_snapshot()["game_over"]:
                 if event.type == pygame.KEYDOWN:
                     if event.key in (pygame.K_SPACE, pygame.K_r):
                         self.restart_game()
@@ -412,26 +428,31 @@ class GameGUI:
                     self.cursor_pos += 1
 
     def submit_command(self, text: str, echo: bool = True) -> None:
+        if self.is_processing:
+            return
         self.is_processing = True
+        game = self.game
+        parser = self.parser
+        session_id = self._session_id
         if echo:
-            self.game.log("user", f"> {text}")
+            game.log("user", f"> {text}")
 
         def worker() -> None:
             try:
-                with self.game.lock:
-                    in_dialogue = self.game.dialogue_active
-                    in_disambiguation = bool(self.game.disambiguation)
+                with game.lock:
+                    in_dialogue = game.dialogue_active
+                    in_disambiguation = bool(game.disambiguation)
                 if in_dialogue:
-                    ActionDispatcher.dialogue_step(self.game, text)
+                    ActionDispatcher.dialogue_step(game, text)
                 elif in_disambiguation:
-                    ActionDispatcher.dispatch(self.game, "disambiguate", [text])
+                    ActionDispatcher.dispatch(game, "disambiguate", [text])
                 else:
-                    self.parser.parse(text)
-            except (KeyError, ValueError, TypeError, RuntimeError) as exc:
+                    parser.parse(text)
+            except Exception as exc:
                 logger.exception("Worker Thread Exception: %s", exc)
-                self.game.log("error", f"Systemfehler: {exc}")
+                game.log("error", f"Systemfehler: {exc}")
             finally:
-                self.result_queue.put("DONE")
+                self.result_queue.put((session_id, "DONE"))
 
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
@@ -446,8 +467,12 @@ class GameGUI:
         if self.menu_state is not None:
             try:
                 while not self.ollama_check_queue.empty():
-                    active, models = self.ollama_check_queue.get_nowait()
-                    self._apply_ollama_check_result(active, models)
+                    probe_id, active, models = self.ollama_check_queue.get_nowait()
+                    if (
+                        probe_id == self._ollama_probe_id
+                        and self.menu_state == "ai_checking"
+                    ):
+                        self._apply_ollama_check_result(active, models)
             except queue.Empty:
                 pass
             return
@@ -724,30 +749,40 @@ class GameGUI:
         self.screen.blit(btn_surf, (self.copy_btn_rect.x + 8, self.copy_btn_rect.y + 6))
 
     def draw_log_area(self, rect: pygame.Rect, snap: GameSnapshot) -> None:
+        self._log_pane_rect = rect
         padding_x = theme.PADDING
         padding_y = theme.PADDING
-        max_text_width = rect.width - (padding_x * 2) - 15  # Platz für Scrollbar
+        max_text_width = max(40, rect.width - (padding_x * 2) - 15)  # Platz für Scrollbar
 
-        render_rows: list[list[TextSegment]] = []
-
-        log_colors: dict[str, theme.ColorTuple] = {
-            "user": theme.COLOR_USER_ECHO,
-            "error": theme.COLOR_ALERT,
-            "success": theme.COLOR_ACCENT,
-            "event": (255, 205, 75),
-            "alarm": theme.COLOR_ALERT,
-            "location": theme.COLOR_ACCENT,
-            "character": (110, 200, 255),
-            "story": theme.COLOR_TEXT,
-            "info": theme.COLOR_INFO,
-        }
-
-        for log in snap.get("logs", []):
-            base_color = log_colors.get(log.get("type", ""), theme.COLOR_TEXT)
-            wrapped_lines = self.renderer.parse_and_wrap(
-                str(log.get("text", "")), max_text_width, base_color
-            )
-            render_rows.extend(wrapped_lines)
+        logs = snap.get("logs", [])
+        theme_name = str(theme.ACTIVE_THEME.get("name", ""))
+        if (
+            self._log_wrap_cache is not None
+            and self._log_wrap_cache[0] == len(logs)
+            and self._log_wrap_cache[1] == max_text_width
+            and self._log_wrap_cache[2] == theme_name
+        ):
+            render_rows = self._log_wrap_cache[3]
+        else:
+            render_rows = []
+            log_colors: dict[str, theme.ColorTuple] = {
+                "user": theme.COLOR_USER_ECHO,
+                "error": theme.COLOR_ALERT,
+                "success": theme.COLOR_ACCENT,
+                "event": (255, 205, 75),
+                "alarm": theme.COLOR_ALERT,
+                "location": theme.COLOR_ACCENT,
+                "character": (110, 200, 255),
+                "story": theme.COLOR_TEXT,
+                "info": theme.COLOR_INFO,
+            }
+            for log in logs:
+                base_color = log_colors.get(log.get("type", ""), theme.COLOR_TEXT)
+                wrapped_lines = self.renderer.parse_and_wrap(
+                    str(log.get("text", "")), max_text_width, base_color
+                )
+                render_rows.extend(wrapped_lines)
+            self._log_wrap_cache = (len(logs), max_text_width, theme_name, render_rows)
 
         self.all_render_rows = render_rows
         total_content_height = len(render_rows) * self.line_height
@@ -764,31 +799,35 @@ class GameGUI:
         min_sel = min(self.selection_start_idx or 0, self.selection_end_idx or 0) if has_selection else -1
         max_sel = max(self.selection_start_idx or 0, self.selection_end_idx or 0) if has_selection else -1
 
-        # Zeilen berechnen & zeichnen
+        # Zeilen berechnen & zeichnen (mit Clipping)
         total_rows = len(render_rows)
-        for row_idx, row in enumerate(render_rows):
-            # Zeile row_idx: Position von oben nach unten relativ zur Unterkante
-            row_y = bottom_draw_y - (total_rows - 1 - row_idx) * self.line_height
+        prev_clip = self.screen.get_clip()
+        self.screen.set_clip(rect)
+        try:
+            for row_idx, row in enumerate(render_rows):
+                row_y = bottom_draw_y - (total_rows - 1 - row_idx) * self.line_height
 
-            if row_y + self.line_height >= rect.top and row_y <= rect.bottom:
-                line_rect = pygame.Rect(rect.x + padding_x, row_y, max_text_width, self.line_height)
-                row_raw = "".join(seg.get("raw", seg.get("text", "")) for seg in row)
-                self.rendered_line_rects.append((row_idx, line_rect, row_raw))
+                if row_y + self.line_height >= rect.top and row_y <= rect.bottom:
+                    line_rect = pygame.Rect(rect.x + padding_x, row_y, max_text_width, self.line_height)
+                    row_raw = "".join(seg.get("raw", seg.get("text", "")) for seg in row)
+                    self.rendered_line_rects.append((row_idx, line_rect, row_raw))
 
-                # 1. Auswahl-Hervorhebung zeichnen
-                if has_selection and min_sel <= row_idx <= max_sel:
-                    sel_bg = pygame.Rect(rect.x + padding_x - 4, row_y, max_text_width + 8, self.line_height)
-                    pygame.draw.rect(self.screen, theme.COLOR_SELECTION, sel_bg, border_radius=2)
+                    # 1. Auswahl-Hervorhebung zeichnen
+                    if has_selection and min_sel <= row_idx <= max_sel:
+                        sel_bg = pygame.Rect(rect.x + padding_x - 4, row_y, max_text_width + 8, self.line_height)
+                        pygame.draw.rect(self.screen, theme.COLOR_SELECTION, sel_bg, border_radius=2)
 
-                # 2. Textsegmente zeichnen
-                cur_x = rect.x + padding_x
-                for segment in row:
-                    seg_text = segment.get("text", "")
-                    if seg_text:
-                        seg_color = (255, 255, 255) if (has_selection and min_sel <= row_idx <= max_sel) else segment.get("color", theme.COLOR_TEXT)
-                        text_surf = self.font_log.render(seg_text, True, seg_color)
-                        self.screen.blit(text_surf, (cur_x, row_y))
-                        cur_x += segment.get("width", 0)
+                    # 2. Textsegmente zeichnen
+                    cur_x = rect.x + padding_x
+                    for segment in row:
+                        seg_text = segment.get("text", "")
+                        if seg_text:
+                            seg_color = (255, 255, 255) if (has_selection and min_sel <= row_idx <= max_sel) else segment.get("color", theme.COLOR_TEXT)
+                            text_surf = self.font_log.render(seg_text, True, seg_color)
+                            self.screen.blit(text_surf, (cur_x, row_y))
+                            cur_x += segment.get("width", 0)
+        finally:
+            self.screen.set_clip(prev_clip)
 
         # Scrollbar zeichnen
         if max_scroll > 0:
@@ -879,6 +918,7 @@ class GameGUI:
         self.llm_model_override = chosen_model
         self.menu_error = None
         self.menu_state = None
+        LLMBridge.reset_cooldowns()
         logger.info(
             "Starte im KI-Modus mit Modell '%s' (Kapitel: %s)",
             chosen_model,
@@ -892,17 +932,23 @@ class GameGUI:
         self.ollama_active = False
         self.ollama_models = []
         self.selected_model_idx = 0
+        self._ollama_probe_id += 1
+        probe_id = self._ollama_probe_id
 
         api_url = SYS_CONFIG["system"].get("llm_url")
         api_key = SYS_CONFIG["system"].get("llm_api_key")
 
         def worker() -> None:
-            active, models = LLMBridge.list_available_models(
-                api_url=api_url,
-                api_key=api_key,
-                timeout=2.0,
-            )
-            self.ollama_check_queue.put((active, models))
+            try:
+                active, models = LLMBridge.list_available_models(
+                    api_url=api_url,
+                    api_key=api_key,
+                    timeout=2.0,
+                )
+            except Exception as exc:
+                logger.warning("Ollama-Modellprüfung fehlgeschlagen: %s", exc)
+                active, models = False, []
+            self.ollama_check_queue.put((probe_id, active, models))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -937,6 +983,10 @@ class GameGUI:
             self.menu_error = Texts.LOAD_CRITICAL_ERROR.format(error=exc)
             return
 
+        if not isinstance(data, dict):
+            self.menu_error = Texts.LOAD_PROCESS_ERROR
+            return
+
         saved_chapter = (
             data.get("meta", {}).get("chapter")
             if isinstance(data.get("meta"), dict)
@@ -950,8 +1000,6 @@ class GameGUI:
         if not StoryLoader.load_chapter(target_chapter):
             target_chapter = self.initial_chapter
 
-        self.llm_enabled_override = False
-        self.llm_model_override = None
         self.load_game_chapter(target_chapter, run_initial_look=False)
 
         if self.game.deserialize_state(data):
@@ -986,6 +1034,7 @@ class GameGUI:
             if self.save_list and 0 <= self.selected_save_idx < len(self.save_list):
                 self.load_selected_save(self.save_list[self.selected_save_idx])
         elif action_id == "back":
+            self._ollama_probe_id += 1
             self.menu_error = None
             self.menu_state = "main"
 

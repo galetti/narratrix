@@ -14,6 +14,7 @@ NPCS: list[NPCData] = [
         "level": 0,
         "state": "working",
         "behavior_id": "idle",
+        "img": "face_aris_tired",
         "personality": "Overworked, gruff but fair chief engineer who hates unnecessary noise and respects competence.",
         "dialogue": {
             "working": {
@@ -23,14 +24,14 @@ NPCS: list[NPCData] = [
                     "text": "Wir haben einen alten Bot, 'Rusty'. Navigations-Chip durchgebrannt. Er macht einen Höllenlärm in den Schächten. Ich kriege kein Auge zu.",
                     "effect": {"type": "trigger_event", "id": "quest_start_rusty"},
                 },
+            },
+            "waiting": {
+                "greeting": "Hörst du das? Immer noch Krach. Finde diesen Bot!",
                 "solution": {
                     "label": "Ich kümmere mich darum.",
                     "text": "Du bist der Experte für Wellen. Finde ihn und schalte ihn ab. Hier nimm meine Zange, die liegt da irgendwo.",
                     "condition": "ep1_quest_started",
                 },
-            },
-            "waiting": {
-                "greeting": "Hörst du das? Immer noch Krach. Finde diesen Bot!",
                 "default": "Such in den Wartungsschächten. Folge dem Lärm.",
             },
             "grateful": {
@@ -56,6 +57,7 @@ NPCS: list[NPCData] = [
         "level": 2,
         "state": "malfunction",
         "behavior_id": "idle",
+        "img": "bot_rusty",
         "toughness": 1,
         "dialogue": {
             "malfunction": {

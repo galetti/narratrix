@@ -9,6 +9,7 @@ ROOMS: dict[str, RoomData] = {
     "room_outer_docking": {
         ATTR_ID: "room_outer_docking",
         ATTR_NAME: "Hangar Bay 4",
+        "img": "scifi_hangar",
         ATTR_DESC: (
             "Die riesige Schleusenhalle riecht nach Ozon und kaltem Metall. Dein {charon_shuttle} steht angedockt hinter dir. "
             "Grüne Markierungen am Boden führen nach Osten zum 'Inner Ring'."
@@ -24,6 +25,7 @@ ROOMS: dict[str, RoomData] = {
     "room_inner_corridor_north": {
         ATTR_ID: "room_inner_corridor_north",
         ATTR_NAME: "Innerer Ring (Nord)",
+        "img": "scifi_tunnel",
         ATTR_DESC: "Ein gebogener Korridor, der den Kern der Station umläuft. Leitungen hängen von der Decke.",
         "exits": {
             "west": "room_outer_docking",
@@ -39,6 +41,7 @@ ROOMS: dict[str, RoomData] = {
     "room_inner_labs": {
         ATTR_ID: "room_inner_labs",
         ATTR_NAME: "Server-Labor",
+        "img": "scifi_server_lab",
         ATTR_DESC: (
             "Reihen von schwarzen Monolithen summen leise vor sich hin. Die Luft ist staubtrocken und kühl. "
             "Vor den Racks steht eine aktive {server_console}."
@@ -51,6 +54,7 @@ ROOMS: dict[str, RoomData] = {
     "room_inner_greenhouse": {
         ATTR_ID: "room_inner_greenhouse",
         ATTR_NAME: "Hydroponik Sektor",
+        "img": "scifi_hydroponics",
         ATTR_DESC: (
             "Das UV-Licht brennt in den Augen. Reihen von {algae_tanks} blubbern hier. "
             "Ein Schott führt nach Osten zur Müllverarbeitung."
@@ -67,6 +71,7 @@ ROOMS: dict[str, RoomData] = {
     "room_outer_waste": {
         ATTR_ID: "room_outer_waste",
         ATTR_NAME: "Müllverarbeitung",
+        "img": "scifi_waste_bay",
         ATTR_DESC: (
             "Es stinkt nach verbranntem Plastik. In der Mitte steht eine {trash_compactor}. "
             "An der Wand führt eine {ladder} zu einem offenen Wartungsschacht hoch."

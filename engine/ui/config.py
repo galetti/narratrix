@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -59,19 +60,36 @@ def load_system_config(config_path: Path | None = None) -> dict[str, dict[str, A
 
 
 def copy_to_clipboard(text_dump: str) -> bool:
-    """Kopiert Text zuverlässig in die Zwischenablage (Windows clip.exe, Linux Wayland/X11, Tkinter, Pygame)."""
+    """Kopiert Text zuverlässig in die Zwischenablage (Windows clip.exe, macOS pbcopy, Linux Wayland/X11, Pygame)."""
     if not text_dump:
         return True
 
-    # 1. Native Windows-Methode über clip.exe
+    # 1. Native Windows-Methode über clip.exe (UTF-16-LE für Umlaute & Unicode)
     if sys.platform == "win32":
         try:
+            payload = text_dump.encode("utf-16")
             proc = subprocess.run(
                 ["clip"],
-                input=text_dump,
-                text=True,
+                input=payload,
                 timeout=2,
-                capture_output=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            if proc.returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+
+    # 2. Native macOS-Methode über pbcopy
+    if sys.platform == "darwin":
+        try:
+            proc = subprocess.run(
+                ["pbcopy"],
+                input=text_dump.encode("utf-8"),
+                timeout=2,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 check=False,
             )
             if proc.returncode == 0:
@@ -79,35 +97,29 @@ def copy_to_clipboard(text_dump: str) -> bool:
         except (OSError, subprocess.SubprocessError):
             pass
 
-    # 2. Native Linux-Tools (Wayland wl-copy, X11 xclip, xsel mit kurzem Timeout gegen Blockieren)
+    # 3. Native Linux-Tools (Wayland wl-copy, X11 xclip, xsel ohne Pipe-Hang)
     if sys.platform.startswith("linux"):
         payload = text_dump.encode("utf-8")
-        for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "-b", "-i"]):
+        commands: list[list[str]] = []
+        if os.environ.get("WAYLAND_DISPLAY"):
+            commands.append(["wl-copy"])
+        commands.extend(
+            [["xclip", "-selection", "clipboard"], ["xsel", "-b", "-i"]]
+        )
+        for cmd in commands:
             try:
                 proc = subprocess.run(
                     cmd,
                     input=payload,
                     timeout=1,
-                    capture_output=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
                     check=False,
                 )
                 if proc.returncode == 0:
                     return True
             except (OSError, subprocess.SubprocessError):
                 continue
-
-    # 3. Standard-Bibliothek Tkinter (plattformunabhängig für Linux & Windows)
-    try:
-        import tkinter as tk
-        root = tk.Tk()
-        root.withdraw()
-        root.clipboard_clear()
-        root.clipboard_append(text_dump)
-        root.update()
-        root.destroy()
-        return True
-    except Exception:
-        pass
 
     # 4. Pygame Scrap Fallback
     if pygame is not None:

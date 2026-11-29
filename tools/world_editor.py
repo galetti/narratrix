@@ -1,10 +1,54 @@
 from __future__ import annotations
 
+import copy
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 import json
 import math
 from typing import Any
+
+
+def default_extra_data() -> dict[str, Any]:
+    return {
+        "combinations": [],
+        "narrative_matrix": [],
+        "events": [],
+        "quests": {},
+    }
+
+
+def extract_extra_data(data: dict[str, Any]) -> dict[str, Any]:
+    extra = default_extra_data()
+    for key, value in data.items():
+        if key not in {"meta", "rooms", "objects", "npcs"}:
+            extra[key] = copy.deepcopy(value)
+    return extra
+
+
+def build_export_payload(
+    meta: dict[str, Any],
+    rooms: dict[str, dict[str, Any]],
+    items: dict[str, dict[str, Any]],
+    npcs: list[dict[str, Any]],
+    extra_data: dict[str, Any],
+) -> dict[str, Any]:
+    export_rooms: dict[str, dict[str, Any]] = {}
+    for rid, node in rooms.items():
+        rdata = copy.deepcopy(node["data"])
+        rdata["_editor"] = {"x": node["x"], "y": node["y"], "z": node["z"]}
+        export_rooms[rid] = rdata
+
+    return {
+        "meta": {
+            **copy.deepcopy(meta),
+            "generator": "Narratrix World Editor 6.0",
+            "start_room": meta.get("start_room", next(iter(export_rooms))),
+        },
+        "rooms": export_rooms,
+        "objects": copy.deepcopy(items),
+        "npcs": copy.deepcopy(npcs),
+        **copy.deepcopy(extra_data),
+    }
 
 # Constants
 NODE_RADIUS: int = 30
@@ -30,12 +74,7 @@ class WorldEditor(tk.Tk):
         self.items: dict[str, dict[str, Any]] = {} # id -> item_data
         self.npcs: list[dict[str, Any]] = []  # list of npc_data
         self.meta: dict[str, Any] = {}
-        self.extra_data: dict[str, Any] = {
-            "combinations": [],
-            "narrative_matrix": [],
-            "events": [],
-            "quests": {},
-        }
+        self.extra_data: dict[str, Any] = default_extra_data()
         
         self.current_file: str | None = None
         self.selected_node: str | None = None
@@ -143,9 +182,13 @@ class WorldEditor(tk.Tk):
         # Save Button at bottom
         ttk.Button(self.scrollable_frame, text="Raum-Daten Speichern", command=self._save_node_props).pack(pady=20, fill='x')
 
-        self.bind("<Up>", lambda e: self._change_layer_rel(1))
-        self.bind("<Down>", lambda e: self._change_layer_rel(-1))
-        self.bind("<Delete>", lambda e: self._delete_room())
+        self.bind("<Up>", lambda e: None if self._is_text_focus() else self._change_layer_rel(1))
+        self.bind("<Down>", lambda e: None if self._is_text_focus() else self._change_layer_rel(-1))
+        self.bind("<Delete>", lambda e: None if self._is_text_focus() else self._delete_room())
+
+    def _is_text_focus(self) -> bool:
+        focused = self.focus_get()
+        return isinstance(focused, (tk.Entry, ttk.Entry, tk.Text, ttk.Combobox))
 
     def _create_menu(self) -> None:
         menubar = tk.Menu(self)
@@ -159,6 +202,34 @@ class WorldEditor(tk.Tk):
 
     # --- DATA & LOADING ---
 
+    def _load_config_dict(self, data: dict[str, Any]) -> None:
+        self.rooms = {}
+        self.selected_node = None
+        raw_rooms = data.get('rooms', {})
+        self.meta = copy.deepcopy(data.get('meta', {}))
+        self.extra_data = extract_extra_data(data)
+
+        self.items = copy.deepcopy(data.get('objects', {}))
+        self.npcs = copy.deepcopy(data.get('npcs', []))
+
+        idx = 0
+        for rid, rdata in raw_rooms.items():
+            room_copy = copy.deepcopy(rdata)
+            room_copy['id'] = rid
+            meta = room_copy.get('_editor', {})
+            x = meta.get('x', (idx % 5) * 150 + 100)
+            y = meta.get('y', (idx // 5) * 150 + 100)
+            z = meta.get('z', DEFAULT_Z)
+
+            self.rooms[rid] = {
+                "data": room_copy,
+                "x": x, "y": y, "z": z
+            }
+            idx += 1
+
+        self._rebuild_links()
+        self._redraw()
+
     def _load_file(self) -> None:
         path = filedialog.askopenfilename(filetypes=[("Narratrix Config", "*.json")])
         if not path: return
@@ -166,35 +237,8 @@ class WorldEditor(tk.Tk):
         try:
             with open(path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-                
-            self.rooms = {}
-            raw_rooms = data.get('rooms', {})
-            self.meta = data.get('meta', {})
-            for key in self.extra_data:
-                self.extra_data[key] = data.get(key, self.extra_data[key])
-            
-            # Load Items & NPCs
-            self.items = data.get('objects', {})
-            self.npcs = data.get('npcs', [])
-            
-            idx = 0
-            for rid, rdata in raw_rooms.items():
-                rdata['id'] = rid
-                meta = rdata.get('_editor', {})
-                x = meta.get('x', (idx % 5) * 150 + 100)
-                y = meta.get('y', (idx // 5) * 150 + 100)
-                z = meta.get('z', DEFAULT_Z)
-                
-                self.rooms[rid] = {
-                    "data": rdata,
-                    "x": x, "y": y, "z": z
-                }
-                idx += 1
-                
-            self._rebuild_links()
-            self._redraw()
+            self._load_config_dict(data)
             self.current_file = path
-            
         except Exception as e:
             messagebox.showerror("Fehler", f"Konnte Datei nicht laden: {e}")
 
@@ -202,24 +246,10 @@ class WorldEditor(tk.Tk):
         if not self.rooms: return
         path = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON", "*.json")])
         if not path: return
-        
-        export_rooms: dict[str, dict[str, Any]] = {}
-        for rid, node in self.rooms.items():
-            rdata = node['data'].copy()
-            rdata['_editor'] = {"x": node['x'], "y": node['y'], "z": node['z']}
-            export_rooms[rid] = rdata
-            
-        final_data: dict[str, Any] = {
-            "meta": {
-                **self.meta,
-                "generator": "Narratrix World Editor 3.0",
-                "start_room": self.meta.get("start_room", next(iter(export_rooms))),
-            },
-            "rooms": export_rooms,
-            "objects": self.items,
-            "npcs": self.npcs,
-            **self.extra_data,
-        }
+
+        final_data = build_export_payload(
+            self.meta, self.rooms, self.items, self.npcs, self.extra_data
+        )
         
         try:
             with open(path, 'w', encoding='utf-8') as f:
@@ -526,8 +556,10 @@ class WorldEditor(tk.Tk):
         self._redraw()
 
     def _on_canvas_click(self, event: tk.Event[Any]) -> None:
-        wx = (event.x - self.offset_x) / self.scale
-        wy = (event.y - self.offset_y) / self.scale
+        cx = self.canvas.canvasx(event.x)
+        cy = self.canvas.canvasy(event.y)
+        wx = (cx - self.offset_x) / self.scale
+        wy = (cy - self.offset_y) / self.scale
         
         clicked_node = None
         for rid, node in self.rooms.items():
@@ -549,8 +581,10 @@ class WorldEditor(tk.Tk):
 
     def _on_canvas_drag(self, event: tk.Event[Any]) -> None:
         if self.drag_data["item"]:
-            wx = (event.x - self.offset_x) / self.scale
-            wy = (event.y - self.offset_y) / self.scale
+            cx = self.canvas.canvasx(event.x)
+            cy = self.canvas.canvasy(event.y)
+            wx = (cx - self.offset_x) / self.scale
+            wy = (cy - self.offset_y) / self.scale
             node = self.rooms[self.drag_data["item"]]
             node['x'] = wx
             node['y'] = wy

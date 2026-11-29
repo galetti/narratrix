@@ -97,23 +97,37 @@ class StoryLoader:
             parts = chapter_source.split(".")
             if len(parts) >= 3:
                 return StoryLoader.get_module(parts[2])
+        try:
+            resolved = Path(chapter_source).resolve()
+            parts = resolved.parts
+            for idx, part in enumerate(parts):
+                if part == "modules" and idx > 0 and parts[idx - 1] == "data" and idx + 1 < len(parts):
+                    return StoryLoader.get_module(parts[idx + 1])
+        except OSError:
+            pass
         return None
 
     @staticmethod
-    def _load_common_config(common_source: str | None = None) -> dict[str, Any]:
+    def _load_common_config(
+        common_source: str | None = None, *, raise_on_error: bool = False
+    ) -> dict[str, Any]:
         if not common_source:
             return _empty_common_config()
         try:
             module = importlib.import_module(common_source)
-            importlib.reload(module)
+            module = importlib.reload(module)
             return copy.deepcopy(module.COMMON_CONFIG)
         except ImportError as exc:
+            if raise_on_error:
+                raise
             logger.warning("StoryLoader: Common-Layer '%s' nicht verfügbar: %s", common_source, exc)
             return _empty_common_config()
 
     @staticmethod
     def _load_chapter_data(chapter_source: str) -> tuple[dict[str, Any], str]:
-        if os.path.isfile(chapter_source) or chapter_source.lower().endswith(".json"):
+        if chapter_source.lower().endswith(".json") or (
+            os.path.isfile(chapter_source) and not chapter_source.lower().endswith(".py")
+        ):
             with open(chapter_source, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
             module_id = os.path.abspath(chapter_source)
@@ -154,7 +168,9 @@ class StoryLoader:
             else:
                 common_source = None
 
-            common_data = StoryLoader._load_common_config(common_source)
+            common_data = StoryLoader._load_common_config(
+                common_source, raise_on_error=raise_on_error
+            )
 
             rooms = copy.deepcopy(common_data.get("rooms", {}))
             rooms.update(copy.deepcopy(chapter_data.get("rooms", {})))
@@ -171,6 +187,8 @@ class StoryLoader:
             events = StoryLoader._merge_by_id(
                 common_data.get("events", []), chapter_data.get("events", [])
             )
+            event_ids_in_events = {ev.get("id") for ev in events if ev.get("id")}
+            matrix = [ev for ev in matrix if ev.get("id") not in event_ids_in_events]
             npcs = StoryLoader._merge_by_id(
                 common_data.get("npcs", []), chapter_data.get("npcs", [])
             )
@@ -193,6 +211,18 @@ class StoryLoader:
                 or (parent_module.get("asset_dir") if parent_module else None)
             )
 
+            vocabulary = StoryLoader._get_default_vocabulary()
+            chapter_vocab = chapter_data.get("vocabulary")
+            if isinstance(chapter_vocab, dict):
+                for section, entries in chapter_vocab.items():
+                    if isinstance(entries, dict) and isinstance(vocabulary.get(section), dict):
+                        vocabulary[section].update(copy.deepcopy(entries))  # type: ignore[literal-required]
+                    elif isinstance(entries, list) and isinstance(vocabulary.get(section), list):
+                        existing = set(vocabulary[section])  # type: ignore[literal-required]
+                        vocabulary[section] = list(vocabulary[section]) + [  # type: ignore[literal-required]
+                            item for item in entries if item not in existing
+                        ]
+
             full_config = {
                 "meta": meta,
                 "settings": copy.deepcopy(chapter_data.get("settings", {})),
@@ -201,11 +231,12 @@ class StoryLoader:
                 "asset_dir": asset_dir,
                 "module_id": parent_module.get("id") if parent_module else None,
                 "language": str(
-                    chapter_data.get("settings", {}).get("language")
+                    chapter_data.get("language")
+                    or chapter_data.get("settings", {}).get("language")
                     or meta.get("language")
                     or "de"
                 ),
-                "vocabulary": StoryLoader._get_default_vocabulary(),
+                "vocabulary": vocabulary,
                 "rooms": rooms,
                 "objects": objects,
                 "combinations": combinations,

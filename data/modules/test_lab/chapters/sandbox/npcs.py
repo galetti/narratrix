@@ -146,7 +146,6 @@ NPCS: list[NPCData] = [
                 },
                 "sabotage_report": {
                     "label": "Ich habe geheime Sabotagepläne aufgedeckt!",
-                    "hidden": True,
                     "condition": "sabotage_plan_uncovered",
                     "text": (
                         "Exzellent beobachtet! Du hast demonstriert, wie die Akustik-Physik "
