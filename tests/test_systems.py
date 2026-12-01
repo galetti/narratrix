@@ -1885,5 +1885,309 @@ class Wave3HardeningTests(unittest.TestCase):
         self.assertNotIn("Elena Vance", joined_text)
 
 
+class NPCOrderSystemTests(unittest.TestCase):
+    def _build_order_test_config(self) -> dict[str, Any]:
+        from engine.schema import validate_game_config
+
+        cfg: dict[str, Any] = {
+            "meta": {"start_room": "hub", "module": "order_test"},
+            "vocabulary": StoryLoader._get_default_vocabulary(),
+            "rooms": {
+                "hub": {
+                    "id": "hub",
+                    "name": "Zentraler Hub",
+                    "desc": "Ein zentraler Raum.",
+                    "exits": {"north": "north_lab", "east": "east_bay"},
+                },
+                "north_lab": {
+                    "id": "north_lab",
+                    "name": "Nordlabor",
+                    "desc": "Ein Labor im Norden.",
+                    "exits": {"south": "hub"},
+                },
+                "east_bay": {
+                    "id": "east_bay",
+                    "name": "Ostbucht",
+                    "desc": "Eine Bucht im Osten.",
+                    "exits": {"west": "hub"},
+                },
+            },
+            "objects": {
+                "north_door": {
+                    "id": "north_door",
+                    "name": "Labortür",
+                    "aliases": ["tür", "labortür"],
+                    "location": "hub",
+                    "linked_exit": "north",
+                    "is_open": True,
+                    "is_locked": False,
+                },
+            },
+            "npcs": [
+                {
+                    "id": "rusty",
+                    "name": "Rusty",
+                    "desc": "Ein treuer Wartungsbot.",
+                    "aliases": ["rusty", "bot"],
+                    "location": "hub",
+                    "speed": 1.0,
+                    "initial_state": "malfunction",
+                    "state": "malfunction",
+                    "states": {
+                        "malfunction": {
+                            "behavior": {"behavior_id": "idle"},
+                        },
+                        "repaired": {
+                            "behavior": {"behavior_id": "idle"},
+                        },
+                    },
+                    "orders": {
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "npc_state", "npc": "rusty", "state": "repaired"},
+                                "rusty_ai_linked",
+                            ],
+                        },
+                        "refuse_msg": "{npc} piept nur unverständlich.",
+                        "custom_orders": {
+                            "scan": {
+                                "aliases": ["scanne", "scannen", "scanbereich"],
+                                "message": "{npc} fährt seine Sensoren aus und scannt den Sektor.",
+                                "effects": {"type": "learn", "fact": "sector_scanned_by_rusty"},
+                            }
+                        },
+                    },
+                },
+                {
+                    "id": "patrol_bot",
+                    "name": "Patrol-Bot",
+                    "desc": "Ein patrouillierender Sicherheitsbot.",
+                    "aliases": ["patrol", "patrol-bot"],
+                    "location": "hub",
+                    "speed": 1.0,
+                    "behavior_id": "guard",
+                    "waypoints": ["hub", "east_bay"],
+                    "waypoint_index": 0,
+                    "orders": {
+                        "enabled": True,
+                        "allowed": ["move", "stay", "dismiss"],
+                    },
+                },
+                {
+                    "id": "escort_npc",
+                    "name": "Technikerin Mara",
+                    "desc": "Eine Technikerin.",
+                    "aliases": ["mara", "technikerin"],
+                    "location": "hub",
+                    "speed": 1.0,
+                    "behavior_id": "idle",
+                    "orders": {
+                        "condition": {
+                            "type": "quest_state",
+                            "quest": "escort_quest",
+                            "status": "active",
+                        },
+                    },
+                },
+            ],
+            "quests": {
+                "escort_quest": {
+                    "title": "Eskorte",
+                    "desc": "Bringe Mara ins Nordlabor.",
+                    "stages": {1: "Folgen lassen", 2: "Angekommen"},
+                    "start_stage": 1,
+                    "completion_stage": 2,
+                }
+            },
+            "events": [
+                {
+                    "id": "rusty_arrived_north",
+                    "trigger": "condition",
+                    "condition": {
+                        "type": "npc_location",
+                        "npc": "rusty",
+                        "location": "north_lab",
+                    },
+                    "effects": {"type": "learn", "fact": "rusty_reached_north_lab"},
+                }
+            ],
+            "combinations": [],
+        }
+        return validate_game_config(cfg)
+
+    def test_default_npcs_refuse_orders_in_ep1(self) -> None:
+        ep1_cfg = StoryLoader.load_chapter(EP1, raise_on_error=True)
+        assert ep1_cfg is not None
+        game = GameState(ep1_cfg, silent=False)
+        parser = RuleBasedParser(game)
+
+        sato = next(n for n in game.npcs if n["id"] == "sato")
+        sato_start = sato["location"]
+        game.location = sato_start
+        player_start = game.location
+
+        parser.parse("sato, go north!")
+        self.assertEqual(sato["location"], sato_start)
+        self.assertEqual(game.location, player_start)
+        self.assertTrue(any("reagiert nicht" in log["text"] for log in game.logs))
+
+        game.location = "room_outer_waste"
+        rusty = next(n for n in game.npcs if n["id"] == "rusty")
+        rusty_start = rusty["location"]
+        parser.parse("rusty, follow me.")
+        self.assertEqual(rusty["location"], rusty_start)
+        self.assertIsNone(rusty.get("active_order"))
+
+    def test_conditional_obedience_move_and_blocked_door(self) -> None:
+        game = GameState(self._build_order_test_config(), silent=False)
+        parser = RuleBasedParser(game)
+        rusty = next(n for n in game.npcs if n["id"] == "rusty")
+
+        # 1. Malfunctioning -> refuses
+        parser.parse("rusty, go north!")
+        self.assertEqual(rusty["location"], "hub")
+        self.assertEqual(game.location, "hub")
+
+        # 2. Repaired, but not AI-linked -> still refuses
+        game.set_npc_state(rusty, "repaired")
+        parser.parse("rusty, go north!")
+        self.assertEqual(rusty["location"], "hub")
+
+        # 3. AI-linked, but door is closed -> blocked
+        game.add_knowledge("rusty_ai_linked")
+        game.objects["north_door"]["is_open"] = False
+        parser.parse("rusty, go north!")
+        self.assertEqual(rusty["location"], "hub")
+        self.assertTrue(any("versperrt" in log["text"] for log in game.logs))
+
+        # 4. Door open -> Rusty moves north, player stays in hub, event triggers on update
+        game.objects["north_door"]["is_open"] = True
+        parser.parse("rusty, go north!")
+        self.assertEqual(rusty["location"], "north_lab")
+        self.assertEqual(game.location, "hub")
+        game.tick(1)
+        self.assertIn("rusty_reached_north_lab", game.knowledge)
+
+    def test_follow_stay_and_patrol_dismiss_lifecycle(self) -> None:
+        game = GameState(self._build_order_test_config(), silent=False)
+        parser = RuleBasedParser(game)
+        rusty = next(n for n in game.npcs if n["id"] == "rusty")
+        patrol = next(n for n in game.npcs if n["id"] == "patrol_bot")
+        game.set_npc_state(rusty, "repaired")
+        game.add_knowledge("rusty_ai_linked")
+
+        # Rusty follows player across rooms
+        parser.parse("rusty, follow me.")
+        self.assertEqual(rusty.get("active_order"), {"type": "follow", "target": "player"})
+
+        parser.parse("n")
+        self.assertEqual(game.location, "north_lab")
+        self.assertEqual(rusty["location"], "north_lab")
+
+        parser.parse("s")
+        parser.parse("e")
+        self.assertEqual(game.location, "east_bay")
+        self.assertEqual(rusty["location"], "east_bay")
+
+        # Rusty stays behind when ordered
+        parser.parse("rusty, bleib hier")
+        self.assertEqual(rusty.get("active_order"), {"type": "stay"})
+        parser.parse("w")
+        self.assertEqual(game.location, "hub")
+        self.assertEqual(rusty["location"], "east_bay")
+
+        # Patrol-Bot respects stay/allowed and resumes patrol on dismiss
+        parser.parse("patrol, follow me")
+        self.assertIsNone(patrol.get("active_order"))
+        parser.parse("patrol, stay")
+        self.assertEqual(patrol.get("active_order"), {"type": "stay"})
+        patrol_loc_before = patrol["location"]
+        game.tick(3)
+        self.assertEqual(patrol["location"], patrol_loc_before)
+
+        parser.parse("patrol, dismiss")
+        self.assertIsNone(patrol.get("active_order"))
+        game.tick(2)
+        self.assertEqual(patrol["location"], "east_bay")
+
+    def test_quest_gated_obedience_and_auto_stop_on_completion(self) -> None:
+        game = GameState(self._build_order_test_config(), silent=False)
+        parser = RuleBasedParser(game)
+        mara = next(n for n in game.npcs if n["id"] == "escort_npc")
+
+        # Before quest starts -> refuses
+        parser.parse("mara, follow me.")
+        self.assertIsNone(mara.get("active_order"))
+
+        # During active quest -> follows
+        game.quests.start_quest("escort_quest")
+        parser.parse("mara, follow me.")
+        self.assertEqual(mara.get("active_order"), {"type": "follow", "target": "player"})
+        parser.parse("n")
+        self.assertEqual(mara["location"], "north_lab")
+
+        # Quest completes -> active_order clears automatically and Mara stops following
+        game.quests.complete_quest("escort_quest")
+        parser.parse("s")
+        self.assertEqual(game.location, "hub")
+        self.assertEqual(mara["location"], "north_lab")
+        self.assertIsNone(mara.get("active_order"))
+
+    def test_custom_orders_goto_remote_and_save_roundtrip(self) -> None:
+        game = GameState(self._build_order_test_config(), silent=False)
+        parser = RuleBasedParser(game)
+        rusty = next(n for n in game.npcs if n["id"] == "rusty")
+        game.set_npc_state(rusty, "repaired")
+        game.add_knowledge("rusty_ai_linked")
+        rusty["orders"]["remote"] = True
+
+        # Custom order
+        parser.parse("rusty, scan")
+        self.assertIn("sector_scanned_by_rusty", game.knowledge)
+
+        # Remote goto order from another room
+        parser.parse("e")
+        self.assertEqual(game.location, "east_bay")
+        parser.parse("rusty, go to nordlabor")
+        self.assertEqual(rusty["location"], "north_lab")
+
+        # Explicit verb syntax and unpunctuated syntax
+        parser.parse("w")
+        parser.parse("befiehl rusty geh nach süden")
+        self.assertEqual(rusty["location"], "hub")
+
+        parser.parse("rusty follow me")
+        self.assertEqual(rusty.get("active_order"), {"type": "follow", "target": "player"})
+
+        # Save/load preserves active_order and follow behavior
+        saved = game.serialize_state()
+        reloaded = GameState(self._build_order_test_config(), silent=False)
+        self.assertTrue(reloaded.deserialize_state(saved))
+        reloaded_rusty = next(n for n in reloaded.npcs if n["id"] == "rusty")
+        self.assertEqual(
+            reloaded_rusty.get("active_order"), {"type": "follow", "target": "player"}
+        )
+        RuleBasedParser(reloaded).parse("n")
+        self.assertEqual(reloaded_rusty["location"], "north_lab")
+
+    def test_spacy_parser_routes_addressed_orders(self) -> None:
+        from engine.parser.spacy_parser import SpacyParser
+
+        game = GameState(self._build_order_test_config(), silent=False)
+        rusty = next(n for n in game.npcs if n["id"] == "rusty")
+        game.set_npc_state(rusty, "repaired")
+        game.add_knowledge("rusty_ai_linked")
+
+        spacy_parser = SpacyParser(game)
+        spacy_parser.parse("rusty, go north!")
+        self.assertEqual(rusty["location"], "north_lab")
+        self.assertEqual(game.location, "hub")
+
+        spacy_parser.parse("n")
+        spacy_parser.parse("rusty: follow me.")
+        self.assertEqual(rusty.get("active_order"), {"type": "follow", "target": "player"})
+
+
 if __name__ == "__main__":
     unittest.main()

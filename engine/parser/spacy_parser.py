@@ -10,6 +10,7 @@ except ImportError:  # Spacy support is optional.
     spacy = None  # type: ignore[assignment]
 
 from engine.action_dispatcher import ActionDispatcher
+from engine.handlers.orders import OrderHandler
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -54,6 +55,9 @@ class SpacyParser:
         
         # Talk
         "reden": "talk", "sprechen": "talk", "sagen": "talk", "fragen": "talk", "antworten": "talk",
+
+        # Orders
+        "befehlen": "order", "kommandieren": "order", "anweisen": "order", "order": "order",
         
         # System
         "speichern": "save", "sichern": "save",
@@ -138,6 +142,12 @@ class SpacyParser:
             ]
             if words:
                 ActionDispatcher.dispatch(self.game, words[0], words[1:])
+            return
+
+        addressed = OrderHandler.extract_addressed_order(self.game, user_input)
+        if addressed:
+            npc_id, order_tokens = addressed
+            ActionDispatcher.dispatch(self.game, "order", [npc_id, *order_tokens])
             return
 
         cleaned_input = user_input.strip()

@@ -92,13 +92,53 @@ class AISystem:
     def process_all_npcs(self, minutes: int = 1) -> None:
         """Wird jeden Tick aufgerufen."""
         for npc in self.game.npcs:
+            self._prepare_active_order(npc)
             self._handle_movement(npc, minutes)
-            
+            if self._finalize_or_hold_active_order(npc):
+                continue
+
             behavior_id = npc.get('behavior_id', 'idle')
             tree = self.trees.get(behavior_id)
             
             if tree:
                 tree.execute(npc, self)
+
+    def _prepare_active_order(self, npc: NPCData) -> None:
+        active = npc.get('active_order')
+        if not isinstance(active, dict):
+            return
+
+        from engine.handlers.orders import OrderHandler
+
+        order_type = active.get('type')
+        obeys, _ = OrderHandler.is_npc_obedient(self.game, npc, order_type)
+        if not obeys:
+            npc['active_order'] = None
+            npc['path'] = []
+            npc['target_location'] = None
+            npc['move_acc'] = 0.0
+            return
+
+        if order_type == 'follow':
+            npc_loc = npc.get('location')
+            if npc_loc in self.game.rooms and npc_loc != self.game.location:
+                self.move_npc(npc['id'], self.game.location)
+
+    def _finalize_or_hold_active_order(self, npc: NPCData) -> bool:
+        active = npc.get('active_order')
+        if not isinstance(active, dict):
+            return False
+
+        order_type = active.get('type')
+        if order_type in {'move', 'goto'}:
+            if npc.get('location') == active.get('target') or not npc.get('path'):
+                npc['active_order'] = {'type': 'stay'}
+            return True
+
+        if order_type in {'follow', 'stay'}:
+            return True
+
+        return False
 
     # --- CONDITIONS ---
 

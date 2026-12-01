@@ -26,6 +26,7 @@ class ConditionDict(TypedDict, total=False):
     stage: int | str
     op: str
     id: str
+    order: str
     # "not" is a reserved keyword in class syntax, accessed via dict syntax at runtime
 
 
@@ -143,6 +144,31 @@ class NPCMemoryData(TypedDict, total=False):
     last_noise_loc: str | None
 
 
+class NPCCustomOrderData(TypedDict, total=False):
+    aliases: list[str]
+    condition: ConditionSpec
+    message: str
+    refuse_msg: str
+    effects: EffectData | list[EffectData]
+    effect: EffectData | list[EffectData]
+
+
+class NPCOrderConfigData(TypedDict, total=False):
+    enabled: bool
+    condition: ConditionSpec
+    allowed: list[str]
+    remote: bool
+    accept_msg: str
+    refuse_msg: str
+    blocked_msg: str
+    custom_orders: dict[str, NPCCustomOrderData]
+
+
+class NPCActiveOrderData(TypedDict, total=False):
+    type: str
+    target: str | None
+
+
 class NPCData(TypedDict, total=False):
     id: str
     name: str
@@ -167,6 +193,8 @@ class NPCData(TypedDict, total=False):
     remote_comms: bool
     img: str
     dialogue: dict[str, dict[str, DialogueEntry]]
+    orders: NPCOrderConfigData
+    active_order: NPCActiveOrderData | None
     _state_managed_keys: list[str]
     _state_base_values: dict[str, Any]
     _state_missing_keys: list[str]
@@ -318,6 +346,8 @@ SUPPORTED_CONDITIONS: set[str] = {
     "object_state",
     "scale_weight",
     "npc_state",
+    "npc_location",
+    "npc_order",
     "quest_state",
     "stability",
     "event_triggered",
@@ -883,5 +913,15 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
     for npc in npcs:
         walk_content(npc.get("dialogue", {}), f"NPC '{npc['id']}'.dialogue")
         walk_content(npc.get("states", {}), f"NPC '{npc['id']}'.states")
+        if "orders" in npc:
+            orders_cfg = npc["orders"]
+            _require(isinstance(orders_cfg, dict), f"NPC '{npc['id']}'.orders muss ein Dict sein.")
+            if "allowed" in orders_cfg:
+                allowed = orders_cfg["allowed"]
+                _require(
+                    isinstance(allowed, list) and all(isinstance(a, str) for a in allowed),
+                    f"NPC '{npc['id']}'.orders.allowed muss eine Liste von Strings sein.",
+                )
+            walk_content(orders_cfg, f"NPC '{npc['id']}'.orders")
 
     return config

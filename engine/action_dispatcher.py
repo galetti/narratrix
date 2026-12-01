@@ -10,6 +10,7 @@ from engine.handlers.system import SystemHandler
 from engine.handlers.exploration import ExplorationHandler
 from engine.handlers.inventory import InventoryHandler
 from engine.handlers.mechanics import MechanicsHandler
+from engine.handlers.orders import OrderHandler
 
 # NEU: Wir müssen AmbiguityError importieren
 from engine.resolver import AmbiguityError
@@ -58,6 +59,9 @@ class ActionDispatcher:
 
         # Dialogue
         'talk': DialogueHandler.talk, 'rede': DialogueHandler.talk, 'sprich': DialogueHandler.talk,
+
+        # Orders
+        'order': OrderHandler.handle, 'befiehl': OrderHandler.handle, 'kommandiere': OrderHandler.handle,
 
         # System
         'save': SystemHandler.save,

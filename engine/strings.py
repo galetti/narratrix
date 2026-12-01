@@ -230,6 +230,24 @@ class Texts:
     DIALOGUE_THINKING: str = "({npc} denkt nach...)"
     DIALOGUE_LINE: str = '{npc}: "{text}"'
 
+    # --- NPC Orders ---
+    ORDER_WHO: str = "Wem willst du einen Befehl geben?"
+    ORDER_WHAT: str = "Was soll {npc} tun?"
+    ORDER_NPC_NOT_HERE: str = "{npc} ist nicht hier."
+    ORDER_REFUSED: str = "{npc} reagiert nicht auf deinen Befehl."
+    ORDER_REFUSED_SPECIFIC: str = "{npc} lehnt diesen Befehl ab."
+    ORDER_UNKNOWN: str = "{npc} versteht den Befehl '{order}' nicht."
+    ORDER_NO_EXIT: str = "{npc} kann von dort nicht nach {direction} gehen."
+    ORDER_PATH_BLOCKED: str = "Der Weg für {npc} ist versperrt."
+    ORDER_ALREADY_THERE: str = "{npc} ist bereits dort."
+    ORDER_CANNOT_MOVE: str = "{npc} kann sich nicht physisch bewegen."
+    ORDER_ACCEPTED_MOVE: str = "{npc} bestätigt deinen Befehl und setzt sich nach {direction} in Bewegung."
+    ORDER_ACCEPTED_GOTO: str = "{npc} bestätigt deinen Befehl und macht sich auf den Weg zu {room}."
+    ORDER_ACCEPTED_FOLLOW: str = "{npc} bestätigt deinen Befehl und folgt dir."
+    ORDER_ACCEPTED_STAY: str = "{npc} bestätigt deinen Befehl und bleibt hier."
+    ORDER_ACCEPTED_DISMISS: str = "{npc} bestätigt und nimmt wieder den regulären Betrieb auf."
+    ORDER_ACCEPTED_CUSTOM: str = "{npc} führt deinen Befehl aus."
+
     # --- Access / Reach Errors ---
     REACH_TOO_HIGH: str = "{target} ist zu weit oben (Ebene {level}). Du kommst nicht heran."
     REACH_TOO_LOW: str = "{target} liegt zu weit unten (Ebene {level}). Du musst runterklettern."
@@ -336,7 +354,8 @@ class Texts:
         "  öffne <objekt>\n"
         "  schließe <objekt>\n"
         "  lege <objekt> in/auf <objekt>\n"
-        "  zerstöre / break <objekt>\n\n"
+        "  zerstöre / break <objekt>\n"
+        "  <npc>, <befehl> (z. B. gehe <richtung>, folge mir, bleib hier)\n\n"
         "SYSTEM:\n"
         "  inv / i       - Inventar zeigen\n"
         "  journal / j   - Aufgaben ansehen\n"

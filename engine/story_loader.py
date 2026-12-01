@@ -297,6 +297,7 @@ class StoryLoader:
                 "give": ["gib", "geben", "reich", "schenke", "give", "versorge"],
                 "use": ["benutze", "opfere", "anwenden", "kombiniere", "fülle", "injiziere", "nutze"],
                 "talk": ["rede", "sprich", "frag", "befrage", "kommuniziere", "funk", "sagen"],
+                "order": ["befiehl", "befehlen", "order", "kommandiere", "kommandieren", "anweisen"],
                 "open": ["öffne", "aufmachen"],
                 "close": ["schließe", "zumachen", "schliess", "close"],
                 "break": ["brich", "zerstöre", "eintreten", "force", "zerschlage"],

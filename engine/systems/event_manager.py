@@ -132,6 +132,30 @@ class EventManager:
                 None,
             )
             result = bool(npc and npc.get("state") == condition.get("state"))
+        elif condition_type == "npc_location":
+            npc_id = condition.get("npc")
+            npc = next(
+                (
+                    entry
+                    for entry in self.game.npcs
+                    if entry.get("id") == npc_id or entry.get("name") == npc_id
+                ),
+                None,
+            )
+            result = bool(npc and npc.get("location") == condition.get("location"))
+        elif condition_type == "npc_order":
+            npc_id = condition.get("npc")
+            npc = next(
+                (
+                    entry
+                    for entry in self.game.npcs
+                    if entry.get("id") == npc_id or entry.get("name") == npc_id
+                ),
+                None,
+            )
+            active = npc.get("active_order") if npc else None
+            active_type = active.get("type") if isinstance(active, dict) else None
+            result = bool(npc and active_type == condition.get("order"))
         elif condition_type == "quest_state":
             quest_id = condition.get("quest")
             quest = self.game.quests.states.get(quest_id, {}) if isinstance(quest_id, str) else {}

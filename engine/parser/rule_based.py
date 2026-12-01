@@ -4,6 +4,7 @@ import difflib
 from typing import TYPE_CHECKING
 
 from engine.action_dispatcher import ActionDispatcher
+from engine.handlers.orders import OrderHandler
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -30,6 +31,12 @@ class RuleBasedParser:
             # Wir übergeben das erste Wort als "Verb" und den Rest als Args,
             # aber der Dispatcher weiß bei Pending/Disambiguation, dass er das anders behandeln muss.
             ActionDispatcher.dispatch(self.game, words[0], words[1:])
+            return
+
+        addressed = OrderHandler.extract_addressed_order(self.game, user_input)
+        if addressed:
+            npc_id, order_tokens = addressed
+            ActionDispatcher.dispatch(self.game, "order", [npc_id, *order_tokens])
             return
 
         # 2. Normales Parsing
