@@ -38,6 +38,10 @@ Falls ein Modul einen `common_module`-Layer deklariert, wird dieser zuerst gelad
 Kapitel überschreiben Räume, Objekte, NPCs und Events mit derselben ID. Doppelte oder
 ungültige Referenzen führen bereits beim Laden zu einem verständlichen Fehler.
 
+Eine vollständige Referenz zum Erstellen eigener Spielmodule, Kapitel, Quests,
+Akustik-/Physik-Objekte und NPC-Befehle findet sich im
+[Module & Chapter Authoring Guide](docs/module_authoring_guide.md).
+
 ## Verbindliche IDs
 
 Bei Räumen und Objekten müssen Dictionary-Schlüssel und internes `id`-Feld

@@ -1,0 +1,432 @@
+# Narratrix 6.0 — Module & Chapter Authoring Guide
+
+This guide is the complete reference for authoring standalone game modules, campaigns, and chapters in **Narratrix 6.0**. All chapter data is purely declarative Python (or JSON exported by `tools.world_editor`) and is strictly validated on load against [`engine/schema.py`](../engine/schema.py).
+
+---
+
+## 1. Module Directory Layout
+
+Modules live under `data/modules/<module_id>/` and are auto-discovered by `StoryLoader.discover_modules()` via their `module.py` manifest.
+
+```text
+data/modules/<module_id>/
+├── __init__.py
+├── module.py                  # MODULE_CONFIG manifest (required)
+├── assets/
+│   └── images/                # Room & NPC portrait images (.png/.jpg)
+├── common/                    # Optional shared layer across chapters
+│   ├── __init__.py
+│   ├── config.py              # COMMON_CONFIG
+│   ├── rooms.py
+│   ├── items.py
+│   ├── npcs.py
+│   └── events.py
+└── chapters/
+    ├── __init__.py
+    └── <chapter_id>/
+        ├── __init__.py
+        ├── config.py          # CHAPTER_CONFIG (required)
+        ├── rooms.py
+        ├── items.py
+        ├── npcs.py
+        └── events.py
+```
+
+### `module.py` (`MODULE_CONFIG`)
+
+```python
+from __future__ import annotations
+
+from typing import Any
+
+MODULE_CONFIG: dict[str, Any] = {
+    "id": "my_campaign",
+    "title": "My Campaign",
+    "description": "Short summary shown in the start menu.",
+    "start_chapter": "data.modules.my_campaign.chapters.ep1_intro.config",
+    "chapters": [
+        "data.modules.my_campaign.chapters.ep1_intro.config",
+    ],
+    "theme": "default",  # Preset name or custom dict
+    "common_module": "data.modules.my_campaign.common.config",  # Or None for isolated modules
+    "asset_dir": "data/modules/my_campaign/assets/images",
+}
+```
+
+### `chapters/<chapter_id>/config.py` (`CHAPTER_CONFIG`)
+
+```python
+from __future__ import annotations
+
+from typing import Any
+
+from .events import EVENTS, QUESTS
+from .items import COMBINATIONS, ITEMS
+from .npcs import NPCS
+from .rooms import ROOMS
+
+CHAPTER_CONFIG: dict[str, Any] = {
+    "meta": {
+        "title": "Episode 1: Arrival",
+        "start_room": "airlock",
+        "intro": "You wake up to a blinking warning light...",
+        "language": "de",  # Default NPC/LLM target language ("de" or "en")
+    },
+    "settings": {
+        "language": "de",
+    },
+    # Optional per-chapter overrides:
+    # "theme": "habitat",
+    # "common_module": None,
+    # "asset_dir": "data/modules/my_campaign/assets/images",
+    "rooms": ROOMS,
+    "objects": ITEMS,
+    "npcs": NPCS,
+    "combinations": COMBINATIONS,
+    "narrative_matrix": EVENTS,
+    "events": [],
+    "quests": QUESTS,
+    "links": [
+        # Connects a common-layer room to a chapter room tagged with "entry_dock"
+        # {"from_common": "hub", "dir": "north", "to_chapter_tag": "entry_dock", "reverse_dir": "south"},
+    ],
+}
+```
+
+### How `common/` Merging Works
+- If `common_module` is set (either on `CHAPTER_CONFIG` or inherited from `MODULE_CONFIG`), `StoryLoader` loads `COMMON_CONFIG` first and merges chapter data on top.
+- `rooms` and `objects` merge by dictionary key; `npcs`, `narrative_matrix`, and `events` merge by `id` (chapter entries replace common entries with the same `id`).
+- `combinations` are concatenated, and `quests` merge by key.
+- `links` resolve `to_chapter_tag` against `room["tags"]` and wire `exits` (and `reverse_dir` if specified).
+
+---
+
+## 2. Theming & Assets
+
+- **Theme presets** (`engine/theme.py`): `"default"`, `"lab"`, `"deep_zero"`, `"habitat"`, `"reactor"`.
+- **Custom themes**: Pass a dict with partial overrides (RGB tuples `(r, g, b)` or hex strings `"#112233"`) for keys such as `color_bg`, `color_panel`, `color_ui_border`, `color_text`, `color_text_dim`, `color_accent`, `color_accent_dim`, `color_alert`, `color_dialogue_border`, `color_selection`.
+- **Images**: Place images in `asset_dir` and reference them by filename stem (without extension) or relative name in `room["img"]` and `npc["img"]`. Missing images are handled gracefully—the ambiance header shrinks dynamically.
+
+---
+
+## 3. Rooms (`rooms.py`)
+
+Dictionary keys **must** match `room["id"]`. Every exit target must exist in `rooms` (after common/link merging).
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `str` | Required. Must equal the dict key. |
+| `name` | `str` | Required. Display name of the room. |
+| `desc` | `str` | Room description. Supports `{object_id}` and `{room_id}` dynamic placeholders (automatically appends `[OFFEN]`/`[VERSCHLOSSEN]`/`[DEFEKT]`/`[SABOTIERT]`). |
+| `exits` | `dict[str, str]` | Mapping of canonical direction -> target `room_id`. Canonical directions: `north`, `south`, `east`, `west`, `up`, `down`, `out`, `northeast`, `northwest`, `southeast`, `southwest`. |
+| `acoustics` | `dict[str, float \| dict]` | Optional per-direction sound transmission (`0.0`–`1.0`) or `{"transmission": 0.1, "direction_text": "..."}` (e.g. for `up`/`down` ceiling/floor sound). |
+| `climb_targets` | `dict[str, str]` | Optional mapping `object_id -> target_room_id` when climbing a fixture leads to another room. |
+| `tags` | `list[str]` | Tags used by `links` (`to_chapter_tag`). |
+| `img` | `str` | Optional scene image key. |
+
+> [!IMPORTANT]
+> Every interactive element mentioned in a room's `desc` (ladders, vents, consoles, doors) **must** exist as a real entry in `objects` (`items.py`) with intuitive `aliases`.
+
+---
+
+## 4. Objects, Doors, Elevation & Physics (`items.py`)
+
+Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `room_id`, another `object_id` (nested inside a container/surface), `"inventory"`, or `"void"`.
+
+### Core Object Fields
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `str` | — | Required. Must equal the dict key. |
+| `name` | `str` | — | Required. Display name. |
+| `aliases` | `list[str]` | `[]` | Alternative names/nouns the resolver matches. |
+| `location` | `str` | — | Required. `room_id`, parent `object_id`, `"inventory"`, or `"void"`. |
+| `type` | `str` | `"item"` | `"item"`, `"container"`, `"surface"`, `"fixture"` (fixed interactive), or `"scenery"` (hidden from ground item list). |
+| `desc` | `str` | — | Inspection text (`schaue <obj>`). |
+| `state` | `str` | `"normal"` | `"normal"`, `"sabotaged"`, or `"broken"`. |
+| `weight` | `float` | `0.0` | Weight in kg (nested containers sum recursively via `get_total_weight`). |
+| `max_weight` / `capacity` | `float` | — | Optional weight limit for containers/surfaces. |
+| `matter` | `str` | `"solid"` | `"solid"`, `"liquid"`, or `"gas"`. Liquids cannot be taken bare-handed or placed on surfaces. |
+| `temp` | `float` | `20` | Temperature in °C (cools/warms toward 20 °C on ticks). |
+| `hot` | `bool` | `False` | Marks hot objects. |
+
+### Elevation, Climbing & Tools
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `level` | `int` | Elevation level (`0` = floor). Objects with `level != player.elevation` require climbing or a tool with `reach`. |
+| `climbable` | `bool` | Allows `klettere <obj>` / `klettere hoch`. |
+| `target_elevation` | `int` | Sets `game.elevation` when climbed within the same room. |
+| `destination` | `str` | Target `room_id` if climbing moves the player to another room. |
+| `is_tool` | `bool` | Marks object as a tool. |
+| `reach` | `int` | Elevation reach bonus for taking distant objects (e.g. a grabber with `reach: 2`). |
+
+### Two-Way Doors, Acoustics & Autonomy
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `linked_exit` | `str` | Direction from `obj["location"]` (e.g. `"north"`). Automatically makes the door reachable, openable, lockable, sound-damping, and pathfinding-aware from **both** connected rooms. |
+| `is_open` | `bool` | Whether a container or door is open. |
+| `is_locked` | `bool` | Whether a container or door is locked. |
+| `key_id` | `str` | `object_id` of the key required to unlock. |
+| `locked_msg` | `str` | Custom message when the player tries to open a locked door/container. |
+| `jammed` | `bool` | Prevents closing if `True`. |
+| `acoustic_damping` | `float` | Transmission multiplier when closed (`0.0` = soundproof, `0.2` = standard closed door). |
+| `acoustic_boost` | `float` | Listening amplification bonus when used as a tool (e.g. `lausche an tür mit glas`). |
+| `behavior` | `dict` | Autonomous object behavior, e.g. `{"type": "random_open_close", "chance": 20}`. |
+
+### Resources, Scales & Durability
+
+- **Stackable resources**: Give each stack a unique `id` (e.g. `scrap_1`, `scrap_2`) and a shared `"resource_id": "scrap_metal"`, `"is_resource": True`, `"count": 2`.
+- **Scales**: Set `"is_scale": True` and `"type": "surface"` (or `"container"`); combine with `"scale_weight"` event conditions.
+- **Durability**: `damage` (tool strength), `toughness` (resistance to `break`), `fragile: bool`, `usable: bool`, `movable: bool`.
+
+---
+
+## 5. NPCs, States, AI, Dialogues & Orders (`npcs.py`)
+
+`NPCS` is a `list[NPCData]`. Every NPC must have a unique `id`, `name`, and valid `location` (a `room_id`, or `LOC_VOID` if `remote_comms: True`).
+
+### Core & AI Fields
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `id` | `str` | Unique NPC ID. |
+| `name` | `str` | Display name. |
+| `aliases` | `list[str]` | Aliases for dialogue, resolver, and orders. |
+| `location` | `str` | Starting `room_id` (or `LOC_VOID` with `remote_comms: True`). |
+| `level` | `int` | Elevation level (`0` by default). |
+| `behavior_id` | `str` | Built-in behavior tree: `"idle"`, `"guard"` (patrols `waypoints` & investigates noise), or `"fearful"` (flees when player is near). |
+| `speed` | `float` | Rooms moved per minute (`1.0` default). |
+| `waypoints` | `list[str]` | Room IDs for `"guard"` patrol. |
+| `remote_comms` | `bool` | If `True` (with `location: LOC_VOID`), NPC is reachable via `talk` from anywhere without appearing in physical room NPC lists. |
+| `personality` | `str` | English character description for LLM dialogue grounding. For onboard AIs/robots, phrase as a telemetry/operations interface (avoid phrasing that triggers `"As an AI..."` refusals). |
+| `img` | `str` | Portrait image key. |
+
+### `states` Hydration & `dialogue`
+
+Use `initial_state` + `states` to swap `behavior`, `visuals`, and `dialogue` cleanly via `set_npc_state`:
+
+```python
+{
+    "id": "rusty",
+    "name": "Rusty (MK-1 Bot)",
+    "aliases": ["rusty", "bot"],
+    "location": "workshop",
+    "initial_state": "malfunction",
+    "state": "malfunction",
+    "states": {
+        "malfunction": {
+            "visuals": {"desc": "His status light blinks red."},
+            "behavior": {"behavior_id": "idle"},
+            "dialogue": {
+                "greeting": "BEEP. NAVIGATION OFF-LINE.",
+                "default": "SYSTEM CRITICAL.",
+            },
+        },
+        "repaired": {
+            "visuals": {"desc": "His status light glows steady green."},
+            "behavior": {"behavior_id": "idle"},
+            "dialogue": {
+                "greeting": "Rusty online. Ready for instructions.",
+                "status": {
+                    "label": "Report status",
+                    "text": "All actuators nominal.",
+                    "condition": "rusty_ai_linked",
+                    "effect": {"type": "learn", "fact": "rusty_checked"},
+                    # Optional: "hidden": True (hides from numbered options, still triggerable by keyword)
+                },
+            },
+        },
+    },
+}
+```
+
+### NPC Order System (`orders`)
+
+Players can issue direct orders using natural phrasing:
+- `"<npc>, go north!"` / `"<npc>: geh nach norden"` / `"<npc> n"`
+- `"<npc>, go to <room_name>"`
+- `"<npc>, follow me."` / `"<npc>, folge mir"`
+- `"<npc>, stay here"` / `"<npc>, bleib hier"`
+- `"<npc>, dismiss"` / `"<npc>, weitermachen"`
+- `"befiehl <npc> <order>"` / `"order <npc> <order>"`
+
+By default, NPCs **refuse** orders. To make an NPC obey—always, when repaired/AI-linked, or only during a specific quest—add an `orders` block (top-level or inside `states.<state>.behavior`):
+
+```python
+"orders": {
+    # Optional explicit toggle (defaults to True if "condition" or "custom_orders" is set)
+    "enabled": True,
+    # Optional condition evaluated on every order AND every tick while following
+    "condition": {
+        "type": "all",
+        "conditions": [
+            {"type": "npc_state", "npc": "rusty", "state": "repaired"},
+            "rusty_ai_linked",
+        ],
+    },
+    # Optional allow-list of built-in order types: "move", "goto", "follow", "stay", "dismiss"
+    "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+    # Allow ordering from another room (e.g. via station comms)
+    "remote": True,
+    # Optional custom feedback templates ({npc}, {direction}, {room}, {order})
+    "accept_msg": "{npc} beeps affirmatively.",
+    "refuse_msg": "{npc} does not respond to commands.",
+    "blocked_msg": "{npc} reports the path is blocked.",
+    # Optional declarative custom orders
+    "custom_orders": {
+        "scan": {
+            "aliases": ["scanne", "scannen"],
+            "condition": {"type": "quest_state", "quest": "sector_sweep", "status": "active"},
+            "message": "{npc} sweeps the room with its sensors.",
+            "refuse_msg": "{npc} has no active scan mission.",
+            "effects": {"type": "learn", "fact": "sector_scanned"},
+        }
+    },
+}
+```
+
+> [!TIP]
+> If an NPC is following the player under a `quest_state` condition, `AISystem` automatically clears `active_order` as soon as the quest completes or fails.
+
+---
+
+## 6. Crafting & Combinations (`items.py`)
+
+`COMBINATIONS` is a list of recipes. **Important:** `verb` **must** be `"use"` or `"break"` (synonyms like *reparieren*, *anwenden*, *schlagen* are mapped automatically by the dispatcher).
+
+```python
+COMBINATIONS = [
+    {
+        "verb": "use",
+        "items": ["broken_chip", "soldering_iron"],
+        "ingredients": {"wire": 1},        # Consumed from inventory
+        "tools": ["soldering_iron"],       # Required in inventory, not consumed
+        "station": "workbench",            # Required reachable object in room
+        "blueprint": "knows_chip_repair",  # Required knowledge fact
+        "result": "repaired_chip",         # Existing object moved to inventory
+        "condition": {"type": "knowledge", "value": "repaired_once", "not": True},
+        "message": "You solder the broken traces back together.",
+        "effects": [{"type": "learn", "fact": "repaired_once"}],
+    }
+]
+```
+
+---
+
+## 7. Events, Conditions & Effects (`events.py`)
+
+### Event Structure
+Events live in `narrative_matrix` or `events`. Supported `trigger` types:
+- `"time"`: fires when `game.time >= trigger_time`
+- `"location"`: fires when `game.location == event["location"]` (or `value`)
+- `"condition"`: fires when `condition` evaluates to `True`
+- `"complex"`: fires when `conditions` combined with `operator` (`"AND"` / `"OR"`) evaluate to `True`
+- `"manual"`: only fires via `{"type": "trigger_event", "id": "..."}`
+
+Additional fields:
+- `repeat: bool` (at most once per turn), `condition` (extra guard on `time`/`location` triggers)
+- `origin_id: str`, `sound_msg: str`, `muffled_msg: str`, `volume: float` (acoustic propagation to adjacent rooms & `listen_effects`)
+- `description`, `title`, `message`, `quest_start`, `quest_update`, `quest_complete`, `effects`
+
+### Supported Conditions (`SUPPORTED_CONDITIONS`)
+
+Any condition dict also supports `"not": True`. A bare string `"my_fact"` is shorthand for `{"type": "knowledge", "value": "my_fact"}`.
+
+| `type` | Required / Optional Keys | Meaning |
+| :--- | :--- | :--- |
+| `"knowledge"` | `value: str` | Player knows `value`. |
+| `"location"` | `value: str` | Player is in `room_id`. |
+| `"item_location"` | `item: str`, `location: str` | Object is at `location`. |
+| `"inventory"` | `item: str` | Shorthand for `item` in `"inventory"`. |
+| `"object_state"` | `item` (or `id`), optional `state`, `is_open`, `is_locked` | Matches object properties. |
+| `"scale_weight"` | `item` (or `id`), `value: float` | Contained weight on scale equals `value` (±0.001 kg). |
+| `"npc_state"` | `npc: str`, `state: str` | NPC's `state` equals `state`. |
+| `"npc_location"` | `npc: str`, `location: str` | NPC is in `location`. |
+| `"npc_order"` | `npc: str`, `order: str \| None` | NPC's `active_order["type"]` equals `order`. |
+| `"quest_state"` | `quest: str`, optional `status`, `stage`, `outcome`, `visited_stage` | Matches quest state/history. |
+| `"stability"` | `value: float`, `op: "<" \| "<=" \| ">" \| ">=" \| "=="` | Compares `game.stability`. |
+| `"event_triggered"` | `id: str` | Event has already triggered. |
+| `"all"` / `"any"` | `conditions: list[ConditionSpec]` | Recursive `AND` / `OR` tree. |
+| `"complex"` | `conditions: list[ConditionSpec]`, `operator: "AND" \| "OR"` | Recursive boolean group. |
+
+### Supported Effects (`SUPPORTED_EFFECTS`)
+
+| `type` | Keys | Behavior |
+| :--- | :--- | :--- |
+| `"move_npc"` / `"teleport_npc"` | `npc`, `room` (or `target`) | Pathfinds (`move_npc`) or moves instantly (`teleport_npc`). |
+| `"move_player"` / `"teleport_player"` | `room` (or `target`) | Moves player to room and logs room description. |
+| `"set_state"` / `"set_npc_state"` | `npc`, `value` | Transitions NPC to `states[value]`. |
+| `"learn"` | `fact` | Adds `fact` to `game.knowledge`. |
+| `"spawn_item"` / `"receive_item"` | `item` (or `item_id`), optional `location` (default `"inventory"`) | Moves existing item to `location`. |
+| `"update_object"` | `target`, `updates: dict` | Merges `updates` into an object or NPC dict. |
+| `"damage_stability"` | `value: float` | Subtracts from `game.stability`. |
+| `"game_over"` | `reason: str` | Logs alarm and sets `game.game_over = True`. |
+| `"trigger_event"` | `id: str` | Executes a manual/other event by ID. |
+| `"message"` | `message: str`, optional `log_type` (default `"info"`) | Logs a message. |
+| `"quest_start"` | `id` (or `quest`) | Starts quest at `start_stage`. |
+| `"quest_update"` | `id`/`quest` + `stage: int` (or `quest_update: {id, stage}`) | Advances quest stage. |
+| `"quest_complete"` / `"quest_fail"` | `id` (or `quest`), optional `outcome: str` | Completes or fails quest. |
+| `"load_chapter"` | `chapter` (or `target`) | Queues transition to the next chapter module path. |
+
+---
+
+## 8. Branching Quests & Episode Chaining
+
+### Branching Quests (`QUESTS`)
+Quest stage keys are integers. Non-linear quests can declare `transitions`, `outcomes`, and `exclusive_with`:
+
+```python
+QUESTS = {
+    "reactor_choice": {
+        "title": "Core Stabilization",
+        "desc": "Decide how to stabilize the core.",
+        "stages": {
+            1: "Investigate the cooling manifold",
+            2: "Reroute auxiliary power",
+            3: "Vent plasma safely",
+        },
+        "start_stage": 1,
+        "transitions": {1: [2, 3]},
+        "outcomes": {
+            "aux_power": "Stabilized via auxiliary grid.",
+            "plasma_vent": "Stabilized via emergency vent.",
+        },
+        "exclusive_with": [],
+    }
+}
+```
+
+Use `validate_quest_state_graph(config)` from `engine/analysis.py` to statically verify there are no unreachable stages, dead-end loops, or asymmetric `exclusive_with` links.
+
+### Episode Chaining (`load_chapter`)
+When a `load_chapter` effect triggers, `GameState.export_transfer_state()` transfers:
+- All carried inventory items (including nested contents)
+- `knowledge`
+- `time` and `stability`
+
+> [!WARNING]
+> Prefix episode-specific knowledge flags (e.g. `ep1_quest_started`, `ep2_quest_started`) so flags from Episode 1 do not accidentally satisfy conditions in Episode 2.
+
+---
+
+## 9. Validation, Tools & Testing Checklist
+
+1. **Validate schema & references**:
+   ```bash
+   python -m tools.validator --all
+   python -m tools.validator --module my_campaign
+   python -m tools.validator data.modules.my_campaign.chapters.ep1_intro.config
+   ```
+2. **Visual & simulation tools**:
+   - `python -m tools.world_editor` — Edit JSON chapters (preserves rooms, objects, NPCs, events, quests, and combinations).
+   - `python -m tools.sim_viewer` — Inspect simulation state.
+3. **Add automated tests (`tests/test_engine.py`)**:
+   - Register the chapter in `test_chapters_validate_and_intro_is_loaded` and `validate_quest_state_graph`.
+   - Add a deterministic end-to-end playthrough test using real player commands (`RuleBasedParser` / `ActionDispatcher`).
+   - For multi-episode campaigns, add a chained integration test covering `export_transfer_state` / `apply_transfer_state`.
+   - Run the full suite before committing (`.git/hooks/pre-commit` enforces this automatically):
+     ```bash
+     python -m unittest discover tests
+     ```
