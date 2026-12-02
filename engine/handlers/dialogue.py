@@ -73,13 +73,20 @@ class DialogueHandler:
                     if 0 <= idx < len(visible_topics):
                         chosen_topic_key, chosen_entry = visible_topics[idx]
                 else:
-                    # Textsuche
+                    # Textsuche (erst sichtbare Topics, danach versteckte Keyword-Topics)
                     for topic, entry in visible_topics:
-                        label = entry.get('label', '') if isinstance(entry, dict) else ''
-                        if topic.lower() in text or (label and label.lower() in text):
+                        if game.dialogue_system.matches_topic_input(topic, entry, text):
                             chosen_entry = entry
                             chosen_topic_key = topic
                             break
+                    if not chosen_entry:
+                        for topic, entry in game.dialogue_system.get_hidden_topics(npc):
+                            if game.dialogue_system.matches_topic_input(
+                                topic, entry, text, include_topic_and_label=False
+                            ):
+                                chosen_entry = entry
+                                chosen_topic_key = topic
+                                break
 
         if give_args is not None:
             from engine.handlers.inventory import InventoryHandler

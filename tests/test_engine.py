@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from engine.action_dispatcher import ActionDispatcher
 from engine.analysis import generate_future_matrix
+from engine.constants import LOC_VOID
 from engine.game_state import GameState
 from engine.handlers.dialogue import DialogueHandler
 from engine.handlers.exploration import ExplorationHandler
@@ -24,6 +25,7 @@ from engine.ui import AssetLoader, RichTextRenderer, load_system_config
 
 
 EP0: str = "data.modules.test_lab.chapters.sandbox.config"
+EP0_ARRIVAL: str = "data.modules.deep_zero.chapters.ep0_arrival.config"
 EP1: str = "data.modules.deep_zero.chapters.ep1_deep_zero.config"
 EP2: str = "data.modules.deep_zero.chapters.ep2_habitat_sector.config"
 EP3: str = "data.modules.deep_zero.chapters.ep3_reactor_core.config"
@@ -31,6 +33,7 @@ EP3: str = "data.modules.deep_zero.chapters.ep3_reactor_core.config"
 
 class NarratrixEngineTests(unittest.TestCase):
     ep0: dict[str, Any]
+    ep0_arrival: dict[str, Any]
     ep1: dict[str, Any]
     ep2: dict[str, Any]
     ep3: dict[str, Any]
@@ -38,17 +41,26 @@ class NarratrixEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         ep0 = StoryLoader.load_chapter(EP0, raise_on_error=True)
+        ep0_arrival = StoryLoader.load_chapter(EP0_ARRIVAL, raise_on_error=True)
         ep1 = StoryLoader.load_chapter(EP1, raise_on_error=True)
         ep2 = StoryLoader.load_chapter(EP2, raise_on_error=True)
         ep3 = StoryLoader.load_chapter(EP3, raise_on_error=True)
-        assert ep0 is not None and ep1 is not None and ep2 is not None and ep3 is not None
+        assert (
+            ep0 is not None
+            and ep0_arrival is not None
+            and ep1 is not None
+            and ep2 is not None
+            and ep3 is not None
+        )
         cls.ep0 = ep0
+        cls.ep0_arrival = ep0_arrival
         cls.ep1 = ep1
         cls.ep2 = ep2
         cls.ep3 = ep3
 
     def test_chapters_validate_and_intro_is_loaded(self) -> None:
         validate_game_config(copy.deepcopy(self.ep0))
+        validate_game_config(copy.deepcopy(self.ep0_arrival))
         validate_game_config(copy.deepcopy(self.ep1))
         validate_game_config(copy.deepcopy(self.ep2))
         validate_game_config(copy.deepcopy(self.ep3))
@@ -545,7 +557,7 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertIn("test_lab", modules)
         self.assertIn("deep_zero", modules)
         self.assertEqual(StoryLoader.resolve_start_chapter("test_lab"), EP0)
-        self.assertEqual(StoryLoader.resolve_start_chapter("deep_zero"), EP1)
+        self.assertEqual(StoryLoader.resolve_start_chapter("deep_zero"), EP0_ARRIVAL)
 
         # Testlab darf keinen Sci-Fi-Common-Layer erben und trägt eigenes Theme/Assets
         self.assertEqual(self.ep0["theme"], "lab")
@@ -650,6 +662,201 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertEqual(game3.objects["master_station_key"]["location"], "inventory")
         self.assertEqual(game3.quests.states["reactor_overdrive"]["status"], "completed")
         self.assertTrue(game3.game_over)
+
+    def test_hidden_dialogue_keyword_matching_respects_condition(self) -> None:
+        game = GameState(self.ep1)
+        sato = next(npc for npc in game.npcs if npc["id"] == "sato")
+        sato["dialogue"]["working"]["secret_kw"] = {
+            "hidden": True,
+            "keywords": ["geheimwort"],
+            "condition": "unlock_kw",
+            "text": "Geheimnis gelüftet",
+            "effect": {"type": "learn", "fact": "secret_kw_learned"},
+        }
+        game.dialogue_system.start_dialogue(sato)
+        visible, _ = game.dialogue_system.get_visible_topics(sato)
+        self.assertNotIn("secret_kw", [t[0] for t in visible])
+
+        # Condition noch nicht erfüllt -> Keyword darf nicht auslösen
+        DialogueHandler.step(game, "sag mir das geheimwort")
+        self.assertNotIn("secret_kw_learned", game.knowledge)
+
+        # Condition erfüllt -> Keyword löst versteckte Option aus
+        game.add_knowledge("unlock_kw")
+        DialogueHandler.step(game, "sag mir das geheimwort")
+        self.assertIn("secret_kw_learned", game.knowledge)
+
+    def test_ep3_rusty_absent_when_not_repaired_in_ep2(self) -> None:
+        ep3_cfg = StoryLoader.load_chapter(EP3, raise_on_error=True)
+        assert ep3_cfg is not None
+        game3 = GameState(ep3_cfg)
+        game3.tick(1)
+        rusty = next(npc for npc in game3.npcs if npc["id"] == "rusty")
+        self.assertEqual(rusty["location"], LOC_VOID)
+
+    def test_deep_zero_rusty_core_easter_egg_ep2_to_ep3(self) -> None:
+        ep2_cfg = StoryLoader.load_chapter(EP2, raise_on_error=True)
+        assert ep2_cfg is not None
+        game2 = GameState(ep2_cfg)
+        parser2 = SpacyParser(game2)
+
+        rusty2 = next(npc for npc in game2.npcs if npc["id"] == "rusty")
+        self.assertEqual(rusty2["location"], "quarters_airlock")
+        self.assertEqual(rusty2["state"], "disabled")
+
+        # Vor Reparatur: Befehle werden verweigert
+        parser2.parse("Rusty, folge mir")
+        self.assertIsNone(rusty2.get("active_order"))
+
+        # Ersatz-Servomotor in der Biosphäre holen und Rusty reparieren
+        parser2.parse("o")
+        parser2.parse("n")
+        parser2.parse("nimm ersatz-servomotor")
+        parser2.parse("s")
+        parser2.parse("w")
+        parser2.parse("benutze ersatz-servomotor mit rusty")
+        self.assertIn("rusty_repaired", game2.knowledge)
+        self.assertEqual(rusty2["state"], "repaired")
+
+        # Nach Reparatur, aber vor C.O.R.E.-Übernahme: Befehle weiterhin verweigert
+        parser2.parse("Rusty, folge mir")
+        self.assertIsNone(rusty2.get("active_order"))
+
+        # Geheime Gesprächsoption bei C.O.R.E. per Keyword auslösen
+        core2 = next(npc for npc in game2.npcs if npc["id"] == "core_ai")
+        parser2.parse("rede mit core")
+        self.assertTrue(game2.dialogue_active)
+        visible_core, _ = game2.dialogue_system.get_visible_topics(core2)
+        self.assertNotIn("takeover_rusty", [t[0] for t in visible_core])
+
+        DialogueHandler.step(game2, "Kannst du Rusty übernehmen?")
+        self.assertIn("rusty_core_linked", game2.knowledge)
+        self.assertEqual(rusty2["state"], "core_linked")
+        DialogueHandler.step(game2, "tschüss")
+        self.assertFalse(game2.dialogue_active)
+
+        # Befehle funktionieren nun: folgen, kommentieren, scannen, bleiben
+        parser2.parse("Rusty, folge mir")
+        self.assertEqual(rusty2.get("active_order"), {"type": "follow", "target": "player"})
+        parser2.parse("o")
+        parser2.parse("warte")
+        self.assertEqual(rusty2["location"], "living_commons")
+        self.assertTrue(any("Scrubber MK-2" in entry["text"] for entry in game2.get_logs()))
+
+        parser2.parse("Rusty, scanne")
+        self.assertIn("rusty_ep2_scanned", game2.knowledge)
+
+        parser2.parse("Rusty, bleib hier")
+        self.assertEqual(rusty2.get("active_order"), {"type": "stay"})
+        parser2.parse("n")
+        self.assertEqual(rusty2["location"], "living_commons")
+
+        # Übergang in Episode 3: Rusty erscheint auf der Brücke und erhält das NPU-Upgrade
+        ep3_cfg = StoryLoader.load_chapter(EP3, raise_on_error=True)
+        assert ep3_cfg is not None
+        game3 = GameState(ep3_cfg, transfer_state=game2.export_transfer_state())
+        parser3 = SpacyParser(game3)
+        rusty3 = next(npc for npc in game3.npcs if npc["id"] == "rusty")
+        core3 = next(npc for npc in game3.npcs if npc["id"] == "core_ai")
+
+        game3.tick(1)
+        self.assertEqual(rusty3["location"], "reactor_bridge")
+        self.assertEqual(rusty3["state"], "core_linked")
+        self.assertEqual(core3["state"], "glitched")
+
+        parser3.parse("warte")
+        self.assertTrue(any("Aegis MK-3" in entry["text"] for entry in game3.get_logs()))
+
+        parser3.parse("Rusty, folge mir")
+        parser3.parse("o")
+        parser3.parse("nimm npu-platine")
+        parser3.parse("warte")
+        self.assertEqual(rusty3["location"], "control_room")
+
+        parser3.parse("benutze npu-platine mit rusty")
+        self.assertIn("rusty_npu_upgraded", game3.knowledge)
+        self.assertEqual(rusty3["state"], "core_npu")
+        self.assertEqual(core3["state"], "online")
+
+        parser3.parse("Rusty, scanne")
+        self.assertIn("rusty_ep3_npu_scanned", game3.knowledge)
+
+    def test_ep0_arrival_two_day_calm_intro_end_to_end(self) -> None:
+        game = GameState(self.ep0_arrival)
+        parser = SpacyParser(game)
+
+        # Tag 1: Ankunft in Hangar Bay 4 & Gespräch mit Dr. Sato
+        self.assertEqual(game.location, "hangar_bay_4")
+        parser.parse("rede mit sato")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "1")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep0_met_sato", game.knowledge)
+        self.assertEqual(game.objects["station_datapad"]["location"], "inventory")
+
+        # Kantine besuchen & Mira kennenlernen
+        parser.parse("o")
+        parser.parse("s")
+        self.assertTrue(any("Mira" in entry["text"] for entry in game.get_logs()))
+
+        # Labor: falsches Gewicht prüfen, dann exakt 2.00 kg auf die Waage legen
+        parser.parse("n")
+        parser.parse("o")
+        parser.parse("nimm gewicht alpha")
+        parser.parse("lege gewicht alpha auf waage")
+        self.assertNotIn("ep0_lab_calibrated", game.knowledge)
+
+        parser.parse("nimm gewicht beta")
+        parser.parse("lege gewicht beta auf waage")
+        self.assertIn("ep0_lab_calibrated", game.knowledge)
+        parser.parse("nimm stethoskop")
+        self.assertEqual(game.objects["acoustic_stethoscope"]["location"], "inventory")
+
+        # Feierabend in der Kantine & Nachtruhe im Quartier
+        parser.parse("w")
+        parser.parse("s")
+        self.assertIn("ep0_cantina_evening", game.knowledge)
+        parser.parse("s")
+        parser.parse("benutze datapad mit schlafkoje")
+        self.assertIn("ep0_day2_started", game.knowledge)
+
+        sato = next(npc for npc in game.npcs if npc["id"] == "sato")
+        rusty = next(npc for npc in game.npcs if npc["id"] == "rusty")
+        self.assertEqual(sato["location"], "core_gallery")
+        self.assertEqual(rusty["location"], "outer_bulkhead")
+
+        # Tag 2: Kantine -> Kern-Galerie -> Messkonsole prüfen
+        parser.parse("n")
+        self.assertTrue(any("klapperig" in entry["text"] for entry in game.get_logs()))
+        parser.parse("n")
+        parser.parse("n")
+        parser.parse("benutze datapad mit messkonsole")
+        self.assertIn("ep0_core_checked", game.knowledge)
+
+        # Verdächtiges Geräusch über Akustik-System bis zum Wartungsschott verfolgen
+        parser.parse("s")
+        parser.parse("o")
+        parser.parse("o")
+        self.assertEqual(game.location, "service_corridor")
+        parser.parse("lausche an wartungsschott mit akustik-stethoskop")
+        self.assertIn("ep0_noise_traced", game.knowledge)
+        self.assertEqual(sato["state"], "anomaly_report")
+
+        # Bericht an Dr. Sato -> Übergang in Episode 1
+        parser.parse("w")
+        parser.parse("w")
+        parser.parse("n")
+        parser.parse("rede mit sato")
+        DialogueHandler.step(game, "1")
+        self.assertEqual(game.quests.states["station_onboarding"]["status"], "completed")
+        self.assertEqual(game.pending_chapter_load, EP1)
+
+        # Sauberer Transfer in Episode 1 ohne geleakte Ep1-Questflags
+        ep1_cfg = StoryLoader.load_chapter(EP1, raise_on_error=True)
+        assert ep1_cfg is not None
+        game1 = GameState(ep1_cfg, transfer_state=game.export_transfer_state())
+        self.assertNotIn("ep1_quest_started", game1.knowledge)
+        self.assertEqual(game1.objects["parents_photo"]["location"], "inventory")
 
     def test_ui_helpers_work_headless(self) -> None:
         class _DummyFont:

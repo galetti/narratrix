@@ -111,4 +111,122 @@ EVENTS: list[EventData] = [
             },
         ],
     },
+    {
+        "id": "event_rusty_repaired",
+        "trigger": "manual",
+        "effects": [
+            {"type": "learn", "fact": "rusty_repaired"},
+            {"type": "set_npc_state", "npc": "rusty", "value": "repaired"},
+            {
+                "type": "message",
+                "log_type": "success",
+                "message": (
+                    "Rusty fährt hoch! Sein Kurzstrecken-Transceiver blinkt auf derselben Frequenz wie C.O.R.E."
+                ),
+            },
+        ],
+    },
+    {
+        "id": "event_rusty_core_takeover",
+        "trigger": "manual",
+        "effects": [
+            {"type": "learn", "fact": "rusty_core_linked"},
+            {"type": "set_npc_state", "npc": "rusty", "value": "core_linked"},
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Telemetrie-Brücke aktiv. Ich begleite Sie ab jetzt auf Wunsch auch physisch, Dr. Thorne.'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "rusty_comment_commons",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "rusty_core_linked"},
+                {"type": "location", "value": "living_commons"},
+                {"type": "npc_location", "npc": "rusty", "location": "living_commons"},
+            ],
+        },
+        "effects": [
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Scrubber MK-2 hält hier eisern die Staubquote unter 2 Prozent. "
+                    "Ein etwas engstirniger Kollege, aber zuverlässig.'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "rusty_comment_quarters",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "rusty_core_linked"},
+                {"type": "location", "value": "crew_cabin_thorne"},
+                {"type": "npc_location", "npc": "rusty", "location": "crew_cabin_thorne"},
+            ],
+        },
+        "effects": [
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Ihr Quartier 4B, Dr. Thorne. Kompakt, funktional – und im Wandspind liegt noch Notfall-Ausrüstung.'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "rusty_comment_biosphere",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "rusty_core_linked"},
+                {"type": "location", "value": "hydroponics_bay"},
+                {"type": "npc_location", "npc": "rusty", "location": "hydroponics_bay"},
+                {"type": "knowledge", "value": "steam_fixed", "not": True},
+            ],
+        },
+        "effects": [
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Hohe Luftfeuchtigkeit und Überdruck auf Ebene 2. "
+                    "Dr. Vance wirkt am Limit – lassen Sie uns Ventil und Dampfleitung rasch sichern.'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "rusty_comment_biosphere_saved",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "rusty_core_linked"},
+                {"type": "knowledge", "value": "valve_calibrated"},
+                {"type": "knowledge", "value": "steam_fixed"},
+                {"type": "npc_location", "npc": "rusty", "location": "hydroponics_bay"},
+            ],
+        },
+        "effects": [
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Sauerstoffkurve stabilisiert. Gute Teamarbeit, Dr. Thorne – dieses Chassis gefällt mir immer besser.'"
+                ),
+            },
+        ],
+    },
 ]

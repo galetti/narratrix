@@ -194,7 +194,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `id` | `str` | Unique NPC ID. |
 | `name` | `str` | Display name. |
 | `aliases` | `list[str]` | Aliases for dialogue, resolver, and orders. |
-| `location` | `str` | Starting `room_id` (or `LOC_VOID` with `remote_comms: True`). |
+| `location` | `str` | Starting `room_id` (or `LOC_VOID` for `remote_comms: True` or conditionally spawned NPCs). |
 | `level` | `int` | Elevation level (`0` by default). |
 | `behavior_id` | `str` | Built-in behavior tree: `"idle"`, `"guard"` (patrols `waypoints` & investigates noise), or `"fearful"` (flees when player is near). |
 | `speed` | `float` | Rooms moved per minute (`1.0` default). |
@@ -234,7 +234,8 @@ Use `initial_state` + `states` to swap `behavior`, `visuals`, and `dialogue` cle
                     "text": "All actuators nominal.",
                     "condition": "rusty_ai_linked",
                     "effect": {"type": "learn", "fact": "rusty_checked"},
-                    # Optional: "hidden": True (hides from numbered options, still triggerable by keyword)
+                    # Optional: "hidden": True (hides from numbered options)
+                    # Optional: "keywords": ["word1", "word2"] (triggers hidden/visible option via free-text keyword match)
                 },
             },
         },

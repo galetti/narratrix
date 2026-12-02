@@ -151,6 +151,47 @@ class DialogueSystem:
                 visible.append((topic, entry))
         return visible, dialogue_db
 
+    def get_hidden_topics(
+        self, npc: NPCData
+    ) -> list[tuple[str, DialogueEntry]]:
+        """Gibt alle aktuell freigeschalteten, aber versteckten Dialog-Optionen zurück."""
+        current_state = npc.get("state", "default")
+        dialogue_db = self._get_dialogue_db(npc, current_state)
+
+        hidden: list[tuple[str, DialogueEntry]] = []
+        for topic, entry in dialogue_db.items():
+            if topic in ["greeting", "default"]:
+                continue
+            if not self._check_condition_wrapper(entry):
+                continue
+            if isinstance(entry, dict) and entry.get("hidden", False):
+                hidden.append((topic, entry))
+        return hidden
+
+    @staticmethod
+    def matches_topic_input(
+        topic: str,
+        entry: DialogueEntry,
+        text: str,
+        *,
+        include_topic_and_label: bool = True,
+    ) -> bool:
+        """Prüft, ob eine Benutzereingabe zu einem Topic-Key, Label oder Keyword passt."""
+        if include_topic_and_label and topic.lower() in text:
+            return True
+        if isinstance(entry, dict):
+            if include_topic_and_label:
+                label = entry.get("label", "")
+                if label and label.lower() in text:
+                    return True
+            keywords = entry.get("keywords", [])
+            if isinstance(keywords, list):
+                return any(
+                    isinstance(kw, str) and kw.strip() and kw.lower() in text
+                    for kw in keywords
+                )
+        return False
+
     def show_topics(self, npc: NPCData) -> None:
         visible, _ = self.get_visible_topics(npc)
         

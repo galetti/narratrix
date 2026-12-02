@@ -209,6 +209,19 @@ ITEMS: dict[str, ObjectData] = {
         "type": TYPE_FIXTURE,
         "level": 2,
     },
+    "spare_motor": {
+        ATTR_ID: "spare_motor",
+        ATTR_NAME: "Ersatz-Servomotor",
+        ATTR_DESC: (
+            "Ein unbenutzter bürstenloser Servomotor aus dem Wartungsbestand der Filteranlage, "
+            "kompatibel mit MK-1-Wartungsbots."
+        ),
+        ATTR_ALIASES: ["motor", "ersatzmotor", "servomotor", "ersatz-servomotor", "antrieb"],
+        "location": "hydroponics_bay",
+        "type": TYPE_ITEM,
+        "level": 0,
+        ATTR_WEIGHT: 1.2,
+    },
     # --- BELOHNUNG & REZEPT-ERGEBNISSE ---
     "core_access_chip": {
         ATTR_ID: "core_access_chip",
@@ -245,6 +258,36 @@ COMBINATIONS: list[RecipeData] = [
         ),
         "effects": [
             {"type": "trigger_event", "id": "event_steam_sealed"},
+        ],
+    },
+    {
+        "verb": "use",
+        "items": ["spare_motor", "rusty"],
+        "ingredients": {"spare_motor": 1},
+        "tools": ["tool_omni"],
+        "condition": {"type": "knowledge", "value": "rusty_repaired", "not": True},
+        "message": (
+            "Du öffnest Rustys Wartungsklappe, entfernst den verschmorten Antrieb und setzt den Ersatz-Servomotor "
+            "mit dem Omni-Tool präzise ein. Rustys Status-LED springt von Rot auf ein ruhiges Grün. "
+            "Am offenen Service-Port blinkt sein Kurzstrecken-Transceiver synchron auf der Stationsfrequenz von C.O.R.E."
+        ),
+        "effects": [
+            {"type": "trigger_event", "id": "event_rusty_repaired"},
+        ],
+    },
+    {
+        "verb": "use",
+        "items": ["tool_omni", "rusty"],
+        "ingredients": {"spare_motor": 1},
+        "tools": ["tool_omni"],
+        "condition": {"type": "knowledge", "value": "rusty_repaired", "not": True},
+        "message": (
+            "Mit dem Omni-Tool kalibrierst du Rustys Chassis und baust den Ersatz-Servomotor aus deinem Inventar ein. "
+            "Rustys Status-LED springt auf Grün. Am offenen Service-Port blinkt sein Kurzstrecken-Transceiver "
+            "synchron auf der Stationsfrequenz von C.O.R.E."
+        ),
+        "effects": [
+            {"type": "trigger_event", "id": "event_rusty_repaired"},
         ],
     },
 ]

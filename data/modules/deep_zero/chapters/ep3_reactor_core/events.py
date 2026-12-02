@@ -95,4 +95,207 @@ EVENTS: list[EventData] = [
             {"type": "game_over", "reason": "KAMPAGNE ERFOLGREICH BEENDET - Deep Zero ist stabilisiert und bereit für neue Entdeckungen!"},
         ],
     },
+    {
+        "id": "event_rusty_ep3_arrive_linked",
+        "trigger": "time",
+        "trigger_time": 0,
+        "condition": {
+            "type": "all",
+            "conditions": ["rusty_repaired", "rusty_core_linked"],
+        },
+        "effects": [
+            {"type": "teleport_npc", "npc": "rusty", "room": "reactor_bridge"},
+            {"type": "set_npc_state", "npc": "rusty", "value": "core_linked"},
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Ich habe die Reaktorschleuse mit Ihnen passiert, Dr. Thorne. "
+                    "Die Telemetrie-Brücke flackert hier etwas, aber ich bin einsatzbereit.'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "event_rusty_ep3_arrive_repaired",
+        "trigger": "time",
+        "trigger_time": 0,
+        "condition": {
+            "type": "all",
+            "conditions": [
+                "rusty_repaired",
+                {"type": "knowledge", "value": "rusty_core_linked", "not": True},
+            ],
+        },
+        "effects": [
+            {"type": "teleport_npc", "npc": "rusty", "room": "reactor_bridge"},
+            {"type": "set_npc_state", "npc": "rusty", "value": "repaired"},
+            {
+                "type": "message",
+                "log_type": "info",
+                "message": (
+                    "Der reparierte Wartungsbot Rusty rollt dir durch die Schleuse auf die Reaktor-Zugangsbrücke hinterher."
+                ),
+            },
+        ],
+    },
+    {
+        "id": "event_rusty_core_takeover",
+        "trigger": "manual",
+        "effects": [
+            {"type": "learn", "fact": "rusty_core_linked"},
+            {"type": "set_npc_state", "npc": "rusty", "value": "core_linked"},
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Telemetrie-Brücke im Reaktor-Sektor etabliert. Ich nehme ab sofort Ihre Befehle entgegen, Dr. Thorne.'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "event_rusty_npu_installed",
+        "trigger": "manual",
+        "effects": [
+            {"type": "learn", "fact": "rusty_npu_upgraded"},
+            {
+                "type": "message",
+                "log_type": "success",
+                "message": (
+                    "Die NPU-Platine ist in Rustys Chassis integriert! Lokale Neural-Hardware steht bereit."
+                ),
+            },
+        ],
+    },
+    {
+        "id": "event_rusty_sync_npu_state",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": ["rusty_core_linked", "rusty_npu_upgraded"],
+        },
+        "effects": [
+            {"type": "set_npc_state", "npc": "rusty", "value": "core_npu"},
+            {"type": "set_npc_state", "npc": "core_ai", "value": "online"},
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E. NPU]: 'Lokale NPU-Inferenz aktiv! Die Reaktor-Interferenzen können meinem Signal "
+                    "nichts mehr anhaben, Dr. Thorne. Auch mein Headset-Kanal ist wieder glasklar.'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "rusty_comment_aegis",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "rusty_core_linked"},
+                {"type": "location", "value": "reactor_bridge"},
+                {"type": "npc_location", "npc": "rusty", "location": "reactor_bridge"},
+            ],
+        },
+        "effects": [
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Aegis MK-3 wirkt beeindruckend gepanzert – aber gegen ein bisschen improvisierten "
+                    "MK-1-Charme kommt keine Sicherheitsroutine an.'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "rusty_comment_control_room",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "rusty_core_linked"},
+                {"type": "location", "value": "control_room"},
+                {"type": "npc_location", "npc": "rusty", "location": "control_room"},
+            ],
+        },
+        "effects": [
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Dr. Sato hat hier alle Hände voll zu tun. Sehen Sie sich das Wandfach an – "
+                    "dort liegen die Isolierhandschuhe und sogar eine NPU-Platine.'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "rusty_comment_cryo",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "rusty_core_linked"},
+                {"type": "location", "value": "coolant_depot"},
+                {"type": "npc_location", "npc": "rusty", "location": "coolant_depot"},
+            ],
+        },
+        "effects": [
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Erfrischende Minustemperaturen im Kryo-Lager. Perfekt für meine Prozessorkühlung – "
+                    "nehmen Sie den Kryo-Kühlkanister mit!'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "rusty_comment_reactor",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "rusty_core_linked"},
+                {"type": "location", "value": "reactor_chamber"},
+                {"type": "npc_location", "npc": "rusty", "location": "reactor_chamber"},
+                {"type": "knowledge", "value": "core_stabilized", "not": True},
+            ],
+        },
+        "effects": [
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Enorme Energiedichte am Dunkle-Materie-Kern. Klettern Sie mit den Isolierhandschuhen "
+                    "und dem Kühlkanister auf Ebene 2 zum Verteiler!'"
+                ),
+            },
+        ],
+    },
+    {
+        "id": "rusty_comment_core_saved",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "rusty_core_linked"},
+                {"type": "knowledge", "value": "core_stabilized"},
+            ],
+        },
+        "effects": [
+            {
+                "type": "message",
+                "log_type": "character",
+                "message": (
+                    "Rusty [C.O.R.E.]: 'Reaktorresonanz bei optimalen 100 Prozent! Es war mir eine Ehre, "
+                    "diesmal Schulter an Chassis mit Ihnen zu arbeiten, Dr. Thorne.'"
+                ),
+            },
+        ],
+    },
 ]

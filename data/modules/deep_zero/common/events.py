@@ -60,3 +60,13 @@ COMMON_MATRIX: list[EventData] = [
         ],
     },
 ]
+
+COMMON_EVENTS: list[EventData] = [
+    {
+        "id": "event_rusty_core_takeover",
+        "trigger": "manual",
+        "effects": [
+            {"type": "learn", "fact": "rusty_core_linked"},
+        ],
+    },
+]

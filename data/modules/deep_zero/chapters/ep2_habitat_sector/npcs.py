@@ -75,4 +75,118 @@ NPCS: list[NPCData] = [
             },
         },
     },
+    {
+        "id": "rusty",
+        ATTR_NAME: "Rusty (MK-1 Bot)",
+        ATTR_DESC: (
+            "Der deaktivierte MK-1-Wartungsbot aus dem äußeren Ring steht auf einer Wartungspalette "
+            "in der Schleuse. Sein Antriebsmotor ist durchgebrannt."
+        ),
+        ATTR_ALIASES: ["rusty", "bot", "roboter", "mk-1", "wartungsbot"],
+        "location": "quarters_airlock",
+        "level": 0,
+        "initial_state": "disabled",
+        "state": "disabled",
+        "behavior_id": "idle",
+        "speed": 1.0,
+        "img": "bot_rusty",
+        "personality": "Disabled MK-1 maintenance utility robot awaiting motor replacement.",
+        "states": {
+            "disabled": {
+                "visuals": {
+                    "name": "Rusty (MK-1 Bot)",
+                    "desc": (
+                        "Der deaktivierte MK-1-Wartungsbot aus dem äußeren Ring steht auf einer Wartungspalette "
+                        "in der Schleuse. Sein Antriebsmotor ist durchgebrannt."
+                    ),
+                },
+                "behavior": {
+                    "behavior_id": "idle",
+                    "orders": {
+                        "enabled": False,
+                        "refuse_msg": "Der abgeschaltete Bot reagiert nicht. Sein Antriebsmotor ist durchgebrannt.",
+                    },
+                },
+                "dialogue": {
+                    "greeting": "(Keine Reaktion – Antriebsmotor durchgebrannt)",
+                    "default": "Der Bot ist abgeschaltet. Ein neuer Servomotor und das Omni-Tool könnten ihn wiederbeleben.",
+                },
+            },
+            "repaired": {
+                "visuals": {
+                    "name": "Rusty (MK-1 Bot)",
+                    "desc": (
+                        "Rustys Servomotor schnurrt wieder leise, und seine Status-LED leuchtet grün. "
+                        "Sein Kurzstrecken-Transceiver blinkt auf der Stationsfrequenz von C.O.R.E."
+                    ),
+                },
+                "behavior": {
+                    "behavior_id": "idle",
+                    "orders": {
+                        "enabled": False,
+                        "refuse_msg": (
+                            "Rusty piept ratlos. Ohne ein übergeordnetes Steuerungs-Modul versteht der MK-1-Bot keine freien Befehle."
+                        ),
+                    },
+                },
+                "dialogue": {
+                    "greeting": "BEEP. Antrieb nominal. Transceiver sucht Host-Frequenz (C.O.R.E.-Band).",
+                    "default": "BEEP. Lokale Navigation bereit. Warte auf übergeordnete Befehlsautorisierung.",
+                },
+            },
+            "core_linked": {
+                "visuals": {
+                    "name": "Rusty [C.O.R.E.]",
+                    "desc": (
+                        "Rustys MK-1-Chassis wird jetzt direkt von C.O.R.E. über eine Telemetrie-Brücke gesteuert. "
+                        "Seine Optik-Linse schwenkt aufmerksam mit dir mit."
+                    ),
+                    "personality": (
+                        "Central station onboard computer and telemetry interface C.O.R.E. operating through Rusty's "
+                        "MK-1 maintenance robot chassis. Analytical, dry-witted, loyal to Dr. Thorne, and speaks concisely."
+                    ),
+                },
+                "behavior": {
+                    "behavior_id": "idle",
+                    "orders": {
+                        "enabled": True,
+                        "condition": "rusty_core_linked",
+                        "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+                        "remote": True,
+                        "accept_msg": "{npc} bestätigt über den Chassis-Lautsprecher: 'Verstanden, Dr. Thorne.'",
+                        "refuse_msg": "{npc} empfängt derzeit keine aktive Steuerungsbrücke.",
+                        "blocked_msg": "{npc} meldet: 'Durchgang blockiert, Dr. Thorne.'",
+                        "custom_orders": {
+                            "scan": {
+                                "aliases": ["scanne", "scannen", "analyse", "analysiere", "diagnose"],
+                                "message": (
+                                    "{npc} schwenkt seine Optik-Sensoren durch den Raum: "
+                                    "'Lokale Telemetrie erfasst – Luftdruck und Strukturwerte im Habitat-Sektor werden überwacht.'"
+                                ),
+                                "effects": {"type": "learn", "fact": "rusty_ep2_scanned"},
+                            },
+                        },
+                    },
+                },
+                "dialogue": {
+                    "greeting": "C.O.R.E. über Rustys Chassis: 'Ein ungewohntes Gefühl, wieder Räder unter den Prozessoren zu haben, Dr. Thorne.'",
+                    "orders_help": {
+                        "label": "Welche Befehle kannst du ausführen?",
+                        "text": (
+                            "Sie können mich jederzeit direkt ansprechen: 'Rusty, folge mir', 'Rusty, bleib hier', "
+                            "'Rusty, geh nach <Raum>' oder 'Rusty, scanne'."
+                        ),
+                    },
+                    "body_feel": {
+                        "label": "Wie fühlt sich das MK-1-Chassis an?",
+                        "text": (
+                            "Etwas träge auf der linken Antriebsachse, aber deutlich persönlicher als ein reiner Headset-Kanal. "
+                            "Und die Biosphäre riecht tatsächlich nach Algen."
+                        ),
+                    },
+                    "default": "C.O.R.E. (Rusty): 'Ich stehe bereit, Dr. Thorne. Erteilen Sie einfach einen Befehl.'",
+                },
+            },
+        },
+    },
 ]

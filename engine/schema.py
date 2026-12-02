@@ -129,6 +129,7 @@ class DialogueOptionData(TypedDict, total=False):
     effect: EffectData | list[EffectData]
     effects: EffectData | list[EffectData]
     hidden: bool
+    keywords: list[str]
 
 
 DialogueEntry = str | DialogueOptionData
@@ -584,9 +585,8 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             f"NPC '{npc['id']}' hat keinen Namen.",
         )
         npc_loc = npc.get("location")
-        is_remote = bool(npc.get("remote_comms", False))
         _require(
-            npc_loc in room_ids or (is_remote and npc_loc == LOC_VOID),
+            npc_loc in room_ids or npc_loc == LOC_VOID,
             f"NPC '{npc['id']}' hat ungültige Location '{npc_loc}'.",
         )
         states = npc.get("states")

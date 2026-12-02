@@ -100,6 +100,18 @@ ITEMS: dict[str, ObjectData] = {
         "is_tool": True,
         ATTR_WEIGHT: 0.4,
     },
+    "npu_board": {
+        ATTR_ID: "npu_board",
+        ATTR_NAME: "NPU-Platine",
+        ATTR_DESC: (
+            "Eine hochintegrierte Neural-Processing-Unit-Platine aus dem Reaktor-Leitstand. "
+            "Mit dem Omni-Tool ließe sie sich in ein kompatibles Bot-Chassis einsetzen."
+        ),
+        ATTR_ALIASES: ["npu", "platine", "npu-platine", "neuralplatine", "prozessor", "modul"],
+        "location": "storage_locker",
+        "type": TYPE_ITEM,
+        ATTR_WEIGHT: 0.2,
+    },
     # --- KRYO-KÜHLLAGER ---
     "crane": {
         ATTR_ID: "crane",
@@ -207,6 +219,46 @@ COMBINATIONS: list[RecipeData] = [
         ),
         "effects": [
             {"type": "trigger_event", "id": "event_core_stabilized"},
+        ],
+    },
+    {
+        "verb": "use",
+        "items": ["npu_board", "rusty"],
+        "ingredients": {"npu_board": 1},
+        "tools": ["tool_omni"],
+        "condition": {
+            "type": "all",
+            "conditions": [
+                "rusty_repaired",
+                {"type": "knowledge", "value": "rusty_npu_upgraded", "not": True},
+            ],
+        },
+        "message": (
+            "Du öffnest Rustys Prozessor-Schacht und setzt die NPU-Platine mit dem Omni-Tool passgenau in den "
+            "Erweiterungssockel ein. Die Status-LED wechselt zu einem klaren, strahlenden Blau."
+        ),
+        "effects": [
+            {"type": "trigger_event", "id": "event_rusty_npu_installed"},
+        ],
+    },
+    {
+        "verb": "use",
+        "items": ["tool_omni", "rusty"],
+        "ingredients": {"npu_board": 1},
+        "tools": ["tool_omni"],
+        "condition": {
+            "type": "all",
+            "conditions": [
+                "rusty_repaired",
+                {"type": "knowledge", "value": "rusty_npu_upgraded", "not": True},
+            ],
+        },
+        "message": (
+            "Mit dem Omni-Tool lötest und kalibrierst du die NPU-Platine aus deinem Inventar direkt in Rustys "
+            "Steuerungsbus. Die Status-LED wechselt zu einem klaren, strahlenden Blau."
+        ),
+        "effects": [
+            {"type": "trigger_event", "id": "event_rusty_npu_installed"},
         ],
     },
 ]

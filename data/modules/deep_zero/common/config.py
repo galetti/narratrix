@@ -5,7 +5,7 @@ from engine.schema import GameConfigData
 from .rooms import COMMON_ROOMS
 from .items import COMMON_ITEMS
 from .npcs import COMMON_NPCS
-from .events import COMMON_MATRIX
+from .events import COMMON_EVENTS, COMMON_MATRIX
 
 # Manifest für den gemeinsamen Deep-Zero-Layer
 COMMON_CONFIG: GameConfigData = {
@@ -13,7 +13,7 @@ COMMON_CONFIG: GameConfigData = {
     "objects": COMMON_ITEMS,
     "npcs": COMMON_NPCS,
     "matrix": COMMON_MATRIX,
-    "events": [],
+    "events": COMMON_EVENTS,
     "quests": {},
     "combinations": [],
 }
