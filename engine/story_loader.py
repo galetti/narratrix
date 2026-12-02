@@ -210,6 +210,21 @@ class StoryLoader:
                 chapter_data.get("asset_dir")
                 or (parent_module.get("asset_dir") if parent_module else None)
             )
+            raw_minimap = (
+                chapter_data.get("minimap")
+                if "minimap" in chapter_data
+                else (parent_module.get("minimap") if parent_module else False)
+            )
+            if isinstance(raw_minimap, dict):
+                minimap_cfg: dict[str, Any] = {
+                    "enabled": bool(raw_minimap.get("enabled", True)),
+                    "position": str(raw_minimap.get("position", "left_of_graphic")),
+                }
+            else:
+                minimap_cfg = {
+                    "enabled": bool(raw_minimap),
+                    "position": "left_of_graphic",
+                }
 
             vocabulary = StoryLoader._get_default_vocabulary()
             chapter_vocab = chapter_data.get("vocabulary")
@@ -230,6 +245,7 @@ class StoryLoader:
                 "common_module": common_source,
                 "asset_dir": asset_dir,
                 "module_id": parent_module.get("id") if parent_module else None,
+                "minimap": minimap_cfg,
                 "language": str(
                     chapter_data.get("language")
                     or chapter_data.get("settings", {}).get("language")

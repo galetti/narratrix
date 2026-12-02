@@ -932,6 +932,168 @@ class NarratrixEngineTests(unittest.TestCase):
 
         self.assertEqual(issues, [])
 
+    def test_scene_composites_npc_portraits_over_room_background(self) -> None:
+        import pygame
+        from main_gui import GameGUI
+
+        game = GameState(self.ep0_arrival)
+        snap = game.get_snapshot()
+        self.assertEqual(snap.get("present_npc_imgs"), ["face_aris_calm"])
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            pygame.init()
+            try:
+                screen = pygame.display.set_mode((1200, 800))
+                assets = AssetLoader(self.ep0_arrival["asset_dir"])
+
+                for img_name in (
+                    "face_aris_calm",
+                    "face_val_calm",
+                    "face_mira_warm",
+                    "bot_rusty_green",
+                    "bot_rusty_npu",
+                ):
+                    surf = assets.get_image(img_name)
+                    self.assertIsNotNone(surf, f"Portrait '{img_name}' fehlt.")
+                    assert surf is not None
+                    self.assertEqual(surf.get_at((0, 0))[3], 0, f"'{img_name}' hat keinen transparenten Hintergrund.")
+
+                gui = GameGUI.__new__(GameGUI)
+                gui.screen = screen
+                gui.assets = assets
+                gui.cursor_blink = 0
+                gui.font_header = pygame.font.SysFont(None, 24)
+                gui.font_badge = pygame.font.SysFont(None, 18)
+                gui.font_small = pygame.font.SysFont(None, 18)
+                gui.font_med = pygame.font.SysFont(None, 20)
+                gui.font_sensor = pygame.font.SysFont(None, 18)
+
+                rect = pygame.Rect(0, 0, 1200, 260)
+
+                # 1) Nur Raumhintergrund
+                bg_only_snap = dict(snap)
+                bg_only_snap["present_npc_imgs"] = []
+                bg_only_snap["dialogue_active"] = False
+                gui.draw_scene_area(rect, bg_only_snap, True)  # type: ignore[arg-type]
+                bg_bytes = pygame.image.tobytes(screen, "RGBA")
+
+                # 2) Raumhintergrund + anwesender NPC im Raum
+                npc_snap = dict(snap)
+                npc_snap["dialogue_active"] = False
+                gui.draw_scene_area(rect, npc_snap, True)  # type: ignore[arg-type]
+                npc_bytes = pygame.image.tobytes(screen, "RGBA")
+                self.assertNotEqual(bg_bytes, npc_bytes)
+
+                # 3) Raumhintergrund + aktives Dialog-Portrait davor
+                dlg_snap = dict(snap)
+                dlg_snap["dialogue_active"] = True
+                dlg_snap["dialogue_header"] = "DIALOG MIT DR. SATO"
+                dlg_snap["dialogue_img"] = "face_aris_calm"
+                gui.draw_scene_area(rect, dlg_snap, True)  # type: ignore[arg-type]
+                dlg_bytes = pygame.image.tobytes(screen, "RGBA")
+                self.assertNotEqual(npc_bytes, dlg_bytes)
+            finally:
+                pygame.quit()
+
+    def test_minimap_fog_of_war_levels_and_deep_zero_config(self) -> None:
+        from engine.ui.minimap import build_minimap_layout
+
+        # Deep Zero aktiviert Minimap links neben der Grafik; Testlabor bleibt deaktiviert
+        game_dz = GameState(self.ep0_arrival)
+        snap0 = game_dz.get_snapshot()
+        self.assertTrue(snap0.get("minimap_enabled"))
+        self.assertEqual(snap0.get("minimap_position"), "left_of_graphic")
+        self.assertEqual(set(snap0["minimap_data"]["rooms"].keys()), {"hangar_bay_4"})
+
+        game_lab = GameState(self.ep0)
+        self.assertFalse(game_lab.get_snapshot().get("minimap_enabled"))
+
+        # Beim Laufen wird die Karte dynamisch aufgedeckt
+        MovementHandler.handle(game_dz, ["east"])
+        snap1 = game_dz.get_snapshot()
+        self.assertEqual(
+            set(snap1["minimap_data"]["rooms"].keys()), {"hangar_bay_4", "central_hub"}
+        )
+        layout_dz = build_minimap_layout(snap1["minimap_data"])
+        self.assertEqual(layout_dz["nodes"]["hangar_bay_4"]["x"], 0)
+        self.assertEqual(layout_dz["nodes"]["central_hub"]["x"], 1)
+        self.assertEqual(layout_dz["available_levels"], [0])
+
+        # Kletterbare Ebenen (Ep1 Leiter level=2) & up/down Ebenen (Testlabor lower_deck/upper_deck)
+        game_ep1 = GameState(self.ep1)
+        MovementHandler.handle(game_ep1, ["east"])
+        MovementHandler.handle(game_ep1, ["east"])
+        MovementHandler.handle(game_ep1, ["east"])
+        layout_ep1 = build_minimap_layout(game_ep1.get_snapshot()["minimap_data"])
+        self.assertIn(0, layout_ep1["available_levels"])
+        self.assertIn(2, layout_ep1["available_levels"])
+
+        MovementHandler.handle(game_lab, ["down"])
+        layout_lab = build_minimap_layout(game_lab.get_snapshot()["minimap_data"])
+        self.assertIn(-1, layout_lab["available_levels"])
+        self.assertEqual(layout_lab["player_level"], -1)
+
+    def test_gui_minimap_rendering_and_input_wrapping_scrolling(self) -> None:
+        import pygame
+        from main_gui import GameGUI
+
+        game = GameState(self.ep0_arrival)
+        MovementHandler.handle(game, ["east"])
+        snap = game.get_snapshot()
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            pygame.init()
+            try:
+                screen = pygame.display.set_mode((1200, 800))
+                assets = AssetLoader(self.ep0_arrival["asset_dir"])
+
+                gui = GameGUI.__new__(GameGUI)
+                gui.screen = screen
+                gui.assets = assets
+                gui.cursor_blink = 0
+                gui.font_header = pygame.font.SysFont(None, 24)
+                gui.font_badge = pygame.font.SysFont(None, 18)
+                gui.font_small = pygame.font.SysFont(None, 18)
+                gui.font_med = pygame.font.SysFont(None, 20)
+                gui.font_sensor = pygame.font.SysFont(None, 18)
+                gui.font_log = pygame.font.SysFont(None, 20)
+                gui.minimap_level = 0
+                gui._last_minimap_player_key = None
+                gui._last_minimap_levels = [0]
+                gui.minimap_minus_rect = pygame.Rect(0, 0, 0, 0)
+                gui.minimap_plus_rect = pygame.Rect(0, 0, 0, 0)
+                gui.user_text = ""
+                gui.cursor_pos = 0
+                gui.input_scroll_line = 0
+                gui._last_input_height = 50
+
+                scene_rect = pygame.Rect(0, 0, 1200, 260)
+                gui.draw_scene_area(scene_rect, snap, True)
+
+                # Minimap-Buttons liegen links vom Grafikfenster (x < 1200 - 360)
+                self.assertGreater(gui.minimap_minus_rect.width, 0)
+                self.assertGreater(gui.minimap_plus_rect.width, 0)
+                self.assertLess(gui.minimap_plus_rect.right, 1200 - 360)
+
+                # +/- Level-Umschaltung
+                self.assertEqual(gui.step_minimap_level(1), 1)
+                self.assertEqual(gui.step_minimap_level(-1), 0)
+                self.assertEqual(gui.step_minimap_level(-1), -1)
+
+                # Langes Eingabe-Textfeld: Umbruch, dynamische Höhe und automatisches Scrollen
+                gui.user_text = ("Das ist ein sehr langer Eingabetext fuer das Eingabefeld " * 6).strip()
+                gui.cursor_pos = len(gui.user_text)
+                lines, cursor_line, _, input_h, _ = gui._compute_input_layout(600)
+                self.assertGreater(len(lines), 4)
+                self.assertEqual(cursor_line, len(lines) - 1)
+                self.assertGreater(input_h, 50)
+
+                input_rect = pygame.Rect(0, 800 - input_h, 600, input_h)
+                gui.draw_input_area(input_rect, snap)
+                self.assertGreater(gui.input_scroll_line, 0)
+            finally:
+                pygame.quit()
+
 
 if __name__ == "__main__":
     unittest.main()

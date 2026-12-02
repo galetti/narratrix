@@ -16,4 +16,5 @@ MODULE_CONFIG: dict[str, Any] = {
     "theme": "deep_zero",
     "common_module": "data.modules.deep_zero.common.config",
     "asset_dir": "data/modules/deep_zero/assets/images",
+    "minimap": {"enabled": True, "position": "left_of_graphic"},
 }

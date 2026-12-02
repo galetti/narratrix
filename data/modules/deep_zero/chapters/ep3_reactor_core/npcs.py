@@ -89,7 +89,7 @@ NPCS: list[NPCData] = [
         "state": "repaired",
         "behavior_id": "idle",
         "speed": 1.0,
-        "img": "bot_rusty",
+        "img": "bot_rusty_green",
         "personality": "Repaired MK-1 maintenance utility robot synced to C.O.R.E. frequency.",
         "states": {
             "repaired": {
@@ -162,6 +162,7 @@ NPCS: list[NPCData] = [
             },
             "core_npu": {
                 "visuals": {
+                    "img": "bot_rusty_npu",
                     "name": "Rusty [C.O.R.E. NPU]",
                     "desc": (
                         "Dank der eingesetzten NPU-Platine leuchtet Rustys Status-LED in klarem Blau. "

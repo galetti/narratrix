@@ -50,6 +50,7 @@ MODULE_CONFIG: dict[str, Any] = {
     "theme": "default",  # Preset name or custom dict
     "common_module": "data.modules.my_campaign.common.config",  # Or None for isolated modules
     "asset_dir": "data/modules/my_campaign/assets/images",
+    "minimap": {"enabled": True, "position": "left_of_graphic"},  # Optional auto-drawing minimap
 }
 ```
 

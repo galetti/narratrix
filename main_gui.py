@@ -36,6 +36,7 @@ from engine.ui import (
     copy_to_clipboard,
     load_system_config,
 )
+from engine.ui.minimap import build_minimap_layout
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +98,15 @@ class GameGUI:
         self._scaled_img_cache: dict[tuple[int, int, int], pygame.Surface] = {}
         self.toast_msg: str | None = None
         self.toast_timer: int = 0
+
+        # Mini-Map & Eingabebox-State
+        self.minimap_level: int = 0
+        self._last_minimap_player_key: tuple[str, int] | None = None
+        self._last_minimap_levels: list[int] = [0]
+        self.minimap_minus_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self.minimap_plus_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self.input_scroll_line: int = 0
+        self._last_input_height: int = theme.INPUT_HEIGHT
 
         # Startmenü & Modus-Auswahl
         self.menu_state: str | None = "main" if show_start_menu else None
@@ -315,6 +325,13 @@ class GameGUI:
 
             if event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
+                    if self.minimap_minus_rect.collidepoint(event.pos):
+                        self.step_minimap_level(-1)
+                        continue
+                    if self.minimap_plus_rect.collidepoint(event.pos):
+                        self.step_minimap_level(1)
+                        continue
+
                     # Klick auf Kopieren-Button
                     if self.copy_btn_rect.collidepoint(event.pos):
                         self.copy_selection_or_log()
@@ -416,7 +433,7 @@ class GameGUI:
                             + self.user_text[self.cursor_pos + 1 :]
                         )
                 elif (
-                    len(self.user_text) < 120
+                    len(self.user_text) < 1000
                     and event.unicode
                     and event.key != pygame.K_TAB
                 ):
@@ -512,16 +529,22 @@ class GameGUI:
             and snapshot.get("dialogue_img")
             and self.assets.get_image(snapshot["dialogue_img"])
         )
-        has_image = has_room_img or has_dialogue_img
+        has_present_npc_img = any(
+            self.assets.get_image(img_id)
+            for img_id in snapshot.get("present_npc_imgs", [])
+        )
+        show_minimap = bool(snapshot.get("minimap_enabled", False))
+        has_image = has_room_img or has_dialogue_img or has_present_npc_img
 
-        if has_image:
+        if has_image or show_minimap:
             scene_height = max(170, int(h * theme.SCENE_HEIGHT_RATIO))
         else:
             # Schlanker, moderner Status- & Stimmungs-Header ohne verschwendeten Leerraum
             scene_height = max(108, int(h * 0.15))
 
-        input_height = theme.INPUT_HEIGHT
-        log_height = h - scene_height - input_height
+        _, _, _, input_height, _ = self._compute_input_layout(w)
+        self._last_input_height = input_height
+        log_height = max(100, h - scene_height - input_height)
         rect_scene = pygame.Rect(0, 0, w, scene_height)
         rect_log = pygame.Rect(0, scene_height, w, log_height)
         rect_input = pygame.Rect(0, h - input_height, w, input_height)
@@ -555,7 +578,8 @@ class GameGUI:
         toast_surf = self.font_med.render(self.toast_msg, True, (255, 255, 255))
         tw, th = toast_surf.get_size()
         pad = 12
-        toast_rect = pygame.Rect(w - tw - pad * 2 - 20, h - theme.INPUT_HEIGHT - th - pad * 2 - 15, tw + pad * 2, th + pad * 2)
+        input_h = getattr(self, "_last_input_height", theme.INPUT_HEIGHT)
+        toast_rect = pygame.Rect(w - tw - pad * 2 - 20, h - input_h - th - pad * 2 - 15, tw + pad * 2, th + pad * 2)
         bg_surf = pygame.Surface((toast_rect.width, toast_rect.height), pygame.SRCALPHA)
         bg_surf.fill((20, 30, 45, 230))
         self.screen.blit(bg_surf, toast_rect.topleft)
@@ -586,6 +610,202 @@ class GameGUI:
             res_rect = text_restart.get_rect(center=(w // 2, h // 2 + 100))
             self.screen.blit(text_restart, res_rect)
 
+    def _blit_portrait_in_rect(
+        self,
+        portrait: pygame.Surface,
+        bounds: pygame.Rect,
+        *,
+        height_ratio: float,
+        center_x: int,
+        max_w_limit: int | None = None,
+    ) -> None:
+        """Zeichnet ein transparentes Charakter-Portrait unten-bündig vor dem Hintergrund."""
+        p_w, p_h = portrait.get_size()
+        aspect = p_w / max(1, p_h)
+        target_h = max(1, int(bounds.height * height_ratio))
+        target_w = max(1, int(target_h * aspect))
+        allowed_w = max_w_limit if max_w_limit is not None else max(1, bounds.width - 8)
+        if target_w > allowed_w:
+            target_w = allowed_w
+            target_h = max(1, int(target_w / aspect))
+        scaled = pygame.transform.smoothscale(portrait, (target_w, target_h))
+        draw_x = max(bounds.left, min(bounds.right - target_w, center_x - target_w // 2))
+        draw_y = bounds.bottom - target_h
+        self.screen.blit(scaled, (draw_x, draw_y))
+
+    def step_minimap_level(
+        self, delta: int, available_levels: list[int] | None = None
+    ) -> int:
+        """Schaltet die angezeigte Minimap-Ebene hoch (+) oder runter (-)."""
+        levels = sorted(set(available_levels or getattr(self, "_last_minimap_levels", [0])))
+        cur = getattr(self, "minimap_level", 0)
+        if len(levels) > 1:
+            if cur in levels:
+                idx = levels.index(cur)
+                next_idx = max(0, min(len(levels) - 1, idx + (1 if delta > 0 else -1)))
+                self.minimap_level = levels[next_idx]
+            else:
+                self.minimap_level = min(levels, key=lambda lv: abs(lv - cur))
+        else:
+            self.minimap_level = max(-5, min(5, cur + (1 if delta > 0 else -1)))
+        return self.minimap_level
+
+    def _draw_minimap(self, rect: pygame.Rect, snap: GameSnapshot) -> None:
+        """Zeichnet die aufgedeckte Mini-Map inkl. +/- Ebenen-Buttons."""
+        pygame.draw.rect(self.screen, (14, 18, 26), rect, border_radius=4)
+        pygame.draw.rect(self.screen, theme.COLOR_UI_BORDER, rect, 1, border_radius=4)
+
+        layout = build_minimap_layout(snap.get("minimap_data", {}))
+        levels: list[int] = layout.get("available_levels", [0])
+        self._last_minimap_levels = levels
+        player_key = (str(snap.get("location", "")), int(snap.get("elevation", 0)))
+        if getattr(self, "_last_minimap_player_key", None) != player_key:
+            self._last_minimap_player_key = player_key
+            self.minimap_level = int(layout.get("player_level", 0))
+
+        cur_level = getattr(self, "minimap_level", 0)
+        header_h = 24
+        btn_w, btn_h = 20, 18
+        plus_rect = pygame.Rect(rect.right - btn_w - 5, rect.y + 3, btn_w, btn_h)
+        minus_rect = pygame.Rect(plus_rect.left - btn_w - 4, rect.y + 3, btn_w, btn_h)
+        self.minimap_minus_rect = minus_rect
+        self.minimap_plus_rect = plus_rect
+
+        lbl_surf = self.font_sensor.render(f"KARTE E{cur_level}", True, theme.COLOR_ACCENT)
+        self.screen.blit(lbl_surf, (rect.x + 8, rect.y + 4))
+
+        for btn_rect, symbol in ((minus_rect, "-"), (plus_rect, "+")):
+            pygame.draw.rect(self.screen, (28, 36, 48), btn_rect, border_radius=3)
+            pygame.draw.rect(self.screen, theme.COLOR_ACCENT_DIM, btn_rect, 1, border_radius=3)
+            sym_surf = self.font_sensor.render(symbol, True, theme.COLOR_TEXT)
+            self.screen.blit(
+                sym_surf,
+                (
+                    btn_rect.centerx - sym_surf.get_width() // 2,
+                    btn_rect.centery - sym_surf.get_height() // 2,
+                ),
+            )
+
+        pygame.draw.line(
+            self.screen,
+            theme.COLOR_UI_BORDER,
+            (rect.x + 1, rect.y + header_h),
+            (rect.right - 2, rect.y + header_h),
+            1,
+        )
+
+        map_rect = pygame.Rect(
+            rect.x + 4, rect.y + header_h + 2, max(1, rect.width - 8), max(1, rect.height - header_h - 6)
+        )
+        nodes: dict[str, dict[str, Any]] = layout.get("nodes", {})
+        visible_nodes = {
+            rid: nd
+            for rid, nd in nodes.items()
+            if nd["z"] == cur_level or (cur_level - nd["z"]) in nd.get("elevations", [])
+        }
+
+        prev_clip = self.screen.get_clip()
+        self.screen.set_clip(map_rect)
+        try:
+            if not visible_nodes:
+                empty_surf = self.font_sensor.render(
+                    f"Leer (E{cur_level})", True, theme.COLOR_TEXT_DIM
+                )
+                self.screen.blit(
+                    empty_surf,
+                    (
+                        map_rect.centerx - empty_surf.get_width() // 2,
+                        map_rect.centery - empty_surf.get_height() // 2,
+                    ),
+                )
+                return
+
+            cur_loc = layout.get("current_location", "")
+            if cur_loc in visible_nodes:
+                cx_coord = float(visible_nodes[cur_loc]["x"])
+                cy_coord = float(visible_nodes[cur_loc]["y"])
+            else:
+                cx_coord = sum(nd["x"] for nd in visible_nodes.values()) / len(visible_nodes)
+                cy_coord = sum(nd["y"] for nd in visible_nodes.values()) / len(visible_nodes)
+
+            xs = [nd["x"] for nd in visible_nodes.values()]
+            ys = [nd["y"] for nd in visible_nodes.values()]
+            span_x = max(1.0, max(abs(x - cx_coord) for x in xs) * 2 + 1.5)
+            span_y = max(1.0, max(abs(y - cy_coord) for y in ys) * 2 + 1.5)
+            step = max(16, min(32, int(min(map_rect.width / span_x, map_rect.height / span_y))))
+            node_w = max(10, min(18, int(step * 0.56)))
+            node_h = max(8, min(14, int(step * 0.44)))
+
+            def _to_px(nx: int, ny: int) -> tuple[int, int]:
+                px = map_rect.centerx + int((nx - cx_coord) * step)
+                py = map_rect.centery + int((ny - cy_coord) * step)
+                return px, py
+
+            stub_deltas: dict[str, tuple[int, int]] = {
+                "north": (0, -1),
+                "south": (0, 1),
+                "east": (1, 0),
+                "west": (-1, 0),
+                "northeast": (1, -1),
+                "northwest": (-1, -1),
+                "southeast": (1, 1),
+                "southwest": (-1, 1),
+            }
+
+            # Kanten & unentdeckte Ausgänge zeichnen
+            for rid, nd in visible_nodes.items():
+                px, py = _to_px(nd["x"], nd["y"])
+                for _, target_id in nd.get("visited_edges", []):
+                    if target_id in visible_nodes:
+                        tx, ty = _to_px(visible_nodes[target_id]["x"], visible_nodes[target_id]["y"])
+                        pygame.draw.line(self.screen, (70, 90, 115), (px, py), (tx, ty), 2)
+                for u_dir in nd.get("unvisited_dirs", []):
+                    if u_dir in stub_deltas:
+                        sdx, sdy = stub_deltas[u_dir]
+                        sx = px + int(sdx * (node_w * 0.85))
+                        sy = py + int(sdy * (node_h * 0.85))
+                        pygame.draw.line(self.screen, (55, 65, 80), (px, py), (sx, sy), 1)
+
+            # Raum-Kästchen zeichnen
+            player_level = int(layout.get("player_level", 0))
+            for rid, nd in visible_nodes.items():
+                px, py = _to_px(nd["x"], nd["y"])
+                n_rect = pygame.Rect(px - node_w // 2, py - node_h // 2, node_w, node_h)
+                is_current = rid == cur_loc and cur_level == player_level
+                is_same_room_other_lvl = rid == cur_loc and cur_level != player_level
+
+                fill_col = (
+                    theme.COLOR_ACCENT
+                    if is_current
+                    else ((45, 75, 95) if is_same_room_other_lvl else (32, 42, 56))
+                )
+                edge_col = (
+                    (255, 255, 255)
+                    if is_current
+                    else (theme.COLOR_ACCENT_DIM if is_same_room_other_lvl else (95, 115, 140))
+                )
+                pygame.draw.rect(self.screen, fill_col, n_rect, border_radius=2)
+                pygame.draw.rect(self.screen, edge_col, n_rect, 1, border_radius=2)
+
+                if nd.get("has_npc"):
+                    pygame.draw.circle(
+                        self.screen, (110, 235, 155), (n_rect.right - 3, n_rect.top + 3), 2
+                    )
+                if nd.get("has_up") or nd.get("elevations"):
+                    pygame.draw.polygon(
+                        self.screen,
+                        (240, 210, 90),
+                        [(n_rect.left + 2, n_rect.top + 4), (n_rect.left + 5, n_rect.top + 4), (n_rect.left + 3, n_rect.top + 1)],
+                    )
+                if nd.get("has_down"):
+                    pygame.draw.polygon(
+                        self.screen,
+                        (240, 210, 90),
+                        [(n_rect.left + 2, n_rect.bottom - 4), (n_rect.left + 5, n_rect.bottom - 4), (n_rect.left + 3, n_rect.bottom - 1)],
+                    )
+        finally:
+            self.screen.set_clip(prev_clip)
+
     def draw_scene_area(self, rect: pygame.Rect, snap: GameSnapshot, has_image: bool) -> None:
         # 1. Panel-Hintergrund
         bg_color = theme.COLOR_PANEL_BG
@@ -593,11 +813,16 @@ class GameGUI:
             bg_color = (40, 20, 20)
         pygame.draw.rect(self.screen, bg_color, rect)
 
-        # 2. Rechter Bereich: Bild/Portrait (NUR wenn vorhanden, kein schwarzer Leerkasten!)
+        # 2. Rechter Bereich: Bild/Portrait + optionale Mini-Map links daneben
         available_text_width = rect.width - 40
+        show_minimap = bool(snap.get("minimap_enabled", False))
+        minimap_pos = str(snap.get("minimap_position", "left_of_graphic"))
+        img_rect: pygame.Rect | None = None
+
         if has_image:
             max_img_h = rect.height - 24
-            max_img_w = min(int(rect.width * 0.35), int(max_img_h * 1.5))
+            img_ratio = 0.30 if show_minimap else 0.35
+            max_img_w = min(int(rect.width * img_ratio), int(max_img_h * 1.5))
             area_x = rect.width - max_img_w - 20
             available_text_width = area_x - 30
 
@@ -607,20 +832,53 @@ class GameGUI:
                 if snap.get("dialogue_active")
                 else None
             )
-            active_surf = dialogue_img or room_img
-            if active_surf:
-                o_w, o_h = active_surf.get_size()
+            npc_surfs: list[pygame.Surface] = []
+            if dialogue_img is None:
+                for img_id in snap.get("present_npc_imgs", []):
+                    surf = self.assets.get_image(img_id)
+                    if surf is not None:
+                        npc_surfs.append(surf)
+                    if len(npc_surfs) >= 3:
+                        break
+
+            base_surf = room_img or dialogue_img or (npc_surfs[0] if npc_surfs else None)
+            if base_surf:
+                o_w, o_h = base_surf.get_size()
                 aspect = o_w / max(1, o_h)
                 t_h = max_img_h
                 t_w = int(t_h * aspect)
                 if t_w > max_img_w:
                     t_w = max_img_w
                     t_h = max(1, int(t_w / aspect))
-                scaled = pygame.transform.smoothscale(active_surf, (t_w, t_h))
                 draw_x = area_x + (max_img_w - t_w) // 2
                 draw_y = rect.y + 12 + (max_img_h - t_h) // 2
                 img_rect = pygame.Rect(draw_x, draw_y, t_w, t_h)
-                self.screen.blit(scaled, img_rect.topleft)
+
+                if room_img:
+                    scaled_bg = pygame.transform.smoothscale(room_img, (t_w, t_h))
+                    self.screen.blit(scaled_bg, img_rect.topleft)
+
+                if dialogue_img:
+                    if room_img:
+                        scrim = pygame.Surface((t_w, t_h), pygame.SRCALPHA)
+                        scrim.fill((0, 0, 0, 70))
+                        self.screen.blit(scrim, img_rect.topleft)
+                    self._blit_portrait_in_rect(
+                        dialogue_img, img_rect, height_ratio=0.90, center_x=img_rect.centerx
+                    )
+                elif npc_surfs:
+                    count = len(npc_surfs)
+                    height_ratio = 0.78 if count == 1 else 0.68
+                    slot_w = max(1, (img_rect.width - 8) // count)
+                    for idx, npc_surf in enumerate(npc_surfs):
+                        slot_center_x = img_rect.left + 4 + int((idx + 0.5) * slot_w)
+                        self._blit_portrait_in_rect(
+                            npc_surf,
+                            img_rect,
+                            height_ratio=height_ratio,
+                            center_x=slot_center_x,
+                            max_w_limit=slot_w,
+                        )
 
                 border_col = (
                     theme.COLOR_DIALOGUE_BORDER
@@ -628,6 +886,21 @@ class GameGUI:
                     else theme.COLOR_UI_BORDER
                 )
                 pygame.draw.rect(self.screen, border_col, img_rect, 2, border_radius=4)
+
+        if show_minimap and minimap_pos == "left_of_graphic":
+            mm_w = min(210, max(136, int(rect.width * 0.20)))
+            mm_h = max(40, rect.height - 24)
+            mm_x = (
+                img_rect.left - mm_w - 14
+                if img_rect is not None
+                else rect.right - mm_w - 20
+            )
+            minimap_rect = pygame.Rect(mm_x, rect.y + 12, mm_w, mm_h)
+            self._draw_minimap(minimap_rect, snap)
+            available_text_width = max(180, minimap_rect.left - 30)
+        elif not show_minimap:
+            self.minimap_minus_rect = pygame.Rect(0, 0, 0, 0)
+            self.minimap_plus_rect = pygame.Rect(0, 0, 0, 0)
 
         # 3. Linker/Zentraler Bereich: Atmosphäre, Raumstatus, Umgebungsgeräusche & Stimmungen
         cur_x = rect.x + 20
@@ -854,6 +1127,69 @@ class GameGUI:
                 border_radius=2,
             )
 
+    def _wrap_input_lines(
+        self, max_text_width: int
+    ) -> tuple[list[tuple[int, int, str]], int, int]:
+        """Bricht self.user_text in Zeilen um und liefert Cursor-Zeile + X-Offset."""
+        text = getattr(self, "user_text", "")
+        cursor_pos = max(0, min(len(text), getattr(self, "cursor_pos", len(text))))
+        max_w = max(40, max_text_width)
+
+        if not text:
+            return [(0, 0, "")], 0, 0
+
+        lines: list[tuple[int, int, str]] = []
+        idx = 0
+        n = len(text)
+        while idx < n:
+            if self.font_log.size(text[idx:])[0] <= max_w:
+                lines.append((idx, n, text[idx:]))
+                break
+
+            lo, hi = idx + 1, n
+            fit = idx + 1
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                if self.font_log.size(text[idx:mid])[0] <= max_w:
+                    fit = mid
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+
+            break_at = text.rfind(" ", idx + 1, fit + 1)
+            if break_at > idx:
+                end = break_at + 1
+            else:
+                end = max(idx + 1, fit)
+
+            lines.append((idx, end, text[idx:end]))
+            idx = end
+
+        cursor_line_idx = len(lines) - 1
+        cursor_offset_x = self.font_log.size(lines[-1][2])[0]
+        for l_idx, (start, end, line_str) in enumerate(lines):
+            if start <= cursor_pos < end or (
+                cursor_pos == end and l_idx == len(lines) - 1
+            ):
+                cursor_line_idx = l_idx
+                cursor_offset_x = self.font_log.size(line_str[: cursor_pos - start])[0]
+                break
+
+        return lines, cursor_line_idx, cursor_offset_x
+
+    def _compute_input_layout(
+        self, width: int
+    ) -> tuple[list[tuple[int, int, str]], int, int, int, int]:
+        padding = theme.PADDING
+        prompt_w = self.font_log.size("> ")[0]
+        avail_w = max(80, width - 2 * padding - prompt_w - 36)
+        lines, cursor_line_idx, cursor_offset_x = self._wrap_input_lines(avail_w)
+        max_visible_lines = 4
+        visible_lines = min(max_visible_lines, max(1, len(lines)))
+        line_h = max(18, self.font_log.get_linesize())
+        input_h = max(theme.INPUT_HEIGHT, visible_lines * line_h + 2 * padding)
+        return lines, cursor_line_idx, cursor_offset_x, input_h, line_h
+
     def draw_input_area(self, rect: pygame.Rect, snap: GameSnapshot) -> None:
         pygame.draw.rect(self.screen, (10, 12, 16), rect)
         padding = theme.PADDING
@@ -865,29 +1201,73 @@ class GameGUI:
             else theme.COLOR_ACCENT
         )
         surf_prompt = self.font_log.render(prompt, True, col_prompt)
-        self.screen.blit(surf_prompt, (rect.x + padding, rect.y + padding))
         prompt_w = surf_prompt.get_width()
 
-        surf_text = self.font_log.render(self.user_text, True, theme.COLOR_INPUT)
-        self.screen.blit(surf_text, (rect.x + padding + prompt_w, rect.y + padding))
+        lines, cursor_line_idx, cursor_offset_x, _, line_h = self._compute_input_layout(
+            rect.width
+        )
+        max_visible_lines = max(1, (rect.height - 2 * padding) // max(1, line_h))
+        max_scroll = max(0, len(lines) - max_visible_lines)
 
-        cursor_str = self.user_text[: self.cursor_pos]
-        cursor_offset_x = self.font_log.size(cursor_str)[0]
+        scroll_line = max(0, min(max_scroll, getattr(self, "input_scroll_line", 0)))
+        if cursor_line_idx < scroll_line:
+            scroll_line = cursor_line_idx
+        elif cursor_line_idx >= scroll_line + max_visible_lines:
+            scroll_line = cursor_line_idx - max_visible_lines + 1
+        self.input_scroll_line = scroll_line
 
-        if (self.cursor_blink // theme.CURSOR_BLINK_SPEED) % 2 == 0:
-            cursor_x = rect.x + padding + prompt_w + cursor_offset_x
-            cursor_y = rect.y + padding
-            cursor_h = surf_text.get_height()
-            pygame.draw.line(
-                self.screen,
-                theme.COLOR_INPUT,
-                (cursor_x, cursor_y),
-                (cursor_x, cursor_y + cursor_h),
-                2,
+        if scroll_line == 0:
+            self.screen.blit(surf_prompt, (rect.x + padding, rect.y + padding))
+        else:
+            cont_surf = self.font_log.render("… ", True, theme.COLOR_TEXT_DIM)
+            self.screen.blit(cont_surf, (rect.x + padding, rect.y + padding))
+
+        text_x = rect.x + padding + prompt_w
+        clip_rect = pygame.Rect(
+            text_x,
+            rect.y + padding,
+            max(1, rect.right - text_x - padding - 18),
+            max(1, rect.height - 2 * padding),
+        )
+        prev_clip = self.screen.get_clip()
+        self.screen.set_clip(clip_rect)
+        try:
+            visible_slice = lines[scroll_line : scroll_line + max_visible_lines]
+            for offset, (_, _, line_str) in enumerate(visible_slice):
+                line_y = rect.y + padding + offset * line_h
+                if line_str:
+                    surf_text = self.font_log.render(line_str, True, theme.COLOR_INPUT)
+                    self.screen.blit(surf_text, (text_x, line_y))
+
+            if (self.cursor_blink // theme.CURSOR_BLINK_SPEED) % 2 == 0:
+                rel_line = cursor_line_idx - scroll_line
+                if 0 <= rel_line < max_visible_lines:
+                    cursor_x = text_x + cursor_offset_x
+                    cursor_y = rect.y + padding + rel_line * line_h
+                    pygame.draw.line(
+                        self.screen,
+                        theme.COLOR_INPUT,
+                        (cursor_x, cursor_y),
+                        (cursor_x, cursor_y + line_h - 2),
+                        2,
+                    )
+        finally:
+            self.screen.set_clip(prev_clip)
+
+        if max_scroll > 0:
+            track_x = rect.right - 10
+            track_y = rect.y + padding
+            track_h = max(12, rect.height - 2 * padding)
+            bar_h = max(10, int((max_visible_lines / len(lines)) * track_h))
+            bar_y = track_y + int((scroll_line / max_scroll) * (track_h - bar_h))
+            pygame.draw.rect(self.screen, (40, 45, 60), (track_x, track_y, 4, track_h), border_radius=2)
+            pygame.draw.rect(
+                self.screen, theme.COLOR_ACCENT_DIM, (track_x, bar_y, 4, bar_h), border_radius=2
             )
 
     def draw_loading_spinner(self, w: int, h: int, snap: GameSnapshot) -> None:
-        center_x, center_y = w - 30, h - 25
+        input_h = getattr(self, "_last_input_height", theme.INPUT_HEIGHT)
+        center_x, center_y = w - 26, h - input_h // 2
         angle = (self.cursor_blink * theme.CURSOR_BLINK_SPEED) % 360
         radius = 10
         end_x = center_x + radius * math.cos(math.radians(angle))

@@ -290,8 +290,17 @@ class GameSnapshot(TypedDict, total=False):
     logs: list[LogEntry]
     elevation: int
     present_npcs: list[str]
+    present_npc_imgs: list[str]
     exits: list[str]
     active_quest_info: str | None
+    minimap_enabled: bool
+    minimap_position: str
+    minimap_data: dict[str, Any]
+
+
+class MinimapConfigData(TypedDict, total=False):
+    enabled: bool
+    position: str
 
 
 class VocabularyData(TypedDict, total=False):
@@ -309,6 +318,7 @@ class ModuleConfigData(TypedDict, total=False):
     theme: str | dict[str, Any]
     common_module: str | None
     asset_dir: str | None
+    minimap: bool | MinimapConfigData
 
 
 class GameConfigData(TypedDict, total=False):
@@ -318,6 +328,7 @@ class GameConfigData(TypedDict, total=False):
     common_module: str | None
     asset_dir: str | None
     module_id: str | None
+    minimap: bool | MinimapConfigData
     vocabulary: VocabularyData
     rooms: dict[str, RoomData]
     objects: dict[str, ObjectData]

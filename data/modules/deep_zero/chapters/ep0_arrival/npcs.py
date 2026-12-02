@@ -15,7 +15,7 @@ NPCS: list[NPCData] = [
         "initial_state": "arrival",
         "state": "arrival",
         "behavior_id": "idle",
-        "img": "face_aris_tired",
+        "img": "face_aris_calm",
         "personality": "Warm, pragmatic chief engineer welcoming Dr. Thorne on a calm routine shift.",
         "states": {
             "arrival": {
@@ -73,6 +73,7 @@ NPCS: list[NPCData] = [
             },
             "anomaly_report": {
                 "visuals": {
+                    "img": "face_aris_alert",
                     "desc": "Dr. Sato runzelt nachdenklich die Stirn, als er deine akustische Messung hört.",
                 },
                 "dialogue": {
@@ -103,7 +104,7 @@ NPCS: list[NPCData] = [
         "initial_state": "lab_day1",
         "state": "lab_day1",
         "behavior_id": "idle",
-        "img": "face_val_stern",
+        "img": "face_val_calm",
         "personality": "Focused, friendly biosphere lead scientist explaining calibration calmly.",
         "states": {
             "lab_day1": {
@@ -152,7 +153,7 @@ NPCS: list[NPCData] = [
         "initial_state": "day1",
         "state": "day1",
         "behavior_id": "idle",
-        "img": "face_val_pain",
+        "img": "face_mira_warm",
         "personality": "Warm, observant station quartermaster who knows everyone's habits.",
         "states": {
             "day1": {
@@ -193,7 +194,7 @@ NPCS: list[NPCData] = [
         "initial_state": "healthy",
         "state": "healthy",
         "behavior_id": "idle",
-        "img": "bot_rusty",
+        "img": "bot_rusty_green",
         "personality": "Cheerful, diligent MK-1 maintenance robot on routine station rounds.",
         "states": {
             "healthy": {

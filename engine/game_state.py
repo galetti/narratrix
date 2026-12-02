@@ -279,6 +279,7 @@ class GameState:
                 partner_name = self.dialogue_partner[ATTR_NAME]
                 partner_img = self.dialogue_partner.get("img")
             present_npcs: list[str] = []
+            present_npc_imgs: list[str] = []
             for npc in self.npcs:
                 if npc.get("location") != self.location:
                     continue
@@ -289,6 +290,9 @@ class GameState:
                 elif npc_level < self.elevation:
                     label += Texts.LEVEL_INFO_DOWN.format(level=npc_level)
                 present_npcs.append(label)
+                npc_img = npc.get("img")
+                if isinstance(npc_img, str) and npc_img:
+                    present_npc_imgs.append(npc_img)
             active_quest_info: str | None = None
             if hasattr(self, "quests") and hasattr(self.quests, "states"):
                 for q_id, q_state in self.quests.states.items():
@@ -301,6 +305,48 @@ class GameState:
                         break
 
             visible_exits = list(room.get("exits", {}).keys()) if room else []
+
+            raw_minimap = self.config.get("minimap", False)
+            if isinstance(raw_minimap, dict):
+                minimap_enabled = bool(raw_minimap.get("enabled", False))
+                minimap_position = str(raw_minimap.get("position", "left_of_graphic"))
+            else:
+                minimap_enabled = bool(raw_minimap)
+                minimap_position = "left_of_graphic"
+
+            npc_rooms = {
+                str(n.get("location"))
+                for n in self.npcs
+                if isinstance(n.get("location"), str)
+            }
+            room_elevations: dict[str, set[int]] = {}
+            for obj in self.objects.values():
+                obj_loc = obj.get("location")
+                if obj_loc in self.rooms and obj.get("climbable"):
+                    try:
+                        target_elev = int(obj.get("target_elevation", 0))
+                    except (TypeError, ValueError):
+                        target_elev = 0
+                    if target_elev != 0:
+                        room_elevations.setdefault(str(obj_loc), set()).add(target_elev)
+
+            visited_rooms: dict[str, dict[str, Any]] = {}
+            for rid, rdata in self.rooms.items():
+                if rdata.get("visited") or rid == self.location:
+                    visited_rooms[rid] = {
+                        "name": rdata.get(ATTR_NAME, rid),
+                        "exits": dict(rdata.get("exits", {})),
+                        "has_npc": rid in npc_rooms,
+                        "elevations": sorted(room_elevations.get(rid, set())),
+                    }
+
+            start_room = str(self.config.get("meta", {}).get("start_room") or self.location)
+            minimap_data: dict[str, Any] = {
+                "rooms": visited_rooms,
+                "current_location": self.location,
+                "current_elevation": self.elevation,
+                "start_room": start_room,
+            }
 
             return {
                 "time": self.time,
@@ -320,8 +366,12 @@ class GameState:
                 "logs": list(self.logs),
                 "elevation": self.elevation,
                 "present_npcs": present_npcs,
+                "present_npc_imgs": present_npc_imgs,
                 "exits": visible_exits,
                 "active_quest_info": active_quest_info,
+                "minimap_enabled": minimap_enabled,
+                "minimap_position": minimap_position,
+                "minimap_data": minimap_data,
             }
 
     def get_room(self, room_id: str) -> RoomData | None:

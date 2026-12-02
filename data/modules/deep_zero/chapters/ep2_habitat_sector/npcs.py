@@ -14,7 +14,7 @@ NPCS: list[NPCData] = [
         "level": 0,
         "state": "panicked",
         "behavior_id": "idle",
-        "img": "face_val_pain",
+        "img": "face_val_calm",
         "personality": "Brilliant, anxious biosphere lead biologist trying to stay composed under pressure.",
         "dialogue": {
             "panicked": {
@@ -114,6 +114,7 @@ NPCS: list[NPCData] = [
             },
             "repaired": {
                 "visuals": {
+                    "img": "bot_rusty_green",
                     "name": "Rusty (MK-1 Bot)",
                     "desc": (
                         "Rustys Servomotor schnurrt wieder leise, und seine Status-LED leuchtet grün. "
@@ -136,6 +137,7 @@ NPCS: list[NPCData] = [
             },
             "core_linked": {
                 "visuals": {
+                    "img": "bot_rusty_green",
                     "name": "Rusty [C.O.R.E.]",
                     "desc": (
                         "Rustys MK-1-Chassis wird jetzt direkt von C.O.R.E. über eine Telemetrie-Brücke gesteuert. "
