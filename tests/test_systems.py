@@ -287,6 +287,152 @@ class AISystemTests(unittest.TestCase):
         path_open = self.game.pathfinder.find_path("briefing_anteroom", "central_hub")
         self.assertEqual(path_open, ["central_hub"])
 
+    def test_weighted_schedule_selection_and_stay_minutes_from_arrival(self) -> None:
+        self.game.rng.seed(42)
+        drone = next(npc for npc in self.game.npcs if npc["id"] == "shy_drone")
+        drone["behavior_id"] = "routine"
+        drone["location"] = "central_hub"
+        drone["speed"] = 1.0
+        drone["schedule"] = [
+            {
+                "id": "weighted_zone",
+                "rooms": {"dialogue_lab": 85, "test_chamber": 10, "lower_deck": 5},
+                "stay_minutes": 4,
+            }
+        ]
+
+        visits: dict[str, int] = {"dialogue_lab": 0, "test_chamber": 0, "lower_deck": 0}
+        for _ in range(120):
+            self.game.tick(1)
+            loc = drone["location"]
+            if loc in visits:
+                visits[loc] += 1
+
+        self.assertGreater(visits["dialogue_lab"], visits["test_chamber"])
+        self.assertGreater(visits["dialogue_lab"], visits["lower_deck"])
+
+        # Verweildauer erst ab Ankunft prüfen
+        drone["location"] = "central_hub"
+        drone["path"] = []
+        drone["target_location"] = None
+        drone["stay_until"] = 0
+        drone["schedule"] = [
+            {
+                "id": "single_zone",
+                "rooms": {"dialogue_lab": 100},
+                "stay_minutes": 5,
+            }
+        ]
+        self.game.tick(1)  # plant Pfad -> _pending_stay = 5
+        self.assertEqual(drone.get("_pending_stay"), 5)
+        self.game.tick(1)  # Ankunft in dialogue_lab -> stay_until = game.time + 5
+        self.assertEqual(drone["location"], "dialogue_lab")
+        self.assertEqual(drone.get("stay_until"), self.game.time + 5)
+
+    def test_schedule_time_window_condition_and_mandatory_override_priority(self) -> None:
+        guard = next(npc for npc in self.game.npcs if npc["id"] == "runner_bot")
+        guard["behavior_id"] = "guard"
+        guard["location"] = "central_hub"
+        guard["has_greeted"] = True
+        guard["speed"] = 2.0
+        guard["orders"] = {"enabled": True, "allowed": ["stay", "move", "goto"]}
+        guard["schedule"] = [
+            {
+                "id": "morning_briefing",
+                "start_time": 5,
+                "end_time": 12,
+                "target": "briefing_anteroom",
+                "mandatory": True,
+                "priority": 10,
+            },
+            {
+                "id": "shift_work",
+                "condition": {"type": "knowledge", "value": "night_shift", "not": True},
+                "rooms": {"dialogue_lab": 100},
+                "stay_minutes": 3,
+            },
+            {
+                "id": "night_rest",
+                "condition": {"type": "knowledge", "value": "night_shift"},
+                "rooms": {"lower_deck": 100},
+                "stay_minutes": 3,
+            },
+        ]
+        guard["overrides"] = [
+            {
+                "id": "sector_alarm",
+                "condition": {"type": "knowledge", "value": "alarm_vault"},
+                "target": "test_chamber",
+                "priority": 100,
+            },
+            {
+                "id": "low_prio_check",
+                "condition": {"type": "knowledge", "value": "alarm_vault"},
+                "target": "upper_deck",
+                "priority": 20,
+            },
+        ]
+
+        # 1. t=0..2: shift_work -> dialogue_lab
+        self.game.tick(1)
+        self.game.tick(1)
+        self.assertEqual(guard["location"], "dialogue_lab")
+
+        # 2. t=5..11: mandatory briefing überstimmt auch Lärm (reaktive KI)
+        self.game.time = 5
+        guard.setdefault("memory", {})["last_noise_loc"] = "lower_deck"
+        self.game.tick(1)
+        self.game.tick(2)
+        self.assertEqual(guard["location"], "briefing_anteroom")
+
+        # 3. Während mandatory: Override (Alarm) hat höhere Priorität als mandatory
+        self.game.add_knowledge("alarm_vault")
+        self.game.tick(1)
+        self.game.tick(2)
+        self.assertEqual(guard["location"], "test_chamber")
+
+        # 4. Spieler-Order (active_order) schlägt auch aktiven Override
+        guard["active_order"] = {"type": "move", "target": "central_hub"}
+        self.ai.move_npc(guard["id"], "central_hub")
+        self.game.tick(1)
+        self.assertEqual(guard["location"], "central_hub")
+
+        # 5. Order & Alarm & Briefing beendet, night_shift aktiv -> automatische Rückkehr zu night_rest
+        guard["active_order"] = None
+        self.game.knowledge.discard("alarm_vault")
+        self.game.time = 15
+        self.game.add_knowledge("night_shift")
+        self.game.tick(1)
+        self.game.tick(1)
+        self.assertEqual(guard["location"], "lower_deck")
+
+    def test_schedule_and_overrides_schema_validation(self) -> None:
+        base_cfg = copy.deepcopy(self.game_config)
+
+        bad_sched_room = copy.deepcopy(base_cfg)
+        bad_sched_room["npcs"][0]["schedule"] = [{"rooms": {"unknown_room": 50}}]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_sched_room)
+
+        bad_sched_weight = copy.deepcopy(base_cfg)
+        bad_sched_weight["npcs"][0]["schedule"] = [{"rooms": {"central_hub": 0}}]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_sched_weight)
+
+        bad_sched_time = copy.deepcopy(base_cfg)
+        bad_sched_time["npcs"][0]["schedule"] = [
+            {"target": "central_hub", "start_time": 10, "end_time": 5}
+        ]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_sched_time)
+
+        bad_override = copy.deepcopy(base_cfg)
+        bad_override["npcs"][0]["overrides"] = [
+            {"condition": {"type": "knowledge", "value": "x"}, "target": "missing_room"}
+        ]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_override)
+
 
 class EffectProcessorAndListenTests(unittest.TestCase):
     game_config: dict[str, Any]

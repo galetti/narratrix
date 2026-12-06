@@ -28,7 +28,7 @@ OpenAI-kompatiblen LLM konfiguriert.
 - `engine/game_state.py`: autoritativer, speicherbarer Weltzustand.
 - `engine/schema.py`: gemeinsamer Datenvertrag und Referenzprüfung.
 - `engine/handlers/`: Spieleraktionen wie Bewegung, Inventar und Mechanik.
-- `engine/systems/`: Events, Effekte, Quests, Crafting, KI und Akustik.
+- `engine/systems/`: Events, Effekte, Quests, Crafting, KI (Behavior Trees, gewichtete `schedule`-Bereiche und `overrides`) und Akustik.
 - `engine/parser/`: regelbasierte und Spacy-basierte Texteingabe.
 - `data/modules/`: eigenständige Spielmodule (`deep_zero`, `test_lab`) mit jeweils eigenem `module.py`-Manifest, Kapiteln, optionalem `common/`-Layer und isolierten `assets/`.
 - `tools/`: Validator, Simulationsansicht und JSON World Editor.
@@ -123,6 +123,12 @@ Quest-Stages sind Ganzzahlen. Abschluss und Fehlschlag werden explizit über
 - **Waagen & Abwägen:** Objekte mit `is_scale: True` messen das Auflagegewicht (`Masse * Raum-Schwerkraft`), aktualisieren ihr Display bei `lege`/`nimm` live und triggern `scale_weight`-Bedingungen (inkl. Operatoren `==`, `>=`, `<=`, `>`, `<` und `tolerance`). Das Verb `wiege` schätzt ein Objekt qualitativ in der Hand ein (`weight_hint` optional) oder vergleicht zwei Objekte (`wiege A gegen B`).
 - **Systemische Schwerkraft & Zero-G:** Räume können `gravity` (in `g`, Standard `1.0`) definieren und dynamisch per `set_gravity` ändern (prüfbar über `gravity`). In Schwerelosigkeit (`gravity == 0.0`) schaltet die Waage auf `0.00 kg` (ohne `scale_weight`-Auslösung), `lege ...`/`drop` lässt Objekte schweben, alle nicht-blockierten Höhenebenen im Raum werden ohne Leiter erreichbar (`hoch`/`runter` schwebt), und Flüssigkeiten (`matter: "liquid"`) entweichen aus offenen Behältern als `floating: True` – sie lassen sich per `fange <flüssigkeit> mit <behälter>` wieder einfangen, gehen aber bei Rückkehr der Schwerkraft dauerhaft verloren.
 - **Zerstörung & Haltbarkeit:** `break_` prüft `break`-Rezepte vor generischem Schaden (`damage >= toughness` oder `fragile: True`). Zerstörte Container öffnen sich und geben feste Inhalte frei bzw. verschütten Flüssigkeiten; `break_drops` spawnt Trümmer aus `void`, `break_noise` alarmiert nahe `guard`-NPCs über `AcousticsSystem`, zerbrechliche Werkzeuge können selbst zerspringen, `repariere` stellt die Originalbeschreibung wieder her, und defekte Objekte (`state: "broken"`) sind als Werkzeug, Kletterobjekt, Akustik-Verstärker und Waage gesperrt.
+
+## NPC-Autonomie, Routinen & Befehle
+
+- **Gewichtete Aufenthaltsbereiche (`schedule`):** NPCs können über `schedule` (unter `behavior_id: "routine"`, `"idle"`, `"guard"` oder `"fearful"`) gewichtete Zielräume (`rooms: {"lab": 70, "cantina": 30}`) mit Verweildauer (`stay_minutes`, gemessen ab Ankunft) sowie optionalen Zeitfenstern (`start_time`/`end_time`), `condition`s und Pflicht-Terminen (`mandatory: True`) definieren.
+- **Situations-Overrides (`overrides`):** Bedingungsbasierte Regeln (`condition`, `target`, `priority`) leiten NPCs bei Ereignissen (z. B. Sektor-Alarm) zwingend zu einem Zielraum. Enden Override oder Pflicht-Fenster, kehrt der NPC automatisch zu seiner Routine zurück.
+- **Prioritätskette & Spieler-Befehle:** `AISystem.process_all_npcs()` wertet in fester Reihenfolge aus: `active_order` (Spieler-Befehle via `orders`, z. B. `<npc>, folge mir`) → `overrides` → `schedule` (`mandatory: True`) → Behavior Tree (reaktive KI → gewichtetes `schedule` → `waypoints`/`idle`).
 
 ## Befehle
 

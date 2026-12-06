@@ -224,12 +224,45 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `aliases` | `list[str]` | Aliases for dialogue, resolver, and orders. |
 | `location` | `str` | Starting `room_id` (or `LOC_VOID` for `remote_comms: True` or conditionally spawned NPCs). |
 | `level` | `int` | Elevation level (`0` by default). |
-| `behavior_id` | `str` | Built-in behavior tree: `"idle"`, `"guard"` (patrols `waypoints` & investigates noise), or `"fearful"` (flees when player is near). |
+| `behavior_id` | `str` | Built-in behavior tree: `"idle"`, `"routine"` (runs weighted `schedule`), `"guard"` (investigates noise, greets, runs `schedule` or `waypoints`), or `"fearful"` (flees when player is near, else `schedule` / nervous idle). |
 | `speed` | `float` | Rooms moved per minute (`1.0` default). |
 | `waypoints` | `list[str]` | Room IDs for `"guard"` patrol. |
+| `schedule` | `list[dict]` | Weighted activity zones & mandatory appointments (`rooms` / `target`, `start_time`, `end_time`, `condition`, `stay_minutes`, `mandatory`, `priority`). |
+| `overrides` | `list[dict]` | Condition-triggered mandatory overrides (`condition`, `target`, `priority`) that take precedence over schedules and reactive AI. |
 | `remote_comms` | `bool` | If `True` (with `location: LOC_VOID`), NPC is reachable via `talk` from anywhere without appearing in physical room NPC lists. |
 | `personality` | `str` | English character description for LLM dialogue grounding. For onboard AIs/robots, phrase as a telemetry/operations interface (avoid phrasing that triggers `"As an AI..."` refusals). |
 | `img` | `str` | Portrait image key. |
+
+### Weighted Schedules & Situation Overrides
+
+`AISystem.process_all_npcs()` evaluates NPC autonomy in strict priority order:
+`active_order` (player order) → `overrides` (e.g. sector alarm) → `schedule` with `mandatory: True` → Behavior Tree (reactive AI → weighted `schedule` → `waypoints`/`idle`). Once an override or mandatory window ends, the NPC automatically returns to its normal routine.
+
+```python
+"schedule": [
+    {
+        "id": "briefing",
+        "start_time": 10,
+        "end_time": 20,
+        "target": "briefing_room",
+        "mandatory": True,
+        "priority": 10,
+    },
+    {
+        "id": "shift_routine",
+        "rooms": {"lab": 70, "corridor": 20, "cantina": 10},
+        "stay_minutes": 5,
+    },
+],
+"overrides": [
+    {
+        "id": "sector_c_alarm",
+        "condition": {"type": "knowledge", "value": "alarm_sector_c"},
+        "target": "sector_c",
+        "priority": 100,
+    },
+],
+```
 
 ### `states` Hydration & `dialogue`
 

@@ -64,7 +64,11 @@ class AISystem:
         self._init_default_behaviors()
 
     def _init_default_behaviors(self) -> None:
-        self.trees['idle'] = Action(self._act_idle)
+        self.trees['idle'] = Selector([
+            Action(self._act_schedule),
+            Action(self._act_idle),
+        ])
+        self.trees['routine'] = Action(self._act_schedule)
 
         # Standard-Verhalten: "Wache"
         self.trees['guard'] = Selector([
@@ -77,6 +81,7 @@ class AISystem:
                 Condition(self._cond_not_greeted),
                 Action(self._act_greet_player)
             ]),
+            Action(self._act_schedule),
             Action(self._act_patrol)
         ])
         
@@ -86,6 +91,7 @@ class AISystem:
                 Condition(self._cond_player_near),
                 Action(self._act_flee)
             ]),
+            Action(self._act_schedule),
             Action(self._act_idle_nervous)
         ])
 
@@ -95,6 +101,10 @@ class AISystem:
             self._prepare_active_order(npc)
             self._handle_movement(npc, minutes)
             if self._finalize_or_hold_active_order(npc):
+                continue
+            if self._apply_active_override(npc):
+                continue
+            if self._apply_mandatory_schedule(npc):
                 continue
 
             behavior_id = npc.get('behavior_id', 'idle')
@@ -139,6 +149,145 @@ class AISystem:
             return True
 
         return False
+
+    # --- AUTONOMY: OVERRIDES & WEIGHTED SCHEDULES ---
+
+    @staticmethod
+    def _entry_rooms(entry: dict[str, Any]) -> dict[str, float]:
+        rooms = entry.get('rooms')
+        if isinstance(rooms, dict) and rooms:
+            return {
+                str(rid): float(weight)
+                for rid, weight in rooms.items()
+                if float(weight) > 0.0
+            }
+        target = entry.get('target')
+        if isinstance(target, str) and target:
+            return {target: 1.0}
+        return {}
+
+    def _is_schedule_entry_active(self, entry: dict[str, Any]) -> bool:
+        if 'start_time' in entry and self.game.time < int(entry['start_time']):
+            return False
+        if 'end_time' in entry and self.game.time >= int(entry['end_time']):
+            return False
+        if 'condition' in entry:
+            return self.game.events.evaluate_condition(entry['condition'])
+        return True
+
+    def _pick_matching_schedule(
+        self, npc: NPCData, mandatory: bool
+    ) -> dict[str, Any] | None:
+        schedule = npc.get('schedule')
+        if not isinstance(schedule, list) or not schedule:
+            return None
+        best_entry: dict[str, Any] | None = None
+        best_priority = float('-inf')
+        for entry in schedule:
+            if not isinstance(entry, dict):
+                continue
+            if bool(entry.get('mandatory', False)) != mandatory:
+                continue
+            if not self._is_schedule_entry_active(entry):
+                continue
+            if not self._entry_rooms(entry):
+                continue
+            prio = float(entry.get('priority', 0.0))
+            if best_entry is None or prio > best_priority:
+                best_entry = entry
+                best_priority = prio
+        return best_entry
+
+    def _apply_active_override(self, npc: NPCData) -> bool:
+        overrides = npc.get('overrides')
+        if not isinstance(overrides, list) or not overrides:
+            return False
+        best_entry: dict[str, Any] | None = None
+        best_priority = float('-inf')
+        for entry in overrides:
+            if not isinstance(entry, dict):
+                continue
+            target = entry.get('target')
+            if not isinstance(target, str) or target not in self.game.rooms:
+                continue
+            if not self.game.events.evaluate_condition(entry.get('condition')):
+                continue
+            prio = float(entry.get('priority', 50.0))
+            if best_entry is None or prio > best_priority:
+                best_entry = entry
+                best_priority = prio
+        if best_entry is None:
+            return False
+        target_room = str(best_entry['target'])
+        npc['stay_until'] = 0
+        npc.pop('_pending_stay', None)  # type: ignore[misc]
+        if npc.get('location') != target_room:
+            self.move_npc(npc['id'], target_room)
+        return True
+
+    def _apply_mandatory_schedule(self, npc: NPCData) -> bool:
+        entry = self._pick_matching_schedule(npc, mandatory=True)
+        if entry is None:
+            return False
+        target = entry.get('target')
+        if not isinstance(target, str) or target not in self.game.rooms:
+            rooms = self._entry_rooms(entry)
+            if not rooms:
+                return False
+            target = max(rooms.items(), key=lambda kv: kv[1])[0]
+        if target not in self.game.rooms:
+            return False
+        npc['stay_until'] = 0
+        npc.pop('_pending_stay', None)  # type: ignore[misc]
+        if npc.get('location') != target:
+            self.move_npc(npc['id'], target)
+        return True
+
+    def _act_schedule(self, npc: NPCData, sys: AISystem) -> bool:
+        entry = sys._pick_matching_schedule(npc, mandatory=False)
+        if entry is None:
+            return False
+        rooms = sys._entry_rooms(entry)
+        valid_rooms = {rid: w for rid, w in rooms.items() if rid in sys.game.rooms}
+        if not valid_rooms:
+            return False
+
+        if npc.get('path') and npc.get('target_location') in valid_rooms:
+            return True
+
+        current_loc = npc.get('location')
+        if current_loc in valid_rooms and sys.game.time < int(npc.get('stay_until', 0)):
+            return True
+
+        room_ids = list(valid_rooms.keys())
+        weights = [valid_rooms[rid] for rid in room_ids]
+        chosen = sys.game.rng.choices(room_ids, weights=weights, k=1)[0]
+        stay_minutes = max(0, int(entry.get('stay_minutes', 5)))
+
+        if chosen == current_loc:
+            npc['stay_until'] = sys.game.time + stay_minutes
+            return True
+
+        if sys.move_npc(npc['id'], chosen):
+            npc['_pending_stay'] = stay_minutes
+            return True
+
+        # Fallback: andere erreichbare Räume aus der Zone in absteigender Gewichtung prüfen
+        fallback_rooms = sorted(
+            (rid for rid in room_ids if rid != chosen),
+            key=lambda rid: valid_rooms[rid],
+            reverse=True,
+        )
+        for fallback in fallback_rooms:
+            if fallback == current_loc:
+                npc['stay_until'] = sys.game.time + stay_minutes
+                return True
+            if sys.move_npc(npc['id'], fallback):
+                npc['_pending_stay'] = stay_minutes
+                return True
+
+        npc['stay_until'] = sys.game.time + stay_minutes
+        return True
 
     # --- CONDITIONS ---
 
@@ -306,6 +455,9 @@ class AISystem:
         if not path and steps_taken > 0:
             npc['target_location'] = None
             npc['move_acc'] = 0.0
+            if '_pending_stay' in npc:
+                pending_stay = max(0, int(npc.pop('_pending_stay', 0)))  # type: ignore[misc]
+                npc['stay_until'] = self.game.time + pending_stay
 
     def _broadcast_movement(self, npc: NPCData, old_room: str, new_room: str) -> None:
         player_loc = self.game.location

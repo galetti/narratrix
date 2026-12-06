@@ -178,6 +178,25 @@ class NPCActiveOrderData(TypedDict, total=False):
     target: str | None
 
 
+class NPCScheduleEntryData(TypedDict, total=False):
+    id: str
+    start_time: int
+    end_time: int
+    condition: ConditionSpec
+    rooms: dict[str, float]
+    target: str
+    stay_minutes: int
+    mandatory: bool
+    priority: float
+
+
+class NPCOverrideData(TypedDict, total=False):
+    id: str
+    condition: ConditionSpec
+    target: str
+    priority: float
+
+
 class NPCData(TypedDict, total=False):
     id: str
     name: str
@@ -204,6 +223,10 @@ class NPCData(TypedDict, total=False):
     dialogue: dict[str, dict[str, DialogueEntry]]
     orders: NPCOrderConfigData
     active_order: NPCActiveOrderData | None
+    schedule: list[NPCScheduleEntryData]
+    overrides: list[NPCOverrideData]
+    stay_until: int
+    _pending_stay: int
     _state_managed_keys: list[str]
     _state_base_values: dict[str, Any]
     _state_missing_keys: list[str]
@@ -419,6 +442,113 @@ def _unique_ids(entries: Iterable[dict[str, Any]], label: str) -> set[str]:
         _require(entry_id not in ids, f"Doppelte {label}-ID '{entry_id}'.")
         ids.add(entry_id)
     return ids
+
+
+def _validate_npc_autonomy(
+    npc_id: str,
+    container: dict[str, Any],
+    room_ids: set[str],
+    cond_refs: dict[str, Any],
+    context_prefix: str,
+) -> None:
+    if "schedule" in container:
+        schedule = container["schedule"]
+        _require(
+            isinstance(schedule, list),
+            f"{context_prefix}: schedule muss eine Liste sein.",
+        )
+        for idx, entry in enumerate(schedule):
+            ctx = f"{context_prefix}.schedule[{idx}]"
+            _require(isinstance(entry, dict), f"{ctx}: Eintrag muss ein Dict sein.")
+            rooms = entry.get("rooms")
+            target = entry.get("target")
+            _require(
+                rooms is not None or target is not None,
+                f"{ctx}: Eintrag benötigt 'rooms' oder 'target'.",
+            )
+            if rooms is not None:
+                _require(
+                    isinstance(rooms, dict) and bool(rooms),
+                    f"{ctx}: 'rooms' muss ein nicht-leeres Dict sein.",
+                )
+                for room_key, weight in rooms.items():
+                    _require(
+                        room_key in room_ids,
+                        f"{ctx}: Unbekannter Zielraum '{room_key}' in 'rooms'.",
+                    )
+                    _require(
+                        isinstance(weight, (int, float))
+                        and not isinstance(weight, bool)
+                        and weight > 0,
+                        f"{ctx}: Gewicht für Raum '{room_key}' muss eine Zahl > 0 sein.",
+                    )
+            if target is not None:
+                _require(
+                    isinstance(target, str) and target in room_ids,
+                    f"{ctx}: Unbekannter Zielraum '{target}' in 'target'.",
+                )
+            start_t = entry.get("start_time")
+            end_t = entry.get("end_time")
+            if "start_time" in entry:
+                _require(
+                    isinstance(start_t, int) and not isinstance(start_t, bool) and start_t >= 0,
+                    f"{ctx}: 'start_time' muss eine Ganzzahl >= 0 sein.",
+                )
+            if "end_time" in entry:
+                _require(
+                    isinstance(end_t, int) and not isinstance(end_t, bool) and end_t >= 0,
+                    f"{ctx}: 'end_time' muss eine Ganzzahl >= 0 sein.",
+                )
+            if "start_time" in entry and "end_time" in entry:
+                _require(
+                    int(end_t) > int(start_t),  # type: ignore[arg-type]
+                    f"{ctx}: 'end_time' muss größer als 'start_time' sein.",
+                )
+            if "stay_minutes" in entry:
+                stay = entry["stay_minutes"]
+                _require(
+                    isinstance(stay, int) and not isinstance(stay, bool) and stay >= 0,
+                    f"{ctx}: 'stay_minutes' muss eine Ganzzahl >= 0 sein.",
+                )
+            if "mandatory" in entry:
+                _require(
+                    isinstance(entry["mandatory"], bool),
+                    f"{ctx}: 'mandatory' muss ein Boolean sein.",
+                )
+            if "priority" in entry:
+                prio = entry["priority"]
+                _require(
+                    isinstance(prio, (int, float)) and not isinstance(prio, bool),
+                    f"{ctx}: 'priority' muss eine Zahl sein.",
+                )
+            if "condition" in entry:
+                _validate_condition(entry["condition"], ctx, refs=cond_refs)
+
+    if "overrides" in container:
+        overrides = container["overrides"]
+        _require(
+            isinstance(overrides, list),
+            f"{context_prefix}: overrides muss eine Liste sein.",
+        )
+        for idx, entry in enumerate(overrides):
+            ctx = f"{context_prefix}.overrides[{idx}]"
+            _require(isinstance(entry, dict), f"{ctx}: Eintrag muss ein Dict sein.")
+            _require(
+                "condition" in entry,
+                f"{ctx}: Override benötigt 'condition'.",
+            )
+            _validate_condition(entry["condition"], ctx, refs=cond_refs)
+            target = entry.get("target")
+            _require(
+                isinstance(target, str) and target in room_ids,
+                f"{ctx}: Override verweist auf unbekannten Zielraum '{target}'.",
+            )
+            if "priority" in entry:
+                prio = entry["priority"]
+                _require(
+                    isinstance(prio, (int, float)) and not isinstance(prio, bool),
+                    f"{ctx}: 'priority' muss eine Zahl sein.",
+                )
 
 
 def _validate_condition(
@@ -1014,6 +1144,18 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 effect, f"Rezept #{recipe_index} Effekt #{effect_index}"
             )
     for npc in npcs:
+        _validate_npc_autonomy(npc["id"], npc, room_ids, cond_refs, f"NPC '{npc['id']}'")
+        states_dict = npc.get("states")
+        if isinstance(states_dict, dict):
+            for state_name, state_def in states_dict.items():
+                if isinstance(state_def, dict) and isinstance(state_def.get("behavior"), dict):
+                    _validate_npc_autonomy(
+                        npc["id"],
+                        state_def["behavior"],
+                        room_ids,
+                        cond_refs,
+                        f"NPC '{npc['id']}'.states['{state_name}'].behavior",
+                    )
         walk_content(npc.get("dialogue", {}), f"NPC '{npc['id']}'.dialogue")
         walk_content(npc.get("states", {}), f"NPC '{npc['id']}'.states")
         if "orders" in npc:
