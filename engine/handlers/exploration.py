@@ -89,6 +89,12 @@ class ExplorationHandler:
             # Raum-Name und Beschreibung
             game.log('location', room.get(ATTR_NAME, Texts.UNKNOWN_ROOM))
             game.log('story', game.render_room_desc(game.location))
+
+            gravity = game.get_room_gravity(game.location)
+            if gravity <= CommonHandler.ZERO_G_EPSILON:
+                game.log('info', Texts.LOOK_ZERO_G)
+            elif abs(gravity - 1.0) > 1e-3:
+                game.log('info', Texts.LOOK_GRAVITY_INFO.format(gravity=gravity))
             
             # Ausgänge anzeigen
             exits = room.get('exits', {})
@@ -166,12 +172,26 @@ class ExplorationHandler:
                 elif temp < 5: status.append(Texts.LOOK_COLD)
                 
                 # Aggregatszustand
-                if target.get(ATTR_MATTER) == MATTER_LIQUID: status.append(Texts.LOOK_LIQUID)
+                if target.get(ATTR_MATTER) == MATTER_LIQUID:
+                    if target.get("floating") or (
+                        CommonHandler.is_zero_gravity(game, target)
+                        and target.get("location") in game.rooms
+                    ):
+                        status.append(Texts.LOOK_LIQUID_FLOATING)
+                    else:
+                        status.append(Texts.LOOK_LIQUID)
 
                 # Waagen-Display
                 if target.get('is_scale'):
-                    total_weight = CommonHandler.get_contained_weight(game, target[ATTR_ID])
-                    status.append(Texts.LOOK_SCALE_DISPLAY.format(total_weight))
+                    if not CommonHandler.is_scale_operational(target):
+                        status.append(Texts.LOOK_SCALE_DISPLAY_BROKEN)
+                    elif CommonHandler.is_zero_gravity(game, target):
+                        status.append(Texts.LOOK_SCALE_DISPLAY_ZERO_G)
+                    else:
+                        total_weight = CommonHandler.get_scale_measured_weight(
+                            game, target[ATTR_ID]
+                        )
+                        status.append(Texts.LOOK_SCALE_DISPLAY.format(total_weight))
 
                 # Container Status
                 if target.get('type') in [TYPE_CONTAINER, TYPE_SURFACE]:
@@ -257,6 +277,7 @@ class ExplorationHandler:
                 obj
                 for obj in game.objects.values()
                 if float(obj.get("acoustic_boost", 0.0)) > 0.0
+                and obj.get("state") != STATE_BROKEN
                 and CommonHandler.is_held_by_player(game, obj)
             ),
             None,
@@ -278,6 +299,9 @@ class ExplorationHandler:
 
                 if used_tool or (inventory_boost_tool and not tool_words and target.get("linked_exit")):
                     active_tool = used_tool or inventory_boost_tool
+                    if active_tool.get("state") == STATE_BROKEN:
+                        game.log("error", Texts.TOOL_BROKEN_ERROR.format(tool=active_tool[ATTR_NAME]))
+                        return
                     if float(active_tool.get("acoustic_boost", 0.0)) <= 0.0:
                         game.log(
                             "info",

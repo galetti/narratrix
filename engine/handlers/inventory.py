@@ -14,6 +14,7 @@ from engine.constants import (
     LOC_INVENTORY,
     LOC_VOID,
     MATTER_LIQUID,
+    STATE_BROKEN,
     TYPE_CONTAINER,
     TYPE_FIXTURE,
     TYPE_SCENERY,
@@ -98,15 +99,19 @@ class InventoryHandler:
                 if id(obj) in object_identities
                 and not CommonHandler.is_held_by_player(game, obj)
                 and InventoryHandler._is_takeable(obj)
+                and obj.get(ATTR_WEIGHT, float('inf')) < float('inf')
                 and CommonHandler.get_total_weight(game, obj) < float('inf')
             ]
             taken: list[str] = []
+            affected_scales: list[dict[str, Any]] = []
             for item in candidates:
                 if item.get(ATTR_MATTER) == MATTER_LIQUID: continue
                 
                 # Check Reach (Reichweite)
                 if not is_directly_reachable(game, item, upward_reach=1):
                     continue
+
+                affected_scales.extend(CommonHandler.get_scale_ancestors(game, item.get('location')))
 
                 if item.get('is_resource'):
                     existing = InventoryHandler._find_resource_in_inventory(game, item[ATTR_ID])
@@ -121,6 +126,7 @@ class InventoryHandler:
                 
             if taken:
                 game.log('success', Texts.TAKE_ALL_SUCCESS.format(', '.join(taken)))
+                CommonHandler.log_scale_updates(game, affected_scales)
                 game.tick(len(taken))
             else: game.log('info', Texts.TAKE_ALL_NOTHING)
             return
@@ -154,6 +160,9 @@ class InventoryHandler:
                             tool = Resolver.resolve_target(game, tool_words, location_filter=FILTER_INVENTORY, verb='tool')
                             if not tool:
                                 game.log('error', Texts.TOOL_NOT_IN_INVENTORY)
+                                return
+                            if tool.get('state') == STATE_BROKEN:
+                                game.log('error', Texts.TOOL_BROKEN_ERROR.format(tool=tool[ATTR_NAME]))
                                 return
                             reach = int(tool.get('reach', 0))
                             if reach >= dist and is_directly_reachable(
@@ -201,7 +210,14 @@ class InventoryHandler:
                 weight = CommonHandler.get_total_weight(game, target)
                 if weight == float('inf') or target.get(ATTR_WEIGHT, float('inf')) == float('inf'):
                     return game.log('error', Texts.TAKE_TOO_HEAVY)
-                if target.get(ATTR_MATTER) == MATTER_LIQUID: return game.log('error', Texts.TAKE_LIQUID_ERROR)
+                if target.get(ATTR_MATTER) == MATTER_LIQUID:
+                    if CommonHandler.is_zero_gravity(game, target):
+                        return InventoryHandler._capture_floating_liquid(
+                            game, target, tool_words
+                        )
+                    return game.log('error', Texts.TAKE_LIQUID_ERROR)
+
+                old_scales = CommonHandler.get_scale_ancestors(game, target.get('location'))
 
                 if target.get('is_resource'):
                     existing = InventoryHandler._find_resource_in_inventory(game, target[ATTR_ID])
@@ -217,6 +233,7 @@ class InventoryHandler:
                                 total=existing['count'],
                             ),
                         )
+                        CommonHandler.log_scale_updates(game, old_scales)
                         game.tick(1)
                         return
 
@@ -232,6 +249,7 @@ class InventoryHandler:
                         names.append(item[ATTR_NAME])
                     if names: game.log('info', Texts.TAKE_STORED_ALSO.format(', '.join(names)))
                 
+                CommonHandler.log_scale_updates(game, old_scales)
                 game.tick(1)
         except ResolutionError as e: game.log('error', str(e))
 
@@ -249,7 +267,12 @@ class InventoryHandler:
                 # Item landet auf aktueller Ebene
                 target['level'] = game.elevation
                 
-                game.log('success', Texts.DROP_SUCCESS.format(item=target[ATTR_NAME]))
+                drop_msg = (
+                    Texts.DROP_ZERO_G_SUCCESS.format(item=target[ATTR_NAME])
+                    if CommonHandler.is_zero_gravity(game)
+                    else Texts.DROP_SUCCESS.format(item=target[ATTR_NAME])
+                )
+                game.log('success', drop_msg)
                 game.tick(1)
         except ResolutionError as e: game.log('error', str(e))
 
@@ -363,6 +386,79 @@ class InventoryHandler:
             game.tick(1)
 
     @staticmethod
+    def _capture_floating_liquid(
+        game: GameState, target: dict[str, Any], container_words: list[str]
+    ) -> None:
+        if not container_words:
+            game.log('error', Texts.TAKE_LIQUID_ZERO_G_HINT.format(item=target[ATTR_NAME]))
+            return
+        container = Resolver.resolve_target(
+            game,
+            Resolver.clean_args(container_words),
+            location_filter=FILTER_INVENTORY,
+            verb='capture_container',
+        )
+        if not container:
+            return
+        if (
+            not any(container is obj for obj in game.objects.values())
+            or container.get('type') != TYPE_CONTAINER
+        ):
+            game.log(
+                'error',
+                Texts.LIQUID_CAPTURE_NOT_CONTAINER.format(target=container[ATTR_NAME]),
+            )
+            return
+        if not container.get('is_open', False):
+            game.log('error', Texts.PUT_CONTAINER_CLOSED.format(target=container[ATTR_NAME]))
+            return
+
+        added_weight = CommonHandler.get_total_weight(game, target)
+        ancestor: dict[str, Any] | None = container
+        visited_ancestors: set[str] = set()
+        while ancestor is not None:
+            anc_id = ancestor.get(ATTR_ID)
+            if not isinstance(anc_id, str) or anc_id in visited_ancestors:
+                break
+            visited_ancestors.add(anc_id)
+            current_load = CommonHandler.get_contained_weight(game, anc_id)
+            explicit_cap = ancestor.get('max_weight', ancestor.get('capacity'))
+            if explicit_cap is not None:
+                max_capacity = float(explicit_cap)
+            elif (
+                ancestor.get('type') == TYPE_CONTAINER
+                and float(ancestor.get(ATTR_WEIGHT, float('inf'))) < float('inf')
+            ):
+                max_capacity = max(10.0, float(ancestor.get(ATTR_WEIGHT, 1.0)) * 10.0)
+            else:
+                max_capacity = float('inf')
+            if current_load + added_weight > max_capacity:
+                game.log(
+                    'error',
+                    Texts.PUT_TOO_HEAVY_FOR_CONTAINER.format(
+                        item=target[ATTR_NAME], target=ancestor[ATTR_NAME]
+                    ),
+                )
+                return
+            parent_id = ancestor.get('location')
+            if not isinstance(parent_id, str) or parent_id not in game.objects:
+                break
+            ancestor = game.objects[parent_id]
+
+        old_scales = CommonHandler.get_scale_ancestors(game, target.get('location'))
+        target['location'] = container[ATTR_ID]
+        target['floating'] = False
+        target['level'] = container.get('level', 0)
+        game.log(
+            'success',
+            Texts.LIQUID_CAPTURE_SUCCESS.format(
+                item=target[ATTR_NAME], container=container[ATTR_NAME]
+            ),
+        )
+        CommonHandler.log_scale_updates(game, old_scales)
+        game.tick(1)
+
+    @staticmethod
     def _find_resource_in_inventory(game: GameState, item_id: str) -> ObjectData | None:
         target = game.objects.get(item_id)
         resource_id = target.get('resource_id', item_id) if target else item_id
@@ -381,6 +477,8 @@ class InventoryHandler:
             return False
         if obj.get('movable') is True:
             return True
+        if obj.get('is_scale'):
+            return False
         if obj.get('linked_exit'):
             return False
         return obj.get('type') not in {TYPE_FIXTURE, TYPE_SURFACE, TYPE_SCENERY}

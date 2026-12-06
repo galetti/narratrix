@@ -9,14 +9,27 @@ from unittest.mock import patch
 from engine.action_dispatcher import ActionDispatcher
 from engine.access import get_exit_doors, is_directly_reachable
 from engine.analysis import validate_quest_state_graph
-from engine.constants import FILTER_ROOM, LOC_INVENTORY, MATTER_LIQUID, TYPE_CONTAINER, TYPE_SURFACE
+from engine.constants import (
+    FILTER_ROOM,
+    LOC_INVENTORY,
+    LOC_VOID,
+    MATTER_LIQUID,
+    STATE_BROKEN,
+    STATE_SABOTAGED,
+    TYPE_CONTAINER,
+    TYPE_SURFACE,
+)
 from engine.game_state import GameState
+from engine.handlers.common import CommonHandler
 from engine.handlers.exploration import ExplorationHandler
 from engine.handlers.inventory import InventoryHandler
 from engine.handlers.mechanics import MechanicsHandler
 from engine.handlers.movement import MovementHandler
 from engine.resolver import Resolver
 from engine.parser.rule_based import RuleBasedParser
+from engine.parser.spacy_parser import SpacyParser
+from engine.schema import ConfigurationError, validate_game_config
+from engine.strings import Texts
 from engine.story_loader import StoryLoader
 from engine.systems.acoustics import AcousticsSystem
 from engine.systems.ai import (
@@ -833,6 +846,635 @@ class PhysicsAndSimulationStressTests(unittest.TestCase):
         )
         ExplorationHandler.look(self.game, ["Präzisionswaage"])
         self.assertIn("3.50 kg", self.game.logs[-1]["text"])
+
+    def test_scale_weight_keys_operators_tolerance_and_schema(self) -> None:
+        MechanicsHandler.put(self.game, ["Bleibarren", "auf", "Präzisionswaage"])
+        for key in ("item", "id", "target", "container"):
+            self.assertTrue(
+                self.game.events.evaluate_condition(
+                    {"type": "scale_weight", key: "test_scale", "value": 2.0}
+                )
+            )
+        self.assertTrue(
+            self.game.events.evaluate_condition(
+                {"type": "scale_weight", "item": "test_scale", "op": ">=", "value": 2.0}
+            )
+        )
+        self.assertTrue(
+            self.game.events.evaluate_condition(
+                {"type": "scale_weight", "item": "test_scale", "op": "<=", "value": 2.0}
+            )
+        )
+        self.assertTrue(
+            self.game.events.evaluate_condition(
+                {"type": "scale_weight", "item": "test_scale", "op": ">", "value": 1.5}
+            )
+        )
+        self.assertTrue(
+            self.game.events.evaluate_condition(
+                {"type": "scale_weight", "item": "test_scale", "op": "<", "value": 2.5}
+            )
+        )
+        self.assertTrue(
+            self.game.events.evaluate_condition(
+                {"type": "scale_weight", "item": "test_scale", "value": 2.05, "tolerance": 0.1}
+            )
+        )
+
+        # Schema validation checks for scale_weight
+        base_cfg = copy.deepcopy(self.game_config)
+        base_cfg["objects"]["test_scale"] = {
+            "id": "test_scale",
+            "name": "Testwaage",
+            "desc": "Waage",
+            "location": self.game.location,
+            "type": TYPE_SURFACE,
+            "is_scale": True,
+        }
+        for bad_cond in (
+            {"type": "scale_weight", "item": "test_scale"},
+            {"type": "scale_weight", "item": "test_scale", "value": True},
+            {"type": "scale_weight", "item": "test_scale", "value": 2.0, "op": "!="},
+            {"type": "scale_weight", "item": "test_scale", "value": 2.0, "tolerance": -0.1},
+        ):
+            cfg = copy.deepcopy(base_cfg)
+            cfg["events"] = [{"id": "bad_scale_evt", "trigger": "condition", "condition": bad_cond, "effects": []}]
+            with self.assertRaises(ConfigurationError):
+                validate_game_config(cfg)
+
+    def test_empty_resource_stack_weighs_zero(self) -> None:
+        self.game.objects["empty_bolts"] = {
+            "id": "empty_bolts",
+            "name": "Schrauben",
+            "desc": "Leerer Vorrat.",
+            "type": "item",
+            "is_resource": True,
+            "count": 0,
+            "location": "test_scale",
+            "weight": 0.5,
+            "level": 0,
+        }
+        self.assertEqual(CommonHandler.get_contained_weight(self.game, "test_scale"), 0.0)
+        self.assertEqual(
+            CommonHandler.get_total_weight(self.game, self.game.objects["empty_bolts"]),
+            0.0,
+        )
+
+    def test_broken_and_sabotaged_scale_behavior(self) -> None:
+        MechanicsHandler.put(self.game, ["Bleibarren", "auf", "Präzisionswaage"])
+        for broken_state in (STATE_BROKEN, STATE_SABOTAGED):
+            self.game.objects["test_scale"]["state"] = broken_state
+            self.assertFalse(
+                self.game.events.evaluate_condition(
+                    {"type": "scale_weight", "item": "test_scale", "value": 2.0}
+                )
+            )
+            ExplorationHandler.look(self.game, ["Präzisionswaage"])
+            self.assertIn(Texts.LOOK_SCALE_DISPLAY_BROKEN, self.game.logs[-1]["text"])
+
+            start = len(self.game.logs)
+            MechanicsHandler.put(self.game, ["Lederbeutel", "auf", "Präzisionswaage"])
+            self.assertIn(
+                Texts.SCALE_DISPLAY_BROKEN.format(scale="Präzisionswaage"),
+                [e["text"] for e in self.game.logs[start:]],
+            )
+            self.game.objects["small_pouch"]["location"] = LOC_INVENTORY
+
+    def test_live_scale_display_on_put_nested_and_take(self) -> None:
+        # 1. Direkt auf Waage legen -> Live-Display
+        start = len(self.game.logs)
+        MechanicsHandler.put(self.game, ["Metallkassette", "auf", "Präzisionswaage"])
+        self.assertIn(
+            Texts.SCALE_DISPLAY_UPDATE.format(scale="Präzisionswaage", weight=1.0),
+            [e["text"] for e in self.game.logs[start:]],
+        )
+        # 2. In verschachtelten Container auf Waage legen -> Live-Display
+        start = len(self.game.logs)
+        MechanicsHandler.put(self.game, ["Bleibarren", "in", "Metallkassette"])
+        self.assertIn(
+            Texts.SCALE_DISPLAY_UPDATE.format(scale="Präzisionswaage", weight=3.0),
+            [e["text"] for e in self.game.logs[start:]],
+        )
+        # 3. Einzelnes Item von Waage nehmen -> Live-Display
+        start = len(self.game.logs)
+        InventoryHandler.take(self.game, ["Bleibarren"])
+        self.assertIn(
+            Texts.SCALE_DISPLAY_UPDATE.format(scale="Präzisionswaage", weight=1.0),
+            [e["text"] for e in self.game.logs[start:]],
+        )
+        # 4. take all nimmt Metallkassette von Waage -> Live-Display 0.00 kg
+        start = len(self.game.logs)
+        InventoryHandler.take(self.game, ["all"])
+        self.assertIn(
+            Texts.SCALE_DISPLAY_UPDATE.format(scale="Präzisionswaage", weight=0.0),
+            [e["text"] for e in self.game.logs[start:]],
+        )
+
+    def test_weigh_command_with_parsers_and_edge_cases(self) -> None:
+        rule_parser = RuleBasedParser(self.game)
+        spacy_parser = SpacyParser(self.game)
+
+        # 1. Einzelobjekt in der Hand abschätzen (2.0 kg -> medium)
+        rule_parser.parse("wiege Bleibarren")
+        self.assertEqual(self.game.objects["lead_ingot"]["location"], LOC_INVENTORY)
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.WEIGH_FEEL_MEDIUM.format(item="Bleibarren"),
+        )
+
+        # 2. Individueller weight_hint hat Vorrang
+        self.game.objects["lead_ingot"]["weight_hint"] = "Verdächtig leicht – vielleicht hohl?"
+        rule_parser.parse("abwägen Bleibarren")
+        self.assertEqual(self.game.logs[-1]["text"], "Verdächtig leicht – vielleicht hohl?")
+        self.game.objects["lead_ingot"].pop("weight_hint", None)
+
+        # 3. Hinweis auf 'lege ... auf ...' bei Waagen-Präposition
+        rule_parser.parse("wiege Bleibarren auf Präzisionswaage")
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.WEIGH_USE_PUT_FOR_SCALE.format(
+                item="Bleibarren", scale="Präzisionswaage"
+            ),
+        )
+
+        # 4. Zwei Objekte vergleichen (Bleibarren 2.0 kg vs Lederbeutel 0.5 kg)
+        rule_parser.parse("wiege Bleibarren gegen Lederbeutel")
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.WEIGH_COMPARE_HEAVIER.format(
+                heavier="Bleibarren", lighter="Lederbeutel"
+            ),
+        )
+
+        # 5. Gleich schwere Objekte (innerhalb Wahrnehmungstoleranz)
+        self.game.objects["small_pouch"]["weight"] = 2.04
+        spacy_parser.parse("wiege Bleibarren gegen Lederbeutel")
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.WEIGH_COMPARE_EQUAL.format(a="Bleibarren", b="Lederbeutel"),
+        )
+
+        # 6. Identisches Objekt vergleichen
+        rule_parser.parse("wiege Bleibarren mit Bleibarren")
+        self.assertEqual(self.game.logs[-1]["text"], Texts.WEIGH_COMPARE_SAME)
+
+        # 7. Flüssigkeit und Waage selbst lassen sich nicht abwägen
+        self.game.objects["raw_acid"]["location"] = LOC_INVENTORY
+        rule_parser.parse("wiege Säurepfütze")
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.WEIGH_LIQUID.format(item="Säurepfütze"),
+        )
+        rule_parser.parse("wiege Präzisionswaage")
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.WEIGH_TOO_HEAVY.format(item="Präzisionswaage"),
+        )
+
+    def test_systemic_gravity_effects_scales_and_weighing(self) -> None:
+        # 1. Schwerelosigkeit (0.0 g)
+        self.game.effects.process({"type": "set_gravity", "value": 0.0})
+        self.assertEqual(self.game.get_room_gravity(), 0.0)
+        self.assertTrue(
+            self.game.events.evaluate_condition({"type": "gravity", "value": 0.0})
+        )
+
+        # Raum-Look zeigt Schwerelosigkeits-Hinweis, Waagen-Look zeigt Zero-G-Display
+        start = len(self.game.logs)
+        ExplorationHandler.look(self.game, [])
+        self.assertIn(Texts.LOOK_ZERO_G, [e["text"] for e in self.game.logs[start:]])
+
+        ExplorationHandler.look(self.game, ["Präzisionswaage"])
+        self.assertIn(Texts.LOOK_SCALE_DISPLAY_ZERO_G, self.game.logs[-1]["text"])
+
+        # Ablegen auf Waage meldet 0.00 kg / Schwerelosigkeit, scale_weight triggert nicht
+        start = len(self.game.logs)
+        MechanicsHandler.put(self.game, ["Bleibarren", "auf", "Präzisionswaage"])
+        self.assertIn(
+            Texts.SCALE_DISPLAY_ZERO_G.format(scale="Präzisionswaage"),
+            [e["text"] for e in self.game.logs[start:]],
+        )
+        self.assertFalse(
+            self.game.events.evaluate_condition(
+                {"type": "scale_weight", "item": "test_scale", "value": 2.0}
+            )
+        )
+        self.assertFalse(
+            self.game.events.evaluate_condition(
+                {"type": "scale_weight", "item": "test_scale", "value": 0.0}
+            )
+        )
+
+        # Hand-Wiegen in Schwerelosigkeit nicht möglich
+        MechanicsHandler.weigh(self.game, ["Lederbeutel"])
+        self.assertEqual(self.game.logs[-1]["text"], Texts.WEIGH_ZERO_G)
+
+        # 2. Reduzierte Schwerkraft (0.5 g): 2.0 kg Masse -> 1.00 kg auf Waage
+        self.game.effects.process({"type": "set_gravity", "value": 0.5})
+        ExplorationHandler.look(self.game, ["Präzisionswaage"])
+        self.assertIn("1.00 kg", self.game.logs[-1]["text"])
+        self.assertTrue(
+            self.game.events.evaluate_condition(
+                {"type": "scale_weight", "item": "test_scale", "value": 1.0}
+            )
+        )
+        # 1.5 kg Kiste wiegt bei 0.5 g gefühlt 0.75 kg -> light (statt medium)
+        self.game.objects["inner_case"]["weight"] = 1.5
+        MechanicsHandler.weigh(self.game, ["Metallkassette"])
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.WEIGH_FEEL_LIGHT.format(item="Metallkassette"),
+        )
+
+        # 3. set_gravity "all" und Persistenz über Save/Load
+        self.game.effects.process({"type": "set_gravity", "room": "all", "value": 0.25})
+        for rid in self.game.rooms:
+            self.assertEqual(self.game.get_room_gravity(rid), 0.25)
+        saved = self.game.serialize_state()
+        restored = GameState(copy.deepcopy(self.game_config), silent=True)
+        restored.deserialize_state(saved)
+        self.assertEqual(restored.get_room_gravity(), 0.25)
+
+        # 4. Schema-Validierung für ungültige gravity / set_gravity
+        base_cfg = copy.deepcopy(self.game_config)
+        bad_room_cfg = copy.deepcopy(base_cfg)
+        bad_room_cfg["rooms"][self.game.location]["gravity"] = -0.5
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_room_cfg)
+
+        bad_eff_cfg = copy.deepcopy(base_cfg)
+        bad_eff_cfg["events"] = [
+            {
+                "id": "bad_grav_eff",
+                "trigger": "manual",
+                "effects": [{"type": "set_gravity", "value": -1.0}],
+            }
+        ]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_eff_cfg)
+
+    def test_zero_g_elevation_drop_and_liquid_lifecycle(self) -> None:
+        # 1. Elevation & Reachability in Zero-G
+        self.game.objects["high_panel"] = {
+            "id": "high_panel",
+            "name": "Wartungsklappe",
+            "desc": "Hoch oben.",
+            "type": "item",
+            "location": self.game.location,
+            "weight": 1.0,
+            "level": 3,
+        }
+        self.assertFalse(is_directly_reachable(self.game, self.game.objects["high_panel"]))
+
+        # Container with liquid: one open, one closed
+        self.game.objects["closed_flask"] = {
+            "id": "closed_flask",
+            "name": "Thermoskanne",
+            "desc": "Dicht verschlossen.",
+            "type": TYPE_CONTAINER,
+            "is_open": False,
+            "location": LOC_INVENTORY,
+            "weight": 0.5,
+            "max_weight": 5.0,
+            "level": 0,
+        }
+        self.game.objects["coolant_drop"] = {
+            "id": "coolant_drop",
+            "name": "Kühlmittel",
+            "desc": "Blaues Kühlmittel.",
+            "type": "item",
+            "matter": MATTER_LIQUID,
+            "location": "closed_flask",
+            "weight": 0.5,
+            "level": 0,
+        }
+        # Open container holding raw_acid
+        self.game.objects["raw_acid"]["location"] = "inner_case"
+
+        # Schwerkraft abschalten -> offener Behälter verliert Flüssigkeit, geschlossener behält sie
+        start = len(self.game.logs)
+        self.game.effects.process({"type": "set_gravity", "value": 0.0})
+        self.assertTrue(is_directly_reachable(self.game, self.game.objects["high_panel"]))
+        self.assertEqual(self.game.objects["raw_acid"]["location"], self.game.location)
+        self.assertTrue(self.game.objects["raw_acid"].get("floating"))
+        self.assertEqual(self.game.objects["coolant_drop"]["location"], "closed_flask")
+        self.assertIn(
+            Texts.LIQUID_FLOAT_ESCAPE.format(item="Säurepfütze", container="Metallkassette"),
+            [e["text"] for e in self.game.logs[start:]],
+        )
+
+        # Geschlossenen Behälter in Zero-G öffnen -> Flüssigkeit entweicht ebenfalls
+        MechanicsHandler.open(self.game, ["Thermoskanne"])
+        self.assertEqual(self.game.objects["coolant_drop"]["location"], self.game.location)
+        self.assertTrue(self.game.objects["coolant_drop"].get("floating"))
+
+        # Schweben zwischen Ebenen ohne Leiter (in Raum ohne up/down-Exit)
+        self.game.rooms[self.game.location]["exits"].pop("up", None)
+        self.game.rooms[self.game.location]["exits"].pop("down", None)
+        start = len(self.game.logs)
+        MovementHandler.handle(self.game, ["up"])
+        self.assertEqual(self.game.elevation, 3)
+        self.assertIn(
+            Texts.MOVE_FLOAT_UP.format(level=3),
+            [e["text"] for e in self.game.logs[start:]],
+        )
+        start = len(self.game.logs)
+        MovementHandler.handle(self.game, ["down"])
+        self.assertEqual(self.game.elevation, 0)
+        self.assertIn(
+            Texts.MOVE_FLOAT_DOWN.format(level=0),
+            [e["text"] for e in self.game.logs[start:]],
+        )
+
+        # Drop in Zero-G schwebt
+        start = len(self.game.logs)
+        InventoryHandler.drop(self.game, ["Bleibarren"])
+        self.assertIn(
+            Texts.DROP_ZERO_G_SUCCESS.format(item="Bleibarren"),
+            [e["text"] for e in self.game.logs[start:]],
+        )
+
+        # Schwebende Flüssigkeit ohne Behälter greifen -> Hinweis
+        InventoryHandler.take(self.game, ["Kühlmittel"])
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.TAKE_LIQUID_ZERO_G_HINT.format(item="Kühlmittel"),
+        )
+
+        # Schwebende Flüssigkeit mit offenem Behälter einfangen ('fange ... mit ...')
+        rule_parser = RuleBasedParser(self.game)
+        rule_parser.parse("fange Kühlmittel mit Thermoskanne")
+        self.assertEqual(self.game.objects["coolant_drop"]["location"], "closed_flask")
+        self.assertFalse(self.game.objects["coolant_drop"].get("floating"))
+        MechanicsHandler.close(self.game, ["Thermoskanne"])
+
+        # Schwerkraft wieder an -> eingefangenes Kühlmittel überlebt, schwebende Säurepfütze geht verloren (Dead Man Walking)
+        start = len(self.game.logs)
+        self.game.effects.process({"type": "set_gravity", "value": 1.0})
+        self.assertEqual(self.game.objects["coolant_drop"]["location"], "closed_flask")
+        self.assertEqual(self.game.objects["raw_acid"]["location"], LOC_VOID)
+        self.assertFalse(self.game.objects["raw_acid"].get("floating"))
+        self.assertIn(
+            Texts.LIQUID_GRAVITY_CRASH.format(item="Säurepfütze"),
+            [e["text"] for e in self.game.logs[start:]],
+        )
+
+    def test_destruction_repair_spilling_fragile_tools_broken_invariants_and_noise(self) -> None:
+        # 1. break_ + fix stellt Original-Beschreibung wieder her; defektes Reparaturwerkzeug abgelehnt
+        self.game.objects["delicate_sensor"] = {
+            "id": "delicate_sensor",
+            "name": "Lasersensor",
+            "desc": "Ein hochpräziser Lasersensor.",
+            "type": "item",
+            "fragile": True,
+            "location": self.game.location,
+            "weight": 0.5,
+            "level": 0,
+        }
+        self.game.objects["repair_wrench"] = {
+            "id": "repair_wrench",
+            "name": "Schraubenschlüssel",
+            "desc": "Robustes Werkzeug.",
+            "type": "item",
+            "is_tool": True,
+            "damage": 10,
+            "location": LOC_INVENTORY,
+            "weight": 1.0,
+            "level": 0,
+        }
+        MechanicsHandler.break_(self.game, ["Lasersensor"])
+        self.assertEqual(self.game.objects["delicate_sensor"]["state"], STATE_BROKEN)
+        self.assertEqual(self.game.objects["delicate_sensor"]["desc"], Texts.BROKEN_DESC)
+
+        MechanicsHandler.fix(self.game, ["Lasersensor", "mit", "Schraubenschlüssel"])
+        self.assertEqual(self.game.objects["delicate_sensor"]["state"], "normal")
+        self.assertEqual(self.game.objects["delicate_sensor"]["desc"], "Ein hochpräziser Lasersensor.")
+
+        self.game.objects["repair_wrench"]["state"] = STATE_BROKEN
+        MechanicsHandler.break_(self.game, ["Lasersensor"])
+        MechanicsHandler.fix(self.game, ["Lasersensor", "mit", "Schraubenschlüssel"])
+        self.assertEqual(self.game.objects["delicate_sensor"]["state"], STATE_BROKEN)
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.TOOL_BROKEN_ERROR.format(tool="Schraubenschlüssel"),
+        )
+        self.game.objects["repair_wrench"]["state"] = "normal"
+
+        # 2. 'gegen' / 'an' löst Raumobjekte via FILTER_RECURSIVE auf + zerbrechliches Werkzeug zerspringt
+        self.game.objects["hard_wall_plate"] = {
+            "id": "hard_wall_plate",
+            "name": "Panzerplatte",
+            "desc": "Massiver Stahl.",
+            "type": "fixture",
+            "toughness": 100,
+            "location": self.game.location,
+            "weight": float("inf"),
+            "level": 0,
+        }
+        self.game.objects["fragile_vial"] = {
+            "id": "fragile_vial",
+            "name": "Glasphiole",
+            "desc": "Dünnes Glas.",
+            "type": "item",
+            "fragile": True,
+            "damage": 1,
+            "location": LOC_INVENTORY,
+            "weight": 0.2,
+            "level": 0,
+        }
+        MechanicsHandler.break_(self.game, ["Glasphiole", "gegen", "Panzerplatte"])
+        self.assertEqual(self.game.objects["fragile_vial"]["state"], STATE_BROKEN)
+
+        # Zerbrechliches Werkzeug zerspringt auch als 'tool' gegen hartes Ziel
+        self.game.objects["fragile_hammer"] = {
+            "id": "fragile_hammer",
+            "name": "Keramikhammer",
+            "desc": "Spröde.",
+            "type": "item",
+            "fragile": True,
+            "damage": 2,
+            "location": LOC_INVENTORY,
+            "weight": 0.8,
+            "level": 0,
+        }
+        MechanicsHandler.break_(self.game, ["Panzerplatte", "mit", "Keramikhammer"])
+        self.assertEqual(self.game.objects["fragile_hammer"]["state"], STATE_BROKEN)
+        self.assertNotEqual(self.game.objects["hard_wall_plate"].get("state"), STATE_BROKEN)
+
+        # 3. Verschlossener Container beim Zerstören: Inhalt fällt heraus, Flüssigkeit versickert, break_drops spawnen
+        self.game.objects["locked_crate"] = {
+            "id": "locked_crate",
+            "name": "Versorgungsbox",
+            "desc": "Eine Holzkiste.",
+            "type": TYPE_CONTAINER,
+            "is_open": False,
+            "is_locked": True,
+            "toughness": 5,
+            "break_drops": ["crate_splinter"],
+            "location": self.game.location,
+            "weight": 10.0,
+            "level": 0,
+        }
+        self.game.objects["crate_splinter"] = {
+            "id": "crate_splinter",
+            "name": "Holzsplitter",
+            "desc": "Scharfer Splitter.",
+            "type": "item",
+            "location": LOC_VOID,
+            "weight": 0.1,
+            "level": 0,
+        }
+        self.game.objects["secret_chip"] = {
+            "id": "secret_chip",
+            "name": "Datenchipsatz",
+            "desc": "Wichtig.",
+            "type": "item",
+            "location": "locked_crate",
+            "weight": 0.1,
+            "level": 0,
+        }
+        self.game.objects["raw_acid"]["location"] = "locked_crate"
+        MechanicsHandler.break_(self.game, ["Versorgungsbox", "mit", "Schraubenschlüssel"])
+        self.assertEqual(self.game.objects["locked_crate"]["state"], STATE_BROKEN)
+        self.assertEqual(self.game.objects["secret_chip"]["location"], self.game.location)
+        self.assertEqual(self.game.objects["crate_splinter"]["location"], self.game.location)
+        self.assertEqual(self.game.objects["raw_acid"]["location"], LOC_VOID)
+
+        # 4. Defekte Tools (Reichweite, Akustik) und defektes Kletterobjekt blockiert
+        self.game.objects["high_item"] = {
+            "id": "high_item",
+            "name": "Deckenkabel",
+            "desc": "Oben.",
+            "type": "item",
+            "location": self.game.location,
+            "weight": 0.5,
+            "level": 2,
+        }
+        self.game.objects["broken_pole"] = {
+            "id": "broken_pole",
+            "name": "Greifstange",
+            "desc": "Verbogen.",
+            "type": "item",
+            "is_tool": True,
+            "reach": 3,
+            "state": STATE_BROKEN,
+            "location": LOC_INVENTORY,
+            "weight": 1.0,
+            "level": 0,
+        }
+        InventoryHandler.take(self.game, ["Deckenkabel", "mit", "Greifstange"])
+        self.assertEqual(self.game.objects["high_item"]["location"], self.game.location)
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.TOOL_BROKEN_ERROR.format(tool="Greifstange"),
+        )
+
+        self.game.objects["broken_glass"] = {
+            "id": "broken_glass",
+            "name": "Lauschglas",
+            "desc": "Gesprungen.",
+            "type": "item",
+            "acoustic_boost": 0.6,
+            "state": STATE_BROKEN,
+            "location": LOC_INVENTORY,
+            "weight": 0.2,
+            "level": 0,
+        }
+        self.assertEqual(self.game.acoustics._player_tool_bonus(), 0.0)
+
+        self.game.objects["broken_ladder"] = {
+            "id": "broken_ladder",
+            "name": "Wartungsleiter",
+            "desc": "Gebrochen.",
+            "type": "fixture",
+            "climbable": True,
+            "target_elevation": 2,
+            "state": STATE_BROKEN,
+            "location": self.game.location,
+            "weight": float("inf"),
+            "level": 0,
+        }
+        MovementHandler.climb(self.game, ["Wartungsleiter"])
+        self.assertEqual(self.game.elevation, 0)
+        self.assertEqual(
+            self.game.logs[-1]["text"],
+            Texts.MOVE_CLIMB_BROKEN.format(target="Wartungsleiter"),
+        )
+
+        # 5. Akustik-Alarm beim Zerstören (hörbarer Guard vs. schallisolierter Raum)
+        audible_guard = {
+            "id": "audible_guard",
+            "name": "Wachdrohne Alpha",
+            "desc": "Patrouille.",
+            "location": "test_chamber",
+            "behavior_id": "guard",
+            "memory": {},
+        }
+        isolated_guard = {
+            "id": "isolated_guard",
+            "name": "Wachdrohne Beta",
+            "desc": "Im Büro.",
+            "location": "soundproof_office",
+            "behavior_id": "guard",
+            "memory": {},
+        }
+        self.game.npcs.extend([audible_guard, isolated_guard])
+        self.game.objects["noise_pot"] = {
+            "id": "noise_pot",
+            "name": "Keramiktopf",
+            "desc": "Laut beim Zerbrechen.",
+            "type": "item",
+            "fragile": True,
+            "break_noise": 0.9,
+            "location": self.game.location,
+            "weight": 1.0,
+            "level": 0,
+        }
+        MechanicsHandler.break_(self.game, ["Keramiktopf"])
+        self.assertEqual(audible_guard["memory"].get("last_noise_loc"), self.game.location)
+        self.assertIsNone(isolated_guard["memory"].get("last_noise_loc"))
+
+        # 6. Schema-Validierung für break_drops / break_noise
+        base_cfg = copy.deepcopy(self.game_config)
+        bad_drops_cfg = copy.deepcopy(base_cfg)
+        bad_drops_cfg["objects"]["central_terminal"]["break_drops"] = ["nonexistent_drop"]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_drops_cfg)
+
+        bad_noise_cfg = copy.deepcopy(base_cfg)
+        bad_noise_cfg["objects"]["central_terminal"]["break_noise"] = -0.2
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_noise_cfg)
+
+    def test_container_scale_immovable_and_take_all_omitted_weight(self) -> None:
+        self.game.objects["container_scale"] = {
+            "id": "container_scale",
+            "name": "Waagschale",
+            "desc": "Eine tiefe Waagschale.",
+            "type": TYPE_CONTAINER,
+            "is_open": True,
+            "is_scale": True,
+            "location": self.game.location,
+            "weight": 5.0,
+            "level": 0,
+        }
+        self.game.objects["heavy_statue"] = {
+            "id": "heavy_statue",
+            "name": "Granitsockel",
+            "desc": "Kein Gewicht definiert.",
+            "type": "item",
+            "location": self.game.location,
+            "level": 0,
+        }
+        InventoryHandler.take(self.game, ["Waagschale"])
+        self.assertEqual(self.game.objects["container_scale"]["location"], self.game.location)
+
+        InventoryHandler.take(self.game, ["all"])
+        self.assertEqual(self.game.objects["heavy_statue"]["location"], self.game.location)
+
+        self.game.objects["container_scale"]["movable"] = True
+        InventoryHandler.take(self.game, ["Waagschale"])
+        self.assertEqual(self.game.objects["container_scale"]["location"], LOC_INVENTORY)
 
     def test_container_capacity_and_liquid_surface_constraints(self) -> None:
         # 25kg Stahlblock passt nicht in 3kg-Lederbeutel

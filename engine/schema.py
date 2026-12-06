@@ -27,6 +27,8 @@ class ConditionDict(TypedDict, total=False):
     op: str
     id: str
     order: str
+    room: str
+    tolerance: float
     # "not" is a reserved keyword in class syntax, accessed via dict syntax at runtime
 
 
@@ -76,6 +78,7 @@ class RoomData(TypedDict, total=False):
     tags: list[str]
     visited: bool
     state: str
+    gravity: float
     _editor: EditorPositionData
 
 
@@ -120,6 +123,11 @@ class ObjectData(TypedDict, total=False):
     behavior: ObjectBehaviorData
     locked_msg: str
     jammed: bool
+    weight_hint: str
+    floating: bool
+    break_drops: list[str]
+    break_noise: float
+    _orig_desc: str
 
 
 class DialogueOptionData(TypedDict, total=False):
@@ -362,12 +370,14 @@ SUPPORTED_CONDITIONS: set[str] = {
     "npc_order",
     "quest_state",
     "stability",
+    "gravity",
     "event_triggered",
     "inventory",
     "all",
     "any",
     "complex",
 }
+VALID_SCALE_WEIGHT_OPS: set[str] = {"==", ">=", "<=", ">", "<"}
 SUPPORTED_EFFECTS: set[str] = {
     "move_npc",
     "teleport_npc",
@@ -380,6 +390,7 @@ SUPPORTED_EFFECTS: set[str] = {
     "receive_item",
     "update_object",
     "damage_stability",
+    "set_gravity",
     "game_over",
     "trigger_event",
     "message",
@@ -481,6 +492,24 @@ def _validate_condition(
             target in object_ids,
             f"{context}: Bedingung 'scale_weight' verweist auf unbekanntes Objekt '{target}'.",
         )
+        value = condition.get("value")
+        _require(
+            "value" in condition and isinstance(value, (int, float)) and not isinstance(value, bool),
+            f"{context}: Bedingung 'scale_weight' benötigt einen numerischen Wert 'value'.",
+        )
+        if "op" in condition:
+            _require(
+                condition.get("op") in VALID_SCALE_WEIGHT_OPS,
+                f"{context}: Bedingung 'scale_weight' hat ungültigen Operator '{condition.get('op')}'.",
+            )
+        if "tolerance" in condition:
+            tolerance = condition.get("tolerance")
+            _require(
+                isinstance(tolerance, (int, float))
+                and not isinstance(tolerance, bool)
+                and tolerance >= 0,
+                f"{context}: Bedingung 'scale_weight' hat ungültige Toleranz '{tolerance}'.",
+            )
     elif condition_type == "quest_state":
         quest_id = condition.get("quest") or condition.get("id")
         _require(
@@ -504,15 +533,60 @@ def _validate_condition(
             condition.get("op") in {"<", "<=", ">", ">=", "==", "!="},
             f"{context}: Bedingung 'stability' hat ungültigen Operator '{condition.get('op')}'.",
         )
+    elif condition_type == "gravity":
+        value = condition.get("value")
+        _require(
+            "value" in condition
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and value >= 0,
+            f"{context}: Bedingung 'gravity' benötigt einen numerischen Wert 'value' >= 0.",
+        )
+        if "op" in condition:
+            _require(
+                condition.get("op") in VALID_SCALE_WEIGHT_OPS,
+                f"{context}: Bedingung 'gravity' hat ungültigen Operator '{condition.get('op')}'.",
+            )
+        if "tolerance" in condition:
+            tolerance = condition.get("tolerance")
+            _require(
+                isinstance(tolerance, (int, float))
+                and not isinstance(tolerance, bool)
+                and tolerance >= 0,
+                f"{context}: Bedingung 'gravity' hat ungültige Toleranz '{tolerance}'.",
+            )
+        if "room" in condition:
+            _require(
+                condition.get("room") in valid_locations,
+                f"{context}: Bedingung 'gravity' verweist auf unbekannten Raum '{condition.get('room')}'.",
+            )
 
 
-def _validate_effect(effect: Any, context: str) -> None:
+def _validate_effect(
+    effect: Any,
+    context: str,
+    room_ids: set[str] | None = None,
+) -> None:
     _require(isinstance(effect, dict), f"{context}: Effekt muss ein Dict sein.")
     effect_type = effect.get("type")
     _require(
         effect_type in SUPPORTED_EFFECTS,
         f"{context}: Unbekannter Effekttyp '{effect_type}'.",
     )
+    if effect_type == "set_gravity":
+        value = effect.get("value")
+        _require(
+            "value" in effect
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and value >= 0,
+            f"{context}: Effekt 'set_gravity' benötigt einen numerischen Wert 'value' >= 0.",
+        )
+        if "room" in effect and effect.get("room") != "all" and room_ids is not None:
+            _require(
+                effect.get("room") in room_ids,
+                f"{context}: Effekt 'set_gravity' verweist auf unbekannten Raum '{effect.get('room')}'.",
+            )
 
 
 def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
@@ -532,6 +606,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         _require(room.get("id") == room_id, f"Raum-Schlüssel und ID weichen ab: '{room_id}'.")
         _require(bool(room.get("name")), f"Raum '{room_id}' hat keinen Namen.")
         _require(isinstance(room.get("exits", {}), dict), f"Raum '{room_id}': exits muss Dict sein.")
+        if "gravity" in room:
+            grav = room.get("gravity")
+            _require(
+                isinstance(grav, (int, float)) and not isinstance(grav, bool) and grav >= 0,
+                f"Raum '{room_id}': 'gravity' muss eine Zahl >= 0 sein.",
+            )
         for direction, target in room.get("exits", {}).items():
             _require(target in room_ids, f"Raum '{room_id}': Exit '{direction}' -> '{target}' fehlt.")
         acoustics = room.get("acoustics")
@@ -590,6 +670,18 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     or climb_target in room_ids,
                     f"Objekt '{object_id}': climb_targets['{dir_key}'] ungültig ('{climb_target}').",
                 )
+        if "break_drops" in obj:
+            drops = obj["break_drops"]
+            _require(
+                isinstance(drops, list) and all(isinstance(d, str) and d in object_ids for d in drops),
+                f"Objekt '{object_id}': break_drops muss eine Liste gültiger Objekt-IDs sein.",
+            )
+        if "break_noise" in obj:
+            noise = obj["break_noise"]
+            _require(
+                isinstance(noise, (int, float)) and not isinstance(noise, bool) and noise >= 0,
+                f"Objekt '{object_id}': break_noise muss eine Zahl >= 0 sein.",
+            )
     for npc in npcs:
         _require(
             isinstance(npc.get("name"), str) and bool(npc.get("name")),
@@ -775,7 +867,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(effects, list):
                 effects = [effects]
             for index, effect in enumerate(effects):
-                _validate_effect(effect, f"Event '{event_id}' {key} #{index}")
+                _validate_effect(effect, f"Event '{event_id}' {key} #{index}", room_ids=room_ids)
 
     combinations = config.get("combinations", [])
     _require(isinstance(combinations, list), "'combinations' muss eine Liste sein.")

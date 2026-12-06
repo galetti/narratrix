@@ -10,6 +10,7 @@ from engine.constants import (
     ACOUSTIC_OPEN_DOOR,
     ATTR_NAME,
     LOC_INVENTORY,
+    STATE_BROKEN,
 )
 from engine.strings import Texts
 
@@ -107,6 +108,8 @@ class AcousticsSystem:
     def _player_tool_bonus(self) -> float:
         best = 0.0
         for obj in self.game.objects.values():
+            if obj.get("state") == STATE_BROKEN:
+                continue
             boost = float(obj.get("acoustic_boost", 0.0))
             if boost <= best:
                 continue

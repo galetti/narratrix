@@ -378,6 +378,14 @@ class GameState:
         with self.lock:
             return self.rooms.get(room_id)
 
+    def get_room_gravity(self, room_id: str | None = None) -> float:
+        """Return effective gravity (in g, >= 0.0) for a room, defaulting to 1.0."""
+        with self.lock:
+            room = self.rooms.get(room_id or self.location)
+            if not room:
+                return 1.0
+            return max(0.0, float(room.get("gravity", 1.0)))
+
     def add_knowledge(self, fact_id: str) -> bool:
         with self.lock:
             if fact_id in self.knowledge:

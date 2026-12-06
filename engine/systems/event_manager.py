@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine.constants import LOC_INVENTORY
+from engine.constants import LOC_INVENTORY, STATE_BROKEN, STATE_SABOTAGED
 from engine.handlers.common import CommonHandler
 from engine.schema import ConditionSpec, EventData
 from engine.strings import Texts
@@ -19,6 +19,20 @@ class EventManager:
         self.events: list[EventData] = []
         self._active_events: set[str] = set()
         self._trigger_depth: int = 0
+
+    @staticmethod
+    def _compare_numeric(actual: float, target: float, op: str, tolerance: float) -> bool:
+        if op == "==":
+            return abs(actual - target) < tolerance
+        if op == ">=":
+            return actual >= target - tolerance
+        if op == "<=":
+            return actual <= target + tolerance
+        if op == ">":
+            return actual > target + tolerance
+        if op == "<":
+            return actual < target - tolerance
+        return False
 
     def load_events(self, events_data: list[EventData]) -> None:
         self.events = events_data
@@ -116,11 +130,33 @@ class EventManager:
                     )
                 result = matches
         elif condition_type == "scale_weight":
-            scale_id = condition.get("item") or condition.get("id")
+            scale_id = (
+                condition.get("item")
+                or condition.get("id")
+                or condition.get("target")
+                or condition.get("container")
+            )
             target_weight = float(condition.get("value", 0.0))
-            if isinstance(scale_id, str) and scale_id in self.game.objects:
-                total_weight = CommonHandler.get_contained_weight(self.game, scale_id)
-                result = abs(total_weight - target_weight) < 1e-3
+            op = str(condition.get("op", "=="))
+            tolerance = float(condition.get("tolerance", 1e-3))
+            scale_obj = self.game.objects.get(scale_id) if isinstance(scale_id, str) else None
+            if (
+                scale_obj is not None
+                and isinstance(scale_id, str)
+                and scale_obj.get("state") not in {STATE_BROKEN, STATE_SABOTAGED}
+                and not CommonHandler.is_zero_gravity(self.game, scale_obj)
+            ):
+                total_weight = CommonHandler.get_scale_measured_weight(self.game, scale_id)
+                result = self._compare_numeric(total_weight, target_weight, op, tolerance)
+        elif condition_type == "gravity":
+            room_id = condition.get("room") or self.game.location
+            current_gravity = self.game.get_room_gravity(
+                room_id if isinstance(room_id, str) else self.game.location
+            )
+            target_gravity = float(condition.get("value", 1.0))
+            op = str(condition.get("op", "=="))
+            tolerance = float(condition.get("tolerance", 1e-3))
+            result = self._compare_numeric(current_gravity, target_gravity, op, tolerance)
         elif condition_type == "npc_state":
             npc_id = condition.get("npc")
             npc = next(

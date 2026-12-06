@@ -276,7 +276,7 @@ ITEMS: dict[str, ObjectData] = {
         "location": "vault_room",
         "type": TYPE_SURFACE,
         "is_scale": True,
-        ATTR_WEIGHT: 50.0,
+        ATTR_WEIGHT: float("inf"),
     },
     "resonance_vault": {
         ATTR_ID: "resonance_vault",

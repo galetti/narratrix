@@ -109,12 +109,15 @@ class MechanicsHandler:
                     break
                 ancestor = game.objects[parent_id]
 
+            old_scales = CommonHandler.get_scale_ancestors(game, item.get("location"))
             item["location"] = target[ATTR_ID]
             item["level"] = target.get("level", 0)
             game.log(
                 "success",
                 Texts.PUT_SUCCESS.format(item=item[ATTR_NAME], target=target[ATTR_NAME]),
             )
+            new_scales = CommonHandler.get_scale_ancestors(game, target[ATTR_ID])
+            CommonHandler.log_scale_updates(game, old_scales + new_scales)
             game.tick(1)
         except ResolutionError as exc:
             game.log("error", str(exc))
@@ -221,6 +224,8 @@ class MechanicsHandler:
 
             target["is_open"] = True
             game.log("success", Texts.OPEN_SUCCESS.format(target=target[ATTR_NAME]))
+            if CommonHandler.is_zero_gravity(game, target):
+                CommonHandler.release_liquids_from_container(game, target)
             contents = [
                 obj[ATTR_NAME]
                 for obj in game.objects.values()
@@ -287,7 +292,9 @@ class MechanicsHandler:
             target_is_door = bool(target.get("linked_exit"))
 
             if tool_words:
-                tool_filter = FILTER_ROOM if separator == "in" else FILTER_INVENTORY
+                tool_filter = (
+                    FILTER_RECURSIVE if separator in {"in", "an", "gegen"} else FILTER_INVENTORY
+                )
                 tool = Resolver.resolve_target(
                     game, tool_words, location_filter=tool_filter, verb="break_tool"
                 )
@@ -297,36 +304,63 @@ class MechanicsHandler:
                     return game.log("error", reach_error(game, tool))
                 if tool is target or tool.get(ATTR_ID) == target.get(ATTR_ID):
                     return game.log("error", Texts.PUT_PHYSICALLY_IMPOSSIBLE)
+                if tool.get("state") == STATE_BROKEN:
+                    return game.log(
+                        "error", Texts.TOOL_BROKEN_ERROR.format(tool=tool[ATTR_NAME])
+                    )
 
                 result = game.perform_combine(
                     " ".join(target_words), " ".join(tool_words), verb="break"
                 )
                 if result.success:
                     game.log("success", result.message)
+                    game.ai.notify_noise(game.location, float(target.get("break_noise", 0.9)))
                     game.tick(1)
                     return
                 if result.code == "not_reachable":
                     return game.log("error", result.message)
 
                 if target_is_npc or target_is_door:
-                    game.log(
-                        "info",
-                        Texts.BREAK_TOOL_NOT_STRONG.format(
-                            tool=tool[ATTR_NAME], target=target[ATTR_NAME]
-                        ),
-                    )
+                    if tool in game.objects.values() and tool.get("fragile", False):
+                        MechanicsHandler._break_object(game, tool)
+                        game.log(
+                            "info",
+                            Texts.BREAK_TOOL_SHATTERED.format(
+                                tool=tool[ATTR_NAME], target=target[ATTR_NAME]
+                            ),
+                        )
+                        game.ai.notify_noise(game.location, float(tool.get("break_noise", 0.8)))
+                        game.tick(1)
+                    else:
+                        game.log(
+                            "info",
+                            Texts.BREAK_TOOL_NOT_STRONG.format(
+                                tool=tool[ATTR_NAME], target=target[ATTR_NAME]
+                            ),
+                        )
                     return
 
                 tool_damage = float(tool.get("damage", 0))
                 target_toughness = float(target.get("toughness", float("inf")))
                 if target.get("fragile", False) or tool_damage >= target_toughness:
-                    MechanicsHandler._mark_broken(target)
+                    MechanicsHandler._break_object(game, target)
                     game.log(
                         "success",
                         Texts.BREAK_WITH_TOOL_SUCCESS.format(
                             tool=tool[ATTR_NAME], target=target[ATTR_NAME]
                         ),
                     )
+                    game.ai.notify_noise(game.location, float(target.get("break_noise", 0.9)))
+                    game.tick(1)
+                elif tool in game.objects.values() and tool.get("fragile", False):
+                    MechanicsHandler._break_object(game, tool)
+                    game.log(
+                        "info",
+                        Texts.BREAK_TOOL_SHATTERED.format(
+                            tool=tool[ATTR_NAME], target=target[ATTR_NAME]
+                        ),
+                    )
+                    game.ai.notify_noise(game.location, float(tool.get("break_noise", 0.8)))
                     game.tick(1)
                 else:
                     game.log(
@@ -342,11 +376,12 @@ class MechanicsHandler:
                 return
 
             if target.get("fragile", False) or target.get("toughness", float("inf")) == 0:
-                MechanicsHandler._mark_broken(target)
+                MechanicsHandler._break_object(game, target)
                 game.log(
                     "success",
                     Texts.BREAK_BARE_HANDS_SUCCESS.format(target=target[ATTR_NAME]),
                 )
+                game.ai.notify_noise(game.location, float(target.get("break_noise", 0.5)))
                 game.tick(1)
             else:
                 game.log("info", Texts.BREAK_NEED_TOOL)
@@ -381,10 +416,18 @@ class MechanicsHandler:
                 tool = Resolver.resolve_target(
                     game, tool_words, location_filter=FILTER_INVENTORY, verb="fix_tool"
                 )
-                has_tool = bool(tool and tool.get("is_tool"))
+                if not tool:
+                    return
+                if tool.get("state") == STATE_BROKEN:
+                    return game.log(
+                        "error", Texts.TOOL_BROKEN_ERROR.format(tool=tool[ATTR_NAME])
+                    )
+                has_tool = bool(tool.get("is_tool"))
             else:
                 has_tool = any(
-                    obj.get("is_tool") and CommonHandler.is_held_by_player(game, obj)
+                    obj.get("is_tool")
+                    and obj.get("state") != STATE_BROKEN
+                    and CommonHandler.is_held_by_player(game, obj)
                     for obj in game.objects.values()
                 )
             if not has_tool:
@@ -392,6 +435,8 @@ class MechanicsHandler:
 
             target["state"] = STATE_NORMAL
             target["name"] = target["name"].removeprefix(Texts.BROKEN_PREFIX)
+            if "_orig_desc" in target:
+                target["desc"] = target.pop("_orig_desc")
             game.log("success", Texts.FIX_SUCCESS.format(target=target[ATTR_NAME]))
             game.tick(5)
         except ResolutionError as exc:
@@ -422,7 +467,7 @@ class MechanicsHandler:
             tool, target, target_words, tool_words = second, first, first_words, second_words
         else:
             return False
-        if not CommonHandler.is_held_by_player(game, tool):
+        if not CommonHandler.is_held_by_player(game, tool) or tool.get("state") == STATE_BROKEN:
             return False
         from engine.handlers.inventory import InventoryHandler
 
@@ -436,7 +481,211 @@ class MechanicsHandler:
         return True
 
     @staticmethod
+    def _check_heftable(game: GameState, target: dict[str, Any]) -> bool:
+        if not any(target is obj for obj in game.objects.values()):
+            game.log("error", Texts.WEIGH_ONLY_OBJECTS)
+            return False
+        if not is_directly_reachable(game, target):
+            game.log("error", reach_error(game, target))
+            return False
+        if target.get(ATTR_MATTER) == MATTER_LIQUID:
+            game.log("error", Texts.WEIGH_LIQUID.format(item=target[ATTR_NAME]))
+            return False
+
+        from engine.handlers.inventory import InventoryHandler
+
+        if (
+            not InventoryHandler._is_takeable(target)
+            or target.get(ATTR_WEIGHT, float("inf")) == float("inf")
+            or CommonHandler.get_total_weight(game, target) == float("inf")
+        ):
+            game.log("error", Texts.WEIGH_TOO_HEAVY.format(item=target[ATTR_NAME]))
+            return False
+        return True
+
+    @staticmethod
+    def weigh(game: GameState, args: list[str]) -> None:
+        """Schätzt das gefühlte Gewicht eines Objekts in der Hand oder vergleicht zwei Objekte."""
+        if game.hidden_in:
+            return game.log("error", Texts.ERR_HIDDEN)
+        if not args:
+            return game.log("error", Texts.WEIGH_MISSING_TARGET)
+
+        scale_preps = {"auf", "on", "in", "into"}
+        scale_idx = next((i for i, word in enumerate(args) if word.lower() in scale_preps), None)
+        try:
+            if scale_idx is not None:
+                first_words = Resolver.clean_args(args[:scale_idx])
+                second_words = Resolver.clean_args(args[scale_idx + 1 :])
+                if not first_words or not second_words:
+                    return game.log("error", Texts.WEIGH_MISSING_TARGET)
+                first = Resolver.resolve_target(
+                    game, first_words, location_filter=FILTER_RECURSIVE, verb="weigh"
+                )
+                second = Resolver.resolve_target(
+                    game, second_words, location_filter=FILTER_RECURSIVE, verb="weigh"
+                )
+                if not first or not second:
+                    return
+                if second.get("is_scale"):
+                    return game.log(
+                        "info",
+                        Texts.WEIGH_USE_PUT_FOR_SCALE.format(
+                            item=first[ATTR_NAME], scale=second[ATTR_NAME]
+                        ),
+                    )
+                return game.log("error", Texts.WEIGH_MISSING_TARGET)
+
+            gravity = game.get_room_gravity(game.location)
+            if gravity <= CommonHandler.ZERO_G_EPSILON:
+                return game.log("info", Texts.WEIGH_ZERO_G)
+
+            compare_seps = {"gegen", "und", "mit", "versus", "vs", "and", "with", "against"}
+            comp_idx = next((i for i, word in enumerate(args) if word.lower() in compare_seps), None)
+            if comp_idx is not None:
+                first_words = Resolver.clean_args(args[:comp_idx])
+                second_words = Resolver.clean_args(args[comp_idx + 1 :])
+                if not first_words or not second_words:
+                    return game.log("error", Texts.WEIGH_MISSING_TARGET)
+                first = Resolver.resolve_target(
+                    game, first_words, location_filter=FILTER_RECURSIVE, verb="weigh"
+                )
+                second = Resolver.resolve_target(
+                    game, second_words, location_filter=FILTER_RECURSIVE, verb="weigh"
+                )
+                if not first or not second:
+                    return
+                if not MechanicsHandler._check_heftable(game, first):
+                    return
+                if not MechanicsHandler._check_heftable(game, second):
+                    return
+                if first[ATTR_ID] == second[ATTR_ID]:
+                    return game.log("info", Texts.WEIGH_COMPARE_SAME)
+
+                w1 = CommonHandler.get_total_weight(game, first) * gravity
+                w2 = CommonHandler.get_total_weight(game, second) * gravity
+                tolerance = max(0.05, 0.05 * max(w1, w2))
+                if abs(w1 - w2) <= tolerance:
+                    return game.log(
+                        "info",
+                        Texts.WEIGH_COMPARE_EQUAL.format(
+                            a=first[ATTR_NAME], b=second[ATTR_NAME]
+                        ),
+                    )
+                if w1 > w2:
+                    return game.log(
+                        "info",
+                        Texts.WEIGH_COMPARE_HEAVIER.format(
+                            heavier=first[ATTR_NAME], lighter=second[ATTR_NAME]
+                        ),
+                    )
+                return game.log(
+                    "info",
+                    Texts.WEIGH_COMPARE_HEAVIER.format(
+                        heavier=second[ATTR_NAME], lighter=first[ATTR_NAME]
+                    ),
+                )
+
+            clean_args = Resolver.clean_args(args)
+            if not clean_args:
+                return game.log("error", Texts.WEIGH_MISSING_TARGET)
+            target = Resolver.resolve_target(
+                game, clean_args, location_filter=FILTER_RECURSIVE, verb="weigh"
+            )
+            if not target:
+                return
+            if not MechanicsHandler._check_heftable(game, target):
+                return
+
+            hint = target.get("weight_hint")
+            if isinstance(hint, str) and hint.strip():
+                return game.log("info", hint)
+
+            felt_weight = CommonHandler.get_total_weight(game, target) * gravity
+            if felt_weight < 0.25:
+                template = Texts.WEIGH_FEEL_FEATHER
+            elif felt_weight < 1.0:
+                template = Texts.WEIGH_FEEL_LIGHT
+            elif felt_weight < 3.0:
+                template = Texts.WEIGH_FEEL_MEDIUM
+            elif felt_weight < 10.0:
+                template = Texts.WEIGH_FEEL_HEAVY
+            else:
+                template = Texts.WEIGH_FEEL_VERY_HEAVY
+            game.log("info", template.format(item=target[ATTR_NAME]))
+        except ResolutionError as exc:
+            game.log("error", str(exc))
+
+    @staticmethod
+    def _break_object(game: GameState, target: dict[str, Any]) -> None:
+        old_scales = CommonHandler.get_scale_ancestors(game, target.get("location"))
+        if target.get("is_scale") and target not in old_scales:
+            old_scales.append(target)
+
+        MechanicsHandler._mark_broken(target)
+        room_id = CommonHandler.get_entity_room_id(game, target)
+        level = int(target.get("level", game.elevation))
+        target_id = target.get(ATTR_ID)
+
+        if (
+            isinstance(target_id, str)
+            and target.get("type") == TYPE_CONTAINER
+            and not target.get("linked_exit")
+        ):
+            target["is_locked"] = False
+            target["is_open"] = True
+            if CommonHandler.is_zero_gravity(game, target):
+                CommonHandler.release_liquids_from_container(game, target)
+            else:
+                for obj in game.objects.values():
+                    if (
+                        obj.get("location") == target_id
+                        and obj.get(ATTR_MATTER) == MATTER_LIQUID
+                    ):
+                        obj["location"] = LOC_VOID
+                        obj["floating"] = False
+                        if room_id == game.location:
+                            game.log(
+                                "info",
+                                Texts.BREAK_LIQUID_SPILLED.format(
+                                    item=obj[ATTR_NAME], container=target[ATTR_NAME]
+                                ),
+                            )
+
+            released_names: list[str] = []
+            for obj in game.objects.values():
+                if obj.get("location") == target_id:
+                    obj["location"] = room_id
+                    obj["level"] = level
+                    released_names.append(obj[ATTR_NAME])
+            if released_names and room_id == game.location:
+                game.log(
+                    "info",
+                    Texts.BREAK_CONTAINER_CONTENTS.format(
+                        container=target[ATTR_NAME], contents=", ".join(released_names)
+                    ),
+                )
+
+        drop_names: list[str] = []
+        for drop_id in target.get("break_drops", []):
+            drop_obj = game.objects.get(drop_id)
+            if drop_obj is not None and drop_obj.get("location") == LOC_VOID:
+                drop_obj["location"] = room_id
+                drop_obj["level"] = level
+                drop_names.append(drop_obj[ATTR_NAME])
+        if drop_names and room_id == game.location:
+            game.log(
+                "info",
+                Texts.BREAK_DROPS_SPAWNED.format(
+                    target=target[ATTR_NAME], drops=", ".join(drop_names)
+                ),
+            )
+
+        CommonHandler.log_scale_updates(game, old_scales)
+
+    @staticmethod
     def _mark_broken(target: dict[str, Any]) -> None:
+        target.setdefault("_orig_desc", target.get("desc", ""))
         target["state"] = STATE_BROKEN
         if not target["name"].startswith(Texts.BROKEN_PREFIX):
             target["name"] = f"{Texts.BROKEN_PREFIX}{target['name']}"

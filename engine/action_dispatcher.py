@@ -38,13 +38,14 @@ class ActionDispatcher:
         'listen': ExplorationHandler.listen, 'lausche': ExplorationHandler.listen, 'horche': ExplorationHandler.listen, 'hear': ExplorationHandler.listen,
         
         # Inventory
-        'take': InventoryHandler.take, 'get': InventoryHandler.take, 'nimm': InventoryHandler.take,
+        'take': InventoryHandler.take, 'get': InventoryHandler.take, 'nimm': InventoryHandler.take, 'fange': InventoryHandler.take, 'catch': InventoryHandler.take,
         'drop': InventoryHandler.drop,
         'give': InventoryHandler.give, 'gib': InventoryHandler.give,
         'inv': InventoryHandler.inventory, 'i': InventoryHandler.inventory, 'inventory': InventoryHandler.inventory,
         
         # Mechanics
         'put': MechanicsHandler.put,
+        'weigh': MechanicsHandler.weigh, 'wiege': MechanicsHandler.weigh, 'wiegen': MechanicsHandler.weigh, 'abwägen': MechanicsHandler.weigh,
         'use': MechanicsHandler.use, 'combine': MechanicsHandler.use,
         'open': MechanicsHandler.open,
         'close': MechanicsHandler.close,

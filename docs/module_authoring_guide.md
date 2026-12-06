@@ -123,6 +123,7 @@ Dictionary keys **must** match `room["id"]`. Every exit target must exist in `ro
 | `acoustics` | `dict[str, float \| dict]` | Optional per-direction sound transmission (`0.0`–`1.0`) or `{"transmission": 0.1, "direction_text": "..."}` (e.g. for `up`/`down` ceiling/floor sound). |
 | `climb_targets` | `dict[str, str]` | Optional mapping `object_id -> target_room_id` when climbing a fixture leads to another room. |
 | `tags` | `list[str]` | Tags used by `links` (`to_chapter_tag`). |
+| `gravity` | `float` | Optional room gravity in `g` (`>= 0.0`, default `1.0`). `0.0` disables normal scales and hand-weighing. |
 | `img` | `str` | Optional scene image key. |
 
 > [!IMPORTANT]
@@ -145,7 +146,8 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `type` | `str` | `"item"` | `"item"`, `"container"`, `"surface"`, `"fixture"` (fixed interactive), or `"scenery"` (hidden from ground item list). |
 | `desc` | `str` | — | Inspection text (`schaue <obj>`). |
 | `state` | `str` | `"normal"` | `"normal"`, `"sabotaged"`, or `"broken"`. |
-| `weight` | `float` | `0.0` | Weight in kg (nested containers sum recursively via `get_total_weight`). |
+| `weight` | `float` | `inf` (omitted) | Weight in kg (nested containers sum recursively via `get_total_weight`). Omitting `weight` prevents `take`. |
+| `weight_hint` | `str` | — | Optional custom qualitative hint returned by `wiege <obj>` instead of generic weight tiers. |
 | `max_weight` / `capacity` | `float` | — | Optional weight limit for containers/surfaces. |
 | `matter` | `str` | `"solid"` | `"solid"`, `"liquid"`, or `"gas"`. Liquids cannot be taken bare-handed or placed on surfaces. |
 | `temp` | `float` | `20` | Temperature in °C (cools/warms toward 20 °C on ticks). |
@@ -176,11 +178,36 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `acoustic_boost` | `float` | Listening amplification bonus when used as a tool (e.g. `lausche an tür mit glas`). |
 | `behavior` | `dict` | Autonomous object behavior, e.g. `{"type": "random_open_close", "chance": 20}`. |
 
-### Resources, Scales & Durability
+### Resources, Scales & Gravity
 
-- **Stackable resources**: Give each stack a unique `id` (e.g. `scrap_1`, `scrap_2`) and a shared `"resource_id": "scrap_metal"`, `"is_resource": True`, `"count": 2`.
-- **Scales**: Set `"is_scale": True` and `"type": "surface"` (or `"container"`); combine with `"scale_weight"` event conditions.
-- **Durability**: `damage` (tool strength), `toughness` (resistance to `break`), `fragile: bool`, `usable: bool`, `movable: bool`.
+- **Stackable resources**: Give each stack a unique `id` (e.g. `scrap_1`, `scrap_2`) and a shared `"resource_id": "scrap_metal"`, `"is_resource": True`, `"count": 2`. Empty stacks (`count == 0`) contribute `0.0 kg`.
+- **Scales (`is_scale: True`)**: Set `"is_scale": True` and `"type": "surface"` (or `"container"`); combine with `"scale_weight"` event conditions. Scales are immovable by default (unless `"movable": True`), report live display updates on `put`/`take`, and stop working when `state` is `"broken"` or `"sabotaged"` or when room `gravity == 0.0` (measured weight equals `mass * room.gravity`).
+- **Qualitative Hand-Weighing (`wiege`/`weigh`)**: Estimates a liftable object's felt weight (`mass * gravity`, or custom `weight_hint`) or compares two objects (`wiege A gegen B`). Exact measurements require `lege <item> auf <waage>`.
+- **Systemic Gravity & Zero-G**: Rooms default to `"gravity": 1.0` and can be changed via `set_gravity`. At `gravity == 0.0`, all unblocked elevations in the room are directly reachable (`hoch`/`runter` float between levels), `drop` leaves items floating, and `MATTER_LIQUID` objects in open containers escape into the room (`floating: True`)—players can recapture them via `fange <liquid> mit <open_container>`, whereas restoring gravity while a liquid is floating permanently destroys it (`LOC_VOID`).
+
+```python
+{
+    "id": "zero_g_calibration_lock",
+    "trigger": "condition",
+    "condition": {"type": "scale_weight", "item": "precision_scale", "op": ">=", "value": 2.0},
+    "effects": [{"type": "set_gravity", "room": "lab_bay", "value": 0.0}],
+}
+```
+
+### Durability & Destruction
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `damage` | `int` | Tool breaking strength against `toughness`. |
+| `toughness` | `int` | Resistance to generic `break_` (default `inf`; `0` breaks bare-handed). |
+| `fragile` | `bool` | Breaks bare-handed; also shatters if used as a tool against a tougher target, door, or NPC. |
+| `break_drops` | `list[str]` | Object IDs in `LOC_VOID` spawned into the room when the object breaks. |
+| `break_noise` | `float` | Acoustic alert volume emitted via `AcousticsSystem` to nearby `guard` NPCs (default `0.9` with tool / `0.5` bare-handed). |
+| `usable` / `movable` | `bool` | Overrides usability or takeability (`movable: True` allows taking scales/surfaces). |
+
+- Breaking a container unlocks/opens it and spills its contents into the room (liquids spill to `LOC_VOID` in `>0g` or float in `0g`).
+- `fix` restores the original description (`_orig_desc`) alongside `state = "normal"`.
+- `STATE_BROKEN` disables tools (repair, `reach`, `acoustic_boost`), `climbable` fixtures, and scales.
 
 ---
 
@@ -343,7 +370,8 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"item_location"` | `item: str`, `location: str` | Object is at `location`. |
 | `"inventory"` | `item: str` | Shorthand for `item` in `"inventory"`. |
 | `"object_state"` | `item` (or `id`), optional `state`, `is_open`, `is_locked` | Matches object properties. |
-| `"scale_weight"` | `item` (or `id`), `value: float` | Contained weight on scale equals `value` (±0.001 kg). |
+| `"scale_weight"` | `item` / `id` / `target` / `container`, `value: float`, optional `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares measured weight (`mass * room.gravity`) on an operational non-zero-G scale against `value` (default `op="=="`, `tolerance=0.001` kg). |
+| `"gravity"` | `value: float`, optional `room: str`, `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares room gravity (default current room) against `value`. |
 | `"npc_state"` | `npc: str`, `state: str` | NPC's `state` equals `state`. |
 | `"npc_location"` | `npc: str`, `location: str` | NPC is in `location`. |
 | `"npc_order"` | `npc: str`, `order: str \| None` | NPC's `active_order["type"]` equals `order`. |
@@ -364,6 +392,7 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"spawn_item"` / `"receive_item"` | `item` (or `item_id`), optional `location` (default `"inventory"`) | Moves existing item to `location`. |
 | `"update_object"` | `target`, `updates: dict` | Merges `updates` into an object or NPC dict. |
 | `"damage_stability"` | `value: float` | Subtracts from `game.stability`. |
+| `"set_gravity"` | `value: float`, optional `room: str \| "all"` | Sets room gravity (`>= 0.0`) for `room` (default current room) or `"all"`. |
 | `"game_over"` | `reason: str` | Logs alarm and sets `game.game_over = True`. |
 | `"trigger_event"` | `id: str` | Executes a manual/other event by ID. |
 | `"message"` | `message: str`, optional `log_type` (default `"info"`) | Logs a message. |

@@ -54,6 +54,8 @@ def is_directly_reachable(
     if root_loc != game.location:
         if not is_connecting_door(game, top_entity, game.location):
             return False
+    if game.get_room_gravity(game.location) <= 1e-6:
+        return True
     level = int(top_entity.get("level", entity.get("level", 0)))
     if level < game.elevation:
         return allow_below

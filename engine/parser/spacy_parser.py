@@ -40,7 +40,7 @@ class SpacyParser:
         
         # Inventory
         "nehmen": "take", "aufheben": "take", "greifen": "take", "einstecken": "take", "schnappen": "take",
-        "tragen": "take", "behalten": "take",
+        "tragen": "take", "behalten": "take", "fangen": "take", "auffangen": "take", "einfangen": "take", "catch": "take", "capture": "take",
         "ablegen": "drop", "fallenlassen": "drop", "hinlegen": "drop", "wegwerfen": "drop", "lassen": "drop",
         "geben": "give", "reichen": "give", "schenken": "give", "überreichen": "give", "händigen": "give",
         
@@ -49,6 +49,7 @@ class SpacyParser:
         "öffnen": "open", "aufmachen": "open",
         "schließen": "close", "zumachen": "close", 
         "legen": "put", "stecken": "put", "tun": "put", "platzieren": "put", "stellen": "put", "packen": "put",
+        "wiegen": "weigh", "wiege": "weigh", "abwiegen": "weigh", "abwägen": "weigh", "weigh": "weigh", "heft": "weigh",
         "brechen": "break", "zerstören": "break", "zerschlagen": "break", "einschlagen": "break", "aufbrechen": "break", "treten": "break",
         "reparieren": "fix", "flicken": "fix", "heilen": "fix", "montieren": "fix",
         "warten": "wait", "ruhen": "wait", "schlafen": "wait",

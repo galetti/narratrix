@@ -13,6 +13,7 @@ from engine.constants import (
     ATTR_ID,
     ATTR_NAME,
     FILTER_ROOM,
+    STATE_BROKEN,
     TYPE_CONTAINER,
     TYPE_SCENERY,
 )
@@ -125,6 +126,11 @@ class MovementHandler:
                 game.log('location', game.rooms[target_id][ATTR_NAME])
                 desc = game.render_room_desc(target_id)
                 game.log('story', desc)
+                gravity = game.get_room_gravity(target_id)
+                if gravity <= CommonHandler.ZERO_G_EPSILON:
+                    game.log('info', Texts.LOOK_ZERO_G)
+                elif abs(gravity - 1.0) > 1e-3:
+                    game.log('info', Texts.LOOK_GRAVITY_INFO.format(gravity=gravity))
                 
                 visible_exits = [k for k in game.rooms[target_id].get('exits', {}).keys()]
                 exit_names = [Texts.direction_name(d) for d in visible_exits]
@@ -138,6 +144,8 @@ class MovementHandler:
             climbables = MovementHandler._find_upward_climbables(game)
             if climbables:
                 MovementHandler._climb_target(game, climbables[0])
+            elif CommonHandler.is_zero_gravity(game):
+                MovementHandler._float_vertical(game, direction="up")
             elif game.elevation > 0:
                 game.log('error', Texts.MOVE_CLIMB_ALREADY_UP)
             else:
@@ -155,6 +163,39 @@ class MovementHandler:
                 game.log('error', Texts.MOVE_NO_WAY.format(target=target_dir))
 
     @staticmethod
+    def _room_elevation_levels(game: GameState, room_id: str) -> list[int]:
+        levels: set[int] = {0}
+        for obj in game.objects.values():
+            if obj.get("location") != room_id:
+                continue
+            levels.add(int(obj.get("level", 0)))
+            target_elev = obj.get("target_elevation")
+            if isinstance(target_elev, (int, float)) and not isinstance(target_elev, bool):
+                levels.add(int(target_elev))
+        for npc in game.npcs:
+            if npc.get("location") == room_id:
+                levels.add(int(npc.get("level", 0)))
+        return sorted(levels)
+
+    @staticmethod
+    def _float_vertical(game: GameState, direction: str) -> None:
+        levels = MovementHandler._room_elevation_levels(game, game.location)
+        if direction == "up":
+            higher = [lvl for lvl in levels if lvl > game.elevation]
+            if not higher:
+                game.log('error', Texts.MOVE_CLIMB_ALREADY_UP)
+                return
+            game.elevation = higher[0]
+            game.log('success', Texts.MOVE_FLOAT_UP.format(level=game.elevation))
+        else:
+            lower = [lvl for lvl in levels if lvl < game.elevation]
+            new_level = lower[-1] if lower else 0
+            game.elevation = new_level
+            game.log('success', Texts.MOVE_FLOAT_DOWN.format(level=new_level))
+        MovementHandler._list_room_items(game, game.location)
+        game.tick(1)
+
+    @staticmethod
     def _find_upward_climbables(game: GameState) -> list[ObjectData]:
         """Return reachable climbable objects leading above the player's current elevation."""
         current_room = game.rooms.get(game.location, {})
@@ -162,6 +203,8 @@ class MovementHandler:
         candidates: list[ObjectData] = []
         for obj in game.objects.values():
             if obj.get("location") != game.location or not obj.get(ATTR_CLIMBABLE, False):
+                continue
+            if obj.get("state") == STATE_BROKEN:
                 continue
             if not is_directly_reachable(game, obj, upward_reach=1):
                 continue
@@ -180,6 +223,9 @@ class MovementHandler:
             return
         if not target.get(ATTR_CLIMBABLE, False):
             game.log('info', Texts.MOVE_CLIMB_CANNOT.format(target=target[ATTR_NAME]))
+            return
+        if target.get("state") == STATE_BROKEN:
+            game.log('error', Texts.MOVE_CLIMB_BROKEN.format(target=target[ATTR_NAME]))
             return
 
         if 'target_elevation' in target:
@@ -263,6 +309,9 @@ class MovementHandler:
         # "Climb down" logic (mit oder ohne Nennung der Leiter)
         if has_down and (not object_args or game.elevation > 0):
             if game.elevation > 0:
+                if CommonHandler.is_zero_gravity(game):
+                    MovementHandler._float_vertical(game, direction="down")
+                    return
                 game.elevation = 0
                 game.log('success', Texts.MOVE_CLIMB_DOWN)
                 MovementHandler._list_room_items(game, game.location)
@@ -279,6 +328,8 @@ class MovementHandler:
             climbables = MovementHandler._find_upward_climbables(game)
             if climbables:
                 MovementHandler._climb_target(game, climbables[0])
+            elif CommonHandler.is_zero_gravity(game):
+                MovementHandler._float_vertical(game, direction="up")
             elif game.elevation > 0:
                 game.log('error', Texts.MOVE_CLIMB_ALREADY_UP)
             else:

@@ -7,7 +7,7 @@ gegen denselben Datenvertrag validiert.
 
 ## Installation und Start
 
-Voraussetzung ist Python 3.9 oder neuer.
+Voraussetzung ist Python 3.10 oder neuer.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -98,7 +98,7 @@ Unterstützte Effekte sind unter anderem:
 
 - `message`, `learn`, `receive_item`, `update_object`
 - `move_npc`, `teleport_npc`, `set_npc_state`
-- `trigger_event`, `damage_stability`, `game_over`
+- `trigger_event`, `damage_stability`, `set_gravity`, `game_over`
 - `quest_start`, `quest_update`, `quest_complete`, `quest_fail`
 - `load_chapter`
 
@@ -118,15 +118,23 @@ Beispiel:
 Quest-Stages sind Ganzzahlen. Abschluss und Fehlschlag werden explizit über
 `quest_complete` beziehungsweise `quest_fail` ausgelöst.
 
+## Physik, Schwerkraft & Zerstörung
+
+- **Waagen & Abwägen:** Objekte mit `is_scale: True` messen das Auflagegewicht (`Masse * Raum-Schwerkraft`), aktualisieren ihr Display bei `lege`/`nimm` live und triggern `scale_weight`-Bedingungen (inkl. Operatoren `==`, `>=`, `<=`, `>`, `<` und `tolerance`). Das Verb `wiege` schätzt ein Objekt qualitativ in der Hand ein (`weight_hint` optional) oder vergleicht zwei Objekte (`wiege A gegen B`).
+- **Systemische Schwerkraft & Zero-G:** Räume können `gravity` (in `g`, Standard `1.0`) definieren und dynamisch per `set_gravity` ändern (prüfbar über `gravity`). In Schwerelosigkeit (`gravity == 0.0`) schaltet die Waage auf `0.00 kg` (ohne `scale_weight`-Auslösung), `lege ...`/`drop` lässt Objekte schweben, alle nicht-blockierten Höhenebenen im Raum werden ohne Leiter erreichbar (`hoch`/`runter` schwebt), und Flüssigkeiten (`matter: "liquid"`) entweichen aus offenen Behältern als `floating: True` – sie lassen sich per `fange <flüssigkeit> mit <behälter>` wieder einfangen, gehen aber bei Rückkehr der Schwerkraft dauerhaft verloren.
+- **Zerstörung & Haltbarkeit:** `break_` prüft `break`-Rezepte vor generischem Schaden (`damage >= toughness` oder `fragile: True`). Zerstörte Container öffnen sich und geben feste Inhalte frei bzw. verschütten Flüssigkeiten; `break_drops` spawnt Trümmer aus `void`, `break_noise` alarmiert nahe `guard`-NPCs über `AcousticsSystem`, zerbrechliche Werkzeuge können selbst zerspringen, `repariere` stellt die Originalbeschreibung wieder her, und defekte Objekte (`state: "broken"`) sind als Werkzeug, Kletterobjekt, Akustik-Verstärker und Waage gesperrt.
+
 ## Befehle
 
 - `schaue [objekt]`
 - `gehe <richtung>`
 - `klettere <objekt|hoch|runter>`
-- `nimm`, `lege`, `gib`
+- `nimm`, `fange <flüssigkeit> mit <behälter>`, `lege`, `gib`
+- `wiege <objekt> [gegen <objekt>]`
 - `benutze <objekt> mit <objekt>`
 - `öffne`, `schließe`, `zerstöre`, `repariere`
-- `rede mit <person>`
+- `lausche [an <objekt> mit <werkzeug>]`, `verstecke`
+- `rede mit <person>`, `befiehl <npc> ...`
 - `inventar`, `journal`, `karte`
 - `warte [minuten]`
 - `save [name]`, `load [name]`

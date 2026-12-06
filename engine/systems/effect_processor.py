@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from engine.constants import ATTR_NAME, LOC_INVENTORY
+from engine.handlers.common import CommonHandler
 from engine.schema import SUPPORTED_EFFECTS, EffectData, NPCData, ObjectData
 from engine.strings import Texts
 
@@ -131,6 +132,34 @@ class EffectProcessor:
             self.game.stability -= amount
             if amount > 0:
                 self.game.log("alarm", Texts.EFFECT_STABILITY_DROP.format(amount=amount))
+            return
+
+        if effect_type == "set_gravity":
+            raw_value = effect.get("value")
+            if (
+                not isinstance(raw_value, (int, float))
+                or isinstance(raw_value, bool)
+                or float(raw_value) < 0.0
+            ):
+                raise EffectProcessingError("set_gravity benötigt einen numerischen Wert >= 0.")
+            new_gravity = float(raw_value)
+            target_room = effect.get("room")
+            if target_room == "all":
+                for rid, room_data in self.game.rooms.items():
+                    old_gravity = self.game.get_room_gravity(rid)
+                    room_data["gravity"] = new_gravity
+                    CommonHandler.handle_gravity_change(self.game, rid, old_gravity, new_gravity)
+                return
+            room_id = (
+                target_room
+                if isinstance(target_room, str) and target_room
+                else self.game.location
+            )
+            if room_id not in self.game.rooms:
+                raise EffectProcessingError(f"Raum '{room_id}' für set_gravity fehlt.")
+            old_gravity = self.game.get_room_gravity(room_id)
+            self.game.rooms[room_id]["gravity"] = new_gravity
+            CommonHandler.handle_gravity_change(self.game, room_id, old_gravity, new_gravity)
             return
 
         if effect_type == "game_over":

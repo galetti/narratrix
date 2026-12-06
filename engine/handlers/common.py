@@ -6,8 +6,14 @@ from typing import TYPE_CHECKING, Any
 from engine.access import _root_entity_and_location
 from engine.constants import (
     ATTR_ID,
+    ATTR_MATTER,
     ATTR_NAME,
+    ATTR_WEIGHT,
     LOC_INVENTORY,
+    LOC_VOID,
+    MATTER_LIQUID,
+    STATE_BROKEN,
+    STATE_SABOTAGED,
     TYPE_CONTAINER,
     TYPE_SURFACE,
 )
@@ -92,9 +98,9 @@ class CommonHandler:
         for child in game.objects.values():
             if child.get("location") != obj_id:
                 continue
-            unit_weight = float(child.get("weight", 0.0))
-            count = int(child.get("count", 1)) if child.get("is_resource") else 1
-            total += unit_weight * max(1, count)
+            unit_weight = float(child.get(ATTR_WEIGHT, 0.0))
+            count = max(0, int(child.get("count", 1))) if child.get("is_resource") else 1
+            total += unit_weight * count
             child_id = child.get(ATTR_ID)
             if isinstance(child_id, str):
                 total += CommonHandler.get_contained_weight(game, child_id, visited)
@@ -103,13 +109,147 @@ class CommonHandler:
     @staticmethod
     def get_total_weight(game: GameState, obj: dict[str, Any]) -> float:
         """Berechnet das Eigengewicht eines Objekts plus aller rekursiv enthaltenen Objekte."""
-        unit_weight = float(obj.get("weight", 0.0))
-        count = int(obj.get("count", 1)) if obj.get("is_resource") else 1
-        own_weight = unit_weight * max(1, count)
+        unit_weight = float(obj.get(ATTR_WEIGHT, 0.0))
+        count = max(0, int(obj.get("count", 1))) if obj.get("is_resource") else 1
+        own_weight = unit_weight * count
         obj_id = obj.get(ATTR_ID)
         if not isinstance(obj_id, str):
             return own_weight
         return own_weight + CommonHandler.get_contained_weight(game, obj_id)
+
+    ZERO_G_EPSILON: float = 1e-6
+
+    @staticmethod
+    def get_entity_room_id(game: GameState, obj: dict[str, Any]) -> str:
+        """Ermittelt den Raum, in dem ein Objekt (auch über Behälter oder Inventar) liegt."""
+        _, root_loc, _ = _root_entity_and_location(game, obj)
+        return game.location if root_loc == LOC_INVENTORY else root_loc
+
+    @staticmethod
+    def get_effective_gravity(game: GameState, obj: dict[str, Any] | None = None) -> float:
+        """Liefert die effektive Schwerkraft (in g) für den aktuellen Raum oder ein Objekt."""
+        if obj is None:
+            return game.get_room_gravity(game.location)
+        return game.get_room_gravity(CommonHandler.get_entity_room_id(game, obj))
+
+    @staticmethod
+    def is_zero_gravity(game: GameState, obj: dict[str, Any] | None = None) -> bool:
+        """Prüft, ob Schwerelosigkeit (<= ZERO_G_EPSILON) herrscht."""
+        return CommonHandler.get_effective_gravity(game, obj) <= CommonHandler.ZERO_G_EPSILON
+
+    @staticmethod
+    def release_liquids_from_container(
+        game: GameState, container: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Lässt Flüssigkeiten aus einem offenen Behälter in der Schwerelosigkeit entweichen."""
+        container_id = container.get(ATTR_ID)
+        if not isinstance(container_id, str):
+            return []
+        room_id = CommonHandler.get_entity_room_id(game, container)
+        level = int(container.get("level", game.elevation))
+        released: list[dict[str, Any]] = []
+        for obj in game.objects.values():
+            if obj.get("location") == container_id and obj.get(ATTR_MATTER) == MATTER_LIQUID:
+                obj["location"] = room_id
+                obj["level"] = level
+                obj["floating"] = True
+                released.append(obj)
+                if room_id == game.location:
+                    game.log(
+                        "alarm",
+                        Texts.LIQUID_FLOAT_ESCAPE.format(
+                            item=obj[ATTR_NAME], container=container[ATTR_NAME]
+                        ),
+                    )
+        return released
+
+    @staticmethod
+    def handle_gravity_change(
+        game: GameState, room_id: str, old_gravity: float, new_gravity: float
+    ) -> None:
+        """Verarbeitet physikalische Konsequenzen eines Schwerkraftwechsels im Raum."""
+        was_zero = old_gravity <= CommonHandler.ZERO_G_EPSILON
+        is_zero = new_gravity <= CommonHandler.ZERO_G_EPSILON
+        if not was_zero and is_zero:
+            for obj in list(game.objects.values()):
+                if (
+                    obj.get("type") == TYPE_CONTAINER
+                    and CommonHandler.is_open_container(obj)
+                    and CommonHandler.get_entity_room_id(game, obj) == room_id
+                ):
+                    CommonHandler.release_liquids_from_container(game, obj)
+        elif was_zero and not is_zero:
+            for obj in game.objects.values():
+                if (
+                    obj.get("location") == room_id
+                    and obj.get(ATTR_MATTER) == MATTER_LIQUID
+                    and obj.get("floating") is True
+                ):
+                    obj["location"] = LOC_VOID
+                    obj["floating"] = False
+                    if room_id == game.location:
+                        game.log(
+                            "alarm",
+                            Texts.LIQUID_GRAVITY_CRASH.format(item=obj[ATTR_NAME]),
+                        )
+
+    @staticmethod
+    def get_scale_measured_weight(game: GameState, scale_id: str) -> float:
+        """Berechnet das unter lokaler Schwerkraft gemessene Auflagegewicht einer Waage."""
+        scale_obj = game.objects.get(scale_id)
+        if scale_obj is None:
+            return 0.0
+        gravity = CommonHandler.get_effective_gravity(game, scale_obj)
+        if gravity <= CommonHandler.ZERO_G_EPSILON:
+            return 0.0
+        return CommonHandler.get_contained_weight(game, scale_id) * gravity
+
+    @staticmethod
+    def is_scale_operational(obj: dict[str, Any]) -> bool:
+        """Prüft, ob eine Waage funktionsfähig ist (nicht defekt oder sabotiert)."""
+        return bool(obj.get("is_scale")) and obj.get("state") not in {STATE_BROKEN, STATE_SABOTAGED}
+
+    @staticmethod
+    def get_scale_ancestors(game: GameState, obj_id: str | None) -> list[dict[str, Any]]:
+        """Liefert alle Waagen in der Eltern-Kette beginnend bei ``obj_id``."""
+        scales: list[dict[str, Any]] = []
+        visited: set[str] = set()
+        current_id = obj_id
+        while isinstance(current_id, str) and current_id not in visited:
+            visited.add(current_id)
+            obj = game.objects.get(current_id)
+            if not obj:
+                break
+            if obj.get("is_scale"):
+                scales.append(obj)
+            current_id = obj.get("location")
+        return scales
+
+    @staticmethod
+    def log_scale_updates(game: GameState, scales: list[dict[str, Any]]) -> None:
+        """Protokolliert die aktuelle Display-Anzeige für alle betroffenen Waagen."""
+        seen_ids: set[str] = set()
+        for scale in scales:
+            scale_id = scale.get(ATTR_ID)
+            if not isinstance(scale_id, str) or scale_id in seen_ids:
+                continue
+            seen_ids.add(scale_id)
+            if not CommonHandler.is_scale_operational(scale):
+                game.log(
+                    "info",
+                    Texts.SCALE_DISPLAY_BROKEN.format(scale=scale[ATTR_NAME]),
+                )
+            elif CommonHandler.is_zero_gravity(game, scale):
+                game.log(
+                    "info",
+                    Texts.SCALE_DISPLAY_ZERO_G.format(scale=scale[ATTR_NAME]),
+                )
+            else:
+                weight = CommonHandler.get_scale_measured_weight(game, scale_id)
+                game.log(
+                    "info",
+                    Texts.SCALE_DISPLAY_UPDATE.format(scale=scale[ATTR_NAME], weight=weight),
+                )
 
     @staticmethod
     def format_visible_npcs(game: GameState, room_id: str) -> list[str]:
