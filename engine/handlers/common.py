@@ -260,6 +260,16 @@ class CommonHandler:
                 continue
             npc_level = int(npc.get("level", 0))
             npc_label = npc[ATTR_NAME]
+            if hasattr(game, "schedule") and game.schedule.is_npc_sleeping(npc):
+                spot_id = npc.get("resting_in")
+                spot = game.objects.get(spot_id) if isinstance(spot_id, str) else None
+                if spot and isinstance(spot.get("rest_spot"), dict):
+                    posture = str(spot["rest_spot"].get("posture", "liegt"))
+                    npc_label = Texts.NPC_SLEEPING_AT_SPOT.format(
+                        npc=npc_label, posture=posture, spot=spot[ATTR_NAME]
+                    )
+                else:
+                    npc_label = Texts.NPC_SLEEPING_GENERIC.format(npc=npc_label)
             if npc_level > game.elevation:
                 npc_label += Texts.LEVEL_INFO_UP.format(level=npc_level)
             elif npc_level < game.elevation:

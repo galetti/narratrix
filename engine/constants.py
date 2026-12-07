@@ -44,3 +44,16 @@ ACOUSTIC_CLOSED_DOOR: float = 0.2   # Geschlossene Standard-Tür
 ACOUSTIC_THIN_WALL: float = 0.1     # Dünne Wand
 ACOUSTIC_SOLID_WALL: float = 0.0    # Massive Wand
 ACOUSTIC_SOUNDPROOF: float = 0.0    # Schallschutz
+
+# 24h-Zeitkern & zentrale Zeitkosten (in Spielminuten)
+MINUTES_PER_DAY: int = 1440
+DEFAULT_TIME_COSTS: dict[str, int] = {
+    "meta": 0,
+    "glance": 1,
+    "order": 1,
+    "talk_step": 2,
+    "action": 5,
+    "move": 5,
+    "craft": 15,
+    "fix": 15,
+}

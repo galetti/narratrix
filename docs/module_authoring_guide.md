@@ -51,6 +51,18 @@ MODULE_CONFIG: dict[str, Any] = {
     "common_module": "data.modules.my_campaign.common.config",  # Or None for isolated modules
     "asset_dir": "data/modules/my_campaign/assets/images",
     "minimap": {"enabled": True, "position": "left_of_graphic"},  # Optional auto-drawing minimap
+    "clock": {  # Optional 24h simulation clock ("solar" or "shifts")
+        "start": "Tag 1 08:00",  # Or "continue" on chapters to keep time from transfer state
+        "calendar": "shifts",
+        "shifts": [
+            {"id": "early", "start": "08:00", "end": "16:00"},
+            {"id": "late", "start": "16:00", "end": "00:00"},
+            {"id": "night", "start": "00:00", "end": "08:00"},
+        ],
+    },
+    "time_costs": {"action": 5, "move": 5, "glance": 1, "order": 1, "talk_step": 2, "craft": 15, "fix": 15},
+    "ranks": {"captain": 100, "chief_scientist": 80, "officer": 60, "lab_tech": 30},
+    "player": {"shift": "early", "rank": "chief_scientist"},  # Optional module-defined player shift/rank
 }
 ```
 
@@ -120,6 +132,7 @@ Dictionary keys **must** match `room["id"]`. Every exit target must exist in `ro
 | `name` | `str` | Required. Display name of the room. |
 | `desc` | `str` | Room description. Supports `{object_id}` and `{room_id}` dynamic placeholders (automatically appends `[OFFEN]`/`[VERSCHLOSSEN]`/`[DEFEKT]`/`[SABOTIERT]`). |
 | `exits` | `dict[str, str]` | Mapping of canonical direction -> target `room_id`. Canonical directions: `north`, `south`, `east`, `west`, `up`, `down`, `out`, `northeast`, `northwest`, `southeast`, `southwest`. |
+| `exit_times` | `dict[str, int]` | Optional per-direction travel time in minutes (`>= 1`, symmetric fallback; defaults to `time_costs["move"]` = 5). |
 | `acoustics` | `dict[str, float \| dict]` | Optional per-direction sound transmission (`0.0`–`1.0`) or `{"transmission": 0.1, "direction_text": "..."}` (e.g. for `up`/`down` ceiling/floor sound). |
 | `climb_targets` | `dict[str, str]` | Optional mapping `object_id -> target_room_id` when climbing a fixture leads to another room. |
 | `tags` | `list[str]` | Tags used by `links` (`to_chapter_tag`). |
@@ -172,11 +185,13 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `is_open` | `bool` | Whether a container or door is open. |
 | `is_locked` | `bool` | Whether a container or door is locked. |
 | `key_id` | `str` | `object_id` of the key required to unlock. |
+| `access` | `list[str]` | Declarative NPC access tokens (`npc["id"]`, `npc["rank"]`, or `npc["shift"]`) allowing an NPC to pass locked doors. |
 | `locked_msg` | `str` | Custom message when the player tries to open a locked door/container. |
 | `jammed` | `bool` | Prevents closing if `True`. |
 | `acoustic_damping` | `float` | Transmission multiplier when closed (`0.0` = soundproof, `0.2` = standard closed door). |
 | `acoustic_boost` | `float` | Listening amplification bonus when used as a tool (e.g. `lausche an tür mit glas`). |
 | `behavior` | `dict` | Autonomous object behavior, e.g. `{"type": "random_open_close", "chance": 20}`. |
+| `rest_spot` | `dict` | Marks a bed/bunk/sofa for sleeping/resting: `{"capacity": 1, "owner": "mara", "quality": 1.0, "posture": "liegt"}`. Respects `level` elevation. |
 
 ### Resources, Scales & Gravity
 
@@ -224,10 +239,16 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `aliases` | `list[str]` | Aliases for dialogue, resolver, and orders. |
 | `location` | `str` | Starting `room_id` (or `LOC_VOID` for `remote_comms: True` or conditionally spawned NPCs). |
 | `level` | `int` | Elevation level (`0` by default). |
+| `closes_doors` | `bool` | If `True`, the NPC closes unlocked doors behind itself after passing (locked doors are always re-locked). |
+| `rank` / `shift` | `str` | Optional module-defined rank and shift tokens (also matched against door `access` lists). |
+| `answers_to` | `list[str]` | Optional list of rank IDs that may issue orders to this NPC regardless of numeric rank comparison. |
+| `hurry_speed` | `float` | Speed multiplier used when the NPC risks arriving late to a scheduled `appointment`. |
 | `behavior_id` | `str` | Built-in behavior tree: `"idle"`, `"routine"` (runs weighted `schedule`), `"guard"` (investigates noise, greets, runs `schedule` or `waypoints`), or `"fearful"` (flees when player is near, else `schedule` / nervous idle). |
-| `speed` | `float` | Rooms moved per minute (`1.0` default). |
+| `speed` | `float` | Speed multiplier (`1.0` default: normal walk, `1.6` hurry, `2.5` run). |
+| `routine` | `str` | Optional key into module/chapter `routines` (merged before `npc["schedule"]`). |
+| `home` | `dict[str, str]` | Named `@`-placeholders for routines/schedules (e.g. `{"bed": "koje_mara", "quarters": "quartier_c", "workplace": "labor"}`). |
 | `waypoints` | `list[str]` | Room IDs for `"guard"` patrol. |
-| `schedule` | `list[dict]` | Weighted activity zones & mandatory appointments (`rooms` / `target`, `start_time`, `end_time`, `condition`, `stay_minutes`, `mandatory`, `priority`). |
+| `schedule` | `list[dict]` | Weighted activity zones & 24h/shift slots (`rooms` / `target` / `spot`, `activity`, `start_time` / `end_time` as `int` or `"HH:MM"` / `"shift_start±HH:MM"`, `days`, `roll_once`, `condition`, `stay_minutes`, `mandatory`, `priority`). |
 | `overrides` | `list[dict]` | Condition-triggered mandatory overrides (`condition`, `target`, `priority`) that take precedence over schedules and reactive AI. |
 | `remote_comms` | `bool` | If `True` (with `location: LOC_VOID`), NPC is reachable via `talk` from anywhere without appearing in physical room NPC lists. |
 | `personality` | `str` | English character description for LLM dialogue grounding. For onboard AIs/robots, phrase as a telemetry/operations interface (avoid phrasing that triggers `"As an AI..."` refusals). |
@@ -381,14 +402,19 @@ COMBINATIONS = [
 
 ### Event Structure
 Events live in `narrative_matrix` or `events`. Supported `trigger` types:
-- `"time"`: fires when `game.time >= trigger_time`
+- `"time"`: fires when `(game.time - game.chapter_started_at) >= trigger_time` (relative to chapter start)
+- `"clock"`: fires at a 24h wall-clock time `at` (`"08:00"` or `"Tag 2 14:00"`); supports `repeat: "daily"` (or `True`)
+- `"shift_change"`: fires on the minute a shift boundary is crossed (optional `shift: "<shift_id>"` filter; typically with `repeat: True`)
+- `"encounter"`: fires when player and NPC meet in a room or on an edge (`cross`, `follow`, `same_room`, or `any`; optional `npc: "<npc_id>"` and `kind`)
+- `"appointment"`: fires on `appointments` lifecycle (`appointment_id: "<id>"`, `phase: "start" | "all_present" | "end" | "missed"`)
 - `"location"`: fires when `game.location == event["location"]` (or `value`)
 - `"condition"`: fires when `condition` evaluates to `True`
 - `"complex"`: fires when `conditions` combined with `operator` (`"AND"` / `"OR"`) evaluate to `True`
 - `"manual"`: only fires via `{"type": "trigger_event", "id": "..."}`
 
 Additional fields:
-- `repeat: bool` (at most once per turn), `condition` (extra guard on `time`/`location` triggers)
+- `repeat: bool | "daily"` (at most once per minute), `condition` (extra guard on `time`/`clock`/`shift_change`/`location` triggers)
+- `interrupt: "always" | "if_perceived" | "never"` (controls whether an event wakes/interrupts a waiting, resting, or sleeping player; defaults to `"if_perceived"` for events with visible/audible output)
 - `origin_id: str`, `sound_msg: str`, `muffled_msg: str`, `volume: float` (acoustic propagation to adjacent rooms & `listen_effects`)
 - `description`, `title`, `message`, `quest_start`, `quest_update`, `quest_complete`, `effects`
 
@@ -408,9 +434,17 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"npc_state"` | `npc: str`, `state: str` | NPC's `state` equals `state`. |
 | `"npc_location"` | `npc: str`, `location: str` | NPC is in `location`. |
 | `"npc_order"` | `npc: str`, `order: str \| None` | NPC's `active_order["type"]` equals `order`. |
+| `"npc_saw_player"` | `npc: str`, optional `within_minutes: int >= 0` | True if `npc` recorded seeing the player (optionally within `within_minutes`). |
+| `"player_saw_npc"` | `npc: str`, optional `within_minutes: int >= 0` | True if player recorded seeing `npc` (optionally within `within_minutes`). |
+| `"npc_activity"` | `npc: str`, `value: str \| None` | True if `npc["current_activity"]` equals `value` (e.g. `"sleep"`, `"work"`, `"search"`). |
+| `"player_rank"` | `value: str \| int`, optional `op` | Compares `game.player_rank` (exact string without `op`, or numeric `ranks` level with `op`). |
 | `"quest_state"` | `quest: str`, optional `status`, `stage`, `outcome`, `visited_stage` | Matches quest state/history. |
 | `"stability"` | `value: float`, `op: "<" \| "<=" \| ">" \| ">=" \| "=="` | Compares `game.stability`. |
 | `"event_triggered"` | `id: str` | Event has already triggered. |
+| `"time_between"` | `from` (or `start`), `to` (or `end`) as `"HH:MM"` or int | Current 24h time of day lies in `[from, to)` (supports midnight wrap-around such as `"22:00"` to `"06:00"`). |
+| `"day"` | `value: int >= 1`, optional `op` (`"==" \| "!=" \| "<" \| "<=" \| ">" \| ">="`) | Compares `game.clock.day` (1-based) against `value`. |
+| `"shift"` | `value: str \| list[str]` | Current active shift matches `value` (or is in list). |
+| `"player_on_shift"` | *(none)* | `True` when `game.player_shift` is set and equals the current active shift. |
 | `"all"` / `"any"` | `conditions: list[ConditionSpec]` | Recursive `AND` / `OR` tree. |
 | `"complex"` | `conditions: list[ConditionSpec]`, `operator: "AND" \| "OR"` | Recursive boolean group. |
 
@@ -426,6 +460,7 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"update_object"` | `target`, `updates: dict` | Merges `updates` into an object or NPC dict. |
 | `"damage_stability"` | `value: float` | Subtracts from `game.stability`. |
 | `"set_gravity"` | `value: float`, optional `room: str \| "all"` | Sets room gravity (`>= 0.0`) for `room` (default current room) or `"all"`. |
+| `"set_player_rank"` | `value: str \| None` | Updates `game.player_rank`. |
 | `"game_over"` | `reason: str` | Logs alarm and sets `game.game_over = True`. |
 | `"trigger_event"` | `id: str` | Executes a manual/other event by ID. |
 | `"message"` | `message: str`, optional `log_type` (default `"info"`) | Logs a message. |
@@ -477,12 +512,14 @@ When a `load_chapter` effect triggers, `GameState.export_transfer_state()` trans
 
 ## 9. Validation, Tools & Testing Checklist
 
-1. **Validate schema & references**:
+1. **Validate schema, schedules & references**:
    ```bash
    python -m tools.validator --all
    python -m tools.validator --module my_campaign
    python -m tools.validator data.modules.my_campaign.chapters.ep1_intro.config
+   python -m tools.validator data.modules.my_campaign.chapters.ep1_intro.config --timeline mara --minutes 1440
    ```
+   (`validate_schedules(config)` in `engine/analysis.py` checks overlapping appointments, unreachable appointment rooms, and overbooked `rest_spot` capacities; `simulate_timeline(config)` prints 24h NPC transitions.)
 2. **Visual & simulation tools**:
    - `python -m tools.world_editor` — Edit JSON chapters (preserves rooms, objects, NPCs, events, quests, and combinations).
    - `python -m tools.sim_viewer` — Inspect simulation state.

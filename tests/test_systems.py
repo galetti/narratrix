@@ -272,18 +272,20 @@ class AISystemTests(unittest.TestCase):
         self.ai.process_all_npcs(minutes=1)
         self.assertIsNotNone(drone.get("target_location"))
 
-        # Tick 2: Bewegung wird ausgeführt -> Drohne hat Raum verlassen
-        self.ai.process_all_npcs(minutes=1)
+        # Tick 2: Bewegung wird ausgeführt (5 Min. Standard-Wegzeit) -> Drohne hat Raum verlassen
+        self.ai.process_all_npcs(minutes=5)
         self.assertNotEqual(drone["location"], "test_chamber")
 
     def test_pathfinder_respects_connecting_door_from_adjacent_room(self) -> None:
         # Pfad von briefing_anteroom nach central_hub
         # Die Vorraum-Tür befindet sich physikalisch in central_hub mit linked_exit west
         self.game.objects["anteroom_door"]["is_open"] = False
+        self.game.bump_topology_rev()
         path_blocked = self.game.pathfinder.find_path("briefing_anteroom", "central_hub")
         self.assertIsNone(path_blocked)
 
         self.game.objects["anteroom_door"]["is_open"] = True
+        self.game.bump_topology_rev()
         path_open = self.game.pathfinder.find_path("briefing_anteroom", "central_hub")
         self.assertEqual(path_open, ["central_hub"])
 
@@ -315,6 +317,7 @@ class AISystemTests(unittest.TestCase):
         drone["location"] = "central_hub"
         drone["path"] = []
         drone["target_location"] = None
+        drone["move_acc"] = 0.0
         drone["stay_until"] = 0
         drone["schedule"] = [
             {
@@ -325,7 +328,7 @@ class AISystemTests(unittest.TestCase):
         ]
         self.game.tick(1)  # plant Pfad -> _pending_stay = 5
         self.assertEqual(drone.get("_pending_stay"), 5)
-        self.game.tick(1)  # Ankunft in dialogue_lab -> stay_until = game.time + 5
+        self.game.tick(5)  # Ankunft in dialogue_lab nach 5 Min. Kantenzeit -> stay_until = game.time + 5
         self.assertEqual(drone["location"], "dialogue_lab")
         self.assertEqual(drone.get("stay_until"), self.game.time + 5)
 
@@ -373,37 +376,37 @@ class AISystemTests(unittest.TestCase):
             },
         ]
 
-        # 1. t=0..2: shift_work -> dialogue_lab
+        # 1. t=0..4: shift_work -> dialogue_lab (Tick 1 plant Pfad, dann 5 Min / speed 2.0 = 2.5 Min -> 3 Ticks)
         self.game.tick(1)
-        self.game.tick(1)
+        self.game.tick(3)
         self.assertEqual(guard["location"], "dialogue_lab")
 
-        # 2. t=5..11: mandatory briefing überstimmt auch Lärm (reaktive KI)
-        self.game.time = 5
+        # 2. t=5..11: mandatory briefing überstimmt auch Lärm (reaktive KI), 2 Hops à 2.5 Min.
+        self.game.time = self.game.chapter_started_at + 5
         guard.setdefault("memory", {})["last_noise_loc"] = "lower_deck"
         self.game.tick(1)
-        self.game.tick(2)
+        self.game.tick(5)
         self.assertEqual(guard["location"], "briefing_anteroom")
 
-        # 3. Während mandatory: Override (Alarm) hat höhere Priorität als mandatory
+        # 3. Während mandatory: Override (Alarm) hat höhere Priorität als mandatory (2 Hops à 2.5 Min.)
         self.game.add_knowledge("alarm_vault")
         self.game.tick(1)
-        self.game.tick(2)
+        self.game.tick(5)
         self.assertEqual(guard["location"], "test_chamber")
 
         # 4. Spieler-Order (active_order) schlägt auch aktiven Override
         guard["active_order"] = {"type": "move", "target": "central_hub"}
         self.ai.move_npc(guard["id"], "central_hub")
-        self.game.tick(1)
+        self.game.tick(3)
         self.assertEqual(guard["location"], "central_hub")
 
         # 5. Order & Alarm & Briefing beendet, night_shift aktiv -> automatische Rückkehr zu night_rest
         guard["active_order"] = None
         self.game.knowledge.discard("alarm_vault")
-        self.game.time = 15
+        self.game.time = self.game.chapter_started_at + 20
         self.game.add_knowledge("night_shift")
         self.game.tick(1)
-        self.game.tick(1)
+        self.game.tick(3)
         self.assertEqual(guard["location"], "lower_deck")
 
     def test_schedule_and_overrides_schema_validation(self) -> None:
@@ -1577,8 +1580,13 @@ class PhysicsAndSimulationStressTests(unittest.TestCase):
             "level": 0,
         }
         MechanicsHandler.break_(self.game, ["Keramiktopf"])
-        self.assertEqual(audible_guard["memory"].get("last_noise_loc"), self.game.location)
+        # Bei 5-Minuten-Aktion + 1-Min-Sub-Stepping reagiert die hörbare Wache und läuft ggf. schon in den Raum
+        self.assertTrue(
+            audible_guard["memory"].get("last_noise_loc") == self.game.location
+            or audible_guard["location"] == self.game.location
+        )
         self.assertIsNone(isolated_guard["memory"].get("last_noise_loc"))
+        self.assertNotEqual(isolated_guard["location"], self.game.location)
 
         # 6. Schema-Validierung für break_drops / break_noise
         base_cfg = copy.deepcopy(self.game_config)
@@ -2842,19 +2850,23 @@ class NPCOrderSystemTests(unittest.TestCase):
         parser.parse("rusty, go north!")
         self.assertEqual(rusty["location"], "hub")
 
-        # 3. AI-linked, but door is closed -> blocked
+        # 3. AI-linked, but door is locked -> blocked (unlocked closed doors can be opened by NPCs)
         game.add_knowledge("rusty_ai_linked")
         game.objects["north_door"]["is_open"] = False
+        game.objects["north_door"]["is_locked"] = True
+        game.bump_topology_rev()
         parser.parse("rusty, go north!")
         self.assertEqual(rusty["location"], "hub")
         self.assertTrue(any("versperrt" in log["text"] for log in game.logs))
 
-        # 4. Door open -> Rusty moves north, player stays in hub, event triggers on update
+        # 4. Door open -> Rusty moves north (5 min edge), player stays in hub, event triggers on arrival
+        game.objects["north_door"]["is_locked"] = False
         game.objects["north_door"]["is_open"] = True
+        game.bump_topology_rev()
         parser.parse("rusty, go north!")
-        self.assertEqual(rusty["location"], "north_lab")
         self.assertEqual(game.location, "hub")
-        game.tick(1)
+        game.tick(4)
+        self.assertEqual(rusty["location"], "north_lab")
         self.assertIn("rusty_reached_north_lab", game.knowledge)
 
     def test_follow_stay_and_patrol_dismiss_lifecycle(self) -> None:
@@ -2896,7 +2908,8 @@ class NPCOrderSystemTests(unittest.TestCase):
 
         parser.parse("patrol, dismiss")
         self.assertIsNone(patrol.get("active_order"))
-        game.tick(2)
+        # Auf dem dismiss-Tick (1 Min.) wird der Pfad geplant, danach 5 Min. Kantenzeit bis east_bay
+        game.tick(5)
         self.assertEqual(patrol["location"], "east_bay")
 
     def test_quest_gated_obedience_and_auto_stop_on_completion(self) -> None:
@@ -2938,11 +2951,13 @@ class NPCOrderSystemTests(unittest.TestCase):
         parser.parse("e")
         self.assertEqual(game.location, "east_bay")
         parser.parse("rusty, go to nordlabor")
+        game.tick(4)
         self.assertEqual(rusty["location"], "north_lab")
 
         # Explicit verb syntax and unpunctuated syntax
         parser.parse("w")
         parser.parse("befiehl rusty geh nach süden")
+        game.tick(4)
         self.assertEqual(rusty["location"], "hub")
 
         parser.parse("rusty follow me")
@@ -2969,12 +2984,1117 @@ class NPCOrderSystemTests(unittest.TestCase):
 
         spacy_parser = SpacyParser(game)
         spacy_parser.parse("rusty, go north!")
+        game.tick(4)
         self.assertEqual(rusty["location"], "north_lab")
         self.assertEqual(game.location, "hub")
 
         spacy_parser.parse("n")
         spacy_parser.parse("rusty: follow me.")
         self.assertEqual(rusty.get("active_order"), {"type": "follow", "target": "player"})
+
+
+class WorldClockAndTimeCoreTests(unittest.TestCase):
+    @staticmethod
+    def _build_clock_config(
+        *,
+        clock_cfg: dict[str, Any] | None = None,
+        events: list[dict[str, Any]] | None = None,
+        time_costs: dict[str, int] | None = None,
+        player_cfg: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        cfg: dict[str, Any] = {
+            "meta": {"title": "Clock Test", "start_room": "hub", "module": "clock_test"},
+            "rooms": {
+                "hub": {"id": "hub", "name": "Hub", "desc": "Zentrale.", "exits": {"north": "lab"}},
+                "lab": {"id": "lab", "name": "Labor", "desc": "Labor.", "exits": {"south": "hub"}},
+            },
+            "objects": {},
+            "npcs": [],
+            "events": events or [],
+            "narrative_matrix": [],
+            "combinations": [],
+            "quests": {},
+        }
+        if clock_cfg is not None:
+            cfg["clock"] = clock_cfg
+        if time_costs is not None:
+            cfg["time_costs"] = time_costs
+        if player_cfg is not None:
+            cfg["player"] = player_cfg
+        return validate_game_config(cfg)
+
+    def test_world_clock_shifts_phases_and_shift_relative_times(self) -> None:
+        cfg = self._build_clock_config(
+            clock_cfg={
+                "start": "Tag 1 08:00",
+                "calendar": "shifts",
+                "shifts": [
+                    {"id": "early", "start": "08:00", "end": "16:00"},
+                    {"id": "late", "start": "16:00", "end": "00:00"},
+                    {"id": "night", "start": "00:00", "end": "08:00"},
+                ],
+            },
+            player_cfg={"shift": "early"},
+        )
+        game = GameState(cfg, silent=True)
+        self.assertEqual(game.time, 480)
+        self.assertEqual(game.chapter_started_at, 480)
+        self.assertEqual(game.clock.day, 1)
+        self.assertEqual(game.clock.hhmm, "08:00")
+        self.assertEqual(game.clock.shift, "early")
+        self.assertEqual(game.clock.phase, "early")
+        self.assertEqual(game.clock.resolve_shift_relative("shift_start-00:30", "early"), 450)
+        self.assertEqual(game.clock.resolve_shift_relative("shift_end+02:00", "late"), 120)
+        self.assertTrue(game.clock.is_between("08:00", "16:00"))
+        self.assertFalse(game.clock.is_between("22:00", "06:00"))
+
+        self.assertTrue(game.events.evaluate_condition({"type": "player_on_shift"}))
+        self.assertTrue(game.events.evaluate_condition({"type": "shift", "value": "early"}))
+        self.assertTrue(game.events.evaluate_condition({"type": "day", "op": "==", "value": 1}))
+
+        # 8 Stunden weiter -> 16:00 (Spätschicht)
+        game.tick(480)
+        self.assertEqual(game.clock.hhmm, "16:00")
+        self.assertEqual(game.clock.shift, "late")
+        self.assertFalse(game.events.evaluate_condition({"type": "player_on_shift"}))
+        self.assertTrue(game.events.evaluate_condition({"type": "shift", "value": ["late", "night"]}))
+
+        # Weitere 8 Stunden -> Tag 2 00:00 (Nachtschicht, Wrap-around)
+        game.tick(480)
+        self.assertEqual(game.clock.day, 2)
+        self.assertEqual(game.clock.hhmm, "00:00")
+        self.assertEqual(game.clock.shift, "night")
+        self.assertTrue(game.events.evaluate_condition({"type": "time_between", "from": "22:00", "to": "06:00"}))
+        self.assertTrue(game.events.evaluate_condition({"type": "day", "op": ">=", "value": 2}))
+
+    def test_substepping_clock_and_shift_change_triggers_in_order(self) -> None:
+        cfg = self._build_clock_config(
+            clock_cfg={
+                "start": "Tag 1 15:50",
+                "calendar": "shifts",
+                "shifts": [
+                    {"id": "early", "start": "08:00", "end": "16:00"},
+                    {"id": "late", "start": "16:00", "end": "00:00"},
+                    {"id": "night", "start": "00:00", "end": "08:00"},
+                ],
+            },
+            events=[
+                {
+                    "id": "ev_1555",
+                    "trigger": "clock",
+                    "at": "15:55",
+                    "effects": [{"type": "learn", "fact": "saw_1555"}],
+                },
+                {
+                    "id": "ev_shift_late",
+                    "trigger": "shift_change",
+                    "shift": "late",
+                    "repeat": True,
+                    "effects": [{"type": "learn", "fact": "entered_late"}],
+                },
+                {
+                    "id": "ev_rel_20",
+                    "trigger": "time",
+                    "trigger_time": 20,
+                    "effects": [{"type": "learn", "fact": "rel_20_fired"}],
+                },
+            ],
+        )
+        game = GameState(cfg, silent=True)
+        # Ein einzelner tick(30) muss alle drei Events auf ihren exakten Minuten auslösen
+        game.tick(30)
+        self.assertIn("saw_1555", game.knowledge)
+        self.assertIn("entered_late", game.knowledge)
+        self.assertIn("rel_20_fired", game.knowledge)
+
+        ev_map = {ev["id"]: ev for ev in game.events.events}
+        self.assertEqual(ev_map["ev_1555"]["last_triggered_at"], 15 * 60 + 55)
+        self.assertEqual(ev_map["ev_shift_late"]["last_triggered_at"], 16 * 60)
+        self.assertEqual(ev_map["ev_rel_20"]["last_triggered_at"], 15 * 60 + 50 + 20)
+
+    def test_spend_time_uses_central_costs_and_module_overrides(self) -> None:
+        from engine.handlers.movement import MovementHandler
+
+        cfg = self._build_clock_config(time_costs={"move": 7, "action": 4})
+        game = GameState(cfg, silent=True)
+        MovementHandler.handle(game, ["north"])
+        self.assertEqual(game.location, "lab")
+        self.assertEqual(game.time, 7)
+        self.assertEqual(game.spend_time("action"), 4)
+        self.assertEqual(game.time, 11)
+        self.assertEqual(game.spend_time("action", override=12), 12)
+        self.assertEqual(game.time, 23)
+
+    def test_rng_and_chapter_start_persist_across_save_load(self) -> None:
+        cfg = self._build_clock_config(clock_cfg={"start": "Tag 1 08:00", "calendar": "solar"})
+        game = GameState(cfg, silent=True)
+        game.rng.seed(12345)
+        _ = [game.rng.random() for _ in range(5)]
+        game.tick(15)
+
+        saved = game.serialize_state()
+        expected_seq = [game.rng.random() for _ in range(5)]
+
+        restored = GameState(cfg, silent=True)
+        self.assertTrue(restored.deserialize_state(saved))
+        self.assertEqual(restored.time, 495)
+        self.assertEqual(restored.chapter_started_at, 480)
+        actual_seq = [restored.rng.random() for _ in range(5)]
+        self.assertEqual(actual_seq, expected_seq)
+
+        # Ungültiger rng_state wird atomar abgewiesen
+        bad_saved = copy.deepcopy(saved)
+        bad_saved["rng_state"] = {"version": 3, "state": [1, 2, 3], "gauss": None}
+        before_time = restored.time
+        self.assertFalse(restored.deserialize_state(bad_saved))
+        self.assertEqual(restored.time, before_time)
+
+    def test_clock_schema_validation_rejects_invalid_configs(self) -> None:
+        with self.assertRaises(ConfigurationError):
+            self._build_clock_config(clock_cfg={"calendar": "lunar"})
+        with self.assertRaises(ConfigurationError):
+            self._build_clock_config(clock_cfg={"start": "25:99"})
+        with self.assertRaises(ConfigurationError):
+            self._build_clock_config(time_costs={"action": -1})
+        with self.assertRaises(ConfigurationError):
+            self._build_clock_config(
+                clock_cfg={"calendar": "shifts", "shifts": [{"id": "early", "start": "08:00", "end": "16:00"}]},
+                player_cfg={"shift": "unknown"},
+            )
+        with self.assertRaises(ConfigurationError):
+            self._build_clock_config(
+                events=[{"id": "bad_clock", "trigger": "clock", "at": "not-a-time"}]
+            )
+        with self.assertRaises(ConfigurationError):
+            self._build_clock_config(
+                events=[{"id": "bad_day", "trigger": "condition", "condition": {"type": "day", "value": 0}}]
+            )
+
+
+class MovementDoorsAndEncountersTests(unittest.TestCase):
+    @staticmethod
+    def _build_phase2_config() -> dict[str, Any]:
+        cfg: dict[str, Any] = {
+            "meta": {"title": "Phase 2 Test", "start_room": "hub", "module": "phase2_test"},
+            "rooms": {
+                "hub": {
+                    "id": "hub",
+                    "name": "Hub",
+                    "desc": "Zentrale.",
+                    "exits": {"north": "slow_corridor", "east": "fast_shortcut"},
+                    "exit_times": {"north": 20, "east": 2},
+                },
+                "slow_corridor": {
+                    "id": "slow_corridor",
+                    "name": "Langer Gang",
+                    "desc": "Sehr lang.",
+                    "exits": {"south": "hub", "east": "lab"},
+                    "exit_times": {"east": 2},
+                },
+                "fast_shortcut": {
+                    "id": "fast_shortcut",
+                    "name": "Wartungsgang",
+                    "desc": "Kurz.",
+                    "exits": {"west": "hub", "north": "mid_node"},
+                    "exit_times": {"north": 2},
+                },
+                "mid_node": {
+                    "id": "mid_node",
+                    "name": "Knoten",
+                    "desc": "Zwischenraum.",
+                    "exits": {"south": "fast_shortcut", "north": "lab"},
+                    "exit_times": {"north": 2},
+                },
+                "lab": {
+                    "id": "lab",
+                    "name": "Labor",
+                    "desc": "Forschung.",
+                    "exits": {"west": "slow_corridor", "south": "mid_node"},
+                },
+            },
+            "objects": {
+                "lab_door": {
+                    "id": "lab_door",
+                    "name": "Labortür",
+                    "type": "container",
+                    "location": "hub",
+                    "linked_exit": "north",
+                    "is_open": True,
+                    "is_locked": False,
+                    "key_id": "lab_key",
+                    "access": ["chief_scientist"],
+                },
+                "lab_key": {
+                    "id": "lab_key",
+                    "name": "Laborschlüssel",
+                    "type": "item",
+                    "location": "void",
+                    "weight": 0.1,
+                },
+            },
+            "npcs": [
+                {
+                    "id": "mara",
+                    "name": "Mara",
+                    "desc": "Laborantin.",
+                    "location": "lab",
+                    "speed": 1.0,
+                    "rank": "lab_tech",
+                    "closes_doors": True,
+                    "behavior_id": "idle",
+                    "memory": {},
+                }
+            ],
+            "events": [
+                {
+                    "id": "ev_cross_mara",
+                    "trigger": "encounter",
+                    "npc": "mara",
+                    "kind": "cross",
+                    "effects": [{"type": "learn", "fact": "crossed_mara"}],
+                }
+            ],
+            "narrative_matrix": [],
+            "combinations": [],
+            "quests": {},
+        }
+        return validate_game_config(cfg)
+
+    def test_weighted_dijkstra_exit_times_and_topology_cache(self) -> None:
+        game = GameState(self._build_phase2_config(), silent=True)
+        # hub -> lab: über slow_corridor (2 Hops) kostet 20+2=22 Min,
+        # über fast_shortcut -> mid_node -> lab (3 Hops) nur 2+2+2=6 Min!
+        res = game.pathfinder.find_path_with_eta("hub", "lab")
+        self.assertEqual(res, (["fast_shortcut", "mid_node", "lab"], 6.0))
+        self.assertEqual(game.pathfinder.estimate_travel_time("hub", "lab"), 6.0)
+        # Symmetrische Rückwärts-Wegzeit: mid_node -> fast_shortcut nutzt exit_times["north"]=2
+        self.assertEqual(game.pathfinder.get_edge_time("mid_node", "south"), 2)
+
+        # Topologie-Cache invalidiert bei Türänderung über Handler/bump_topology_rev
+        # Mit geschlossener lab_door (hub->slow_corridor) bleibt nur der Umweg über fast_shortcut (8 Min)
+        door = game.objects["lab_door"]
+        door["is_open"] = False
+        game.bump_topology_rev()
+        self.assertEqual(
+            game.pathfinder.find_path("hub", "slow_corridor"),
+            ["fast_shortcut", "mid_node", "lab", "slow_corridor"],
+        )
+        # Wenn lab_door offen ist und exit_times["north"] = 3 gilt, wird der direkte Weg gewählt
+        game.rooms["hub"]["exit_times"]["north"] = 3
+        door["is_open"] = True
+        game.bump_topology_rev()
+        self.assertEqual(game.pathfinder.find_path("hub", "slow_corridor"), ["slow_corridor"])
+
+    def test_npc_door_opening_locking_access_and_closing(self) -> None:
+        cfg = self._build_phase2_config()
+        # Direkter Weg hub -> slow_corridor = 4 Min. (schneller als Umweg über fast_shortcut = 8 Min.)
+        cfg["rooms"]["hub"]["exit_times"]["north"] = 4
+        # Entferne Umweg-Rückverbindung für isolierten Tür-Test
+        cfg["rooms"]["mid_node"]["exits"].pop("north", None)
+        game = GameState(cfg, silent=False)
+        mara = next(n for n in game.npcs if n["id"] == "mara")
+        door = game.objects["lab_door"]
+
+        # 1. Geschlossene, unverriegelte Tür: Mara öffnet sie (+1 Min.) und schließt sie hinter sich
+        mara["location"] = "hub"
+        door["is_open"] = False
+        door["is_locked"] = False
+        game.bump_topology_rev()
+        self.assertTrue(game.ai.move_npc("mara", "slow_corridor"))
+        # Kante hub->slow_corridor = 4 Min. + 1 Min. Tür öffnen = 5 Min.
+        game.tick(4)
+        self.assertEqual(mara["location"], "hub")
+        self.assertTrue(door["is_open"])
+        game.tick(1)
+        self.assertEqual(mara["location"], "slow_corridor")
+        self.assertFalse(door["is_open"])  # closes_doors=True
+
+        # 2. Verriegelte Tür ohne Schlüssel/Access: blockiert
+        mara["location"] = "hub"
+        door["is_open"] = False
+        door["is_locked"] = True
+        game.bump_topology_rev()
+        self.assertFalse(game.ai.move_npc("mara", "slow_corridor"))
+
+        # 3. Mit Schlüssel im NPC-Inventar: passierbar & danach wieder verriegelt
+        game.objects["lab_key"]["location"] = "mara"
+        game.bump_topology_rev()
+        self.assertTrue(game.ai.move_npc("mara", "slow_corridor"))
+        game.tick(5)
+        self.assertEqual(mara["location"], "slow_corridor")
+        self.assertFalse(door["is_open"])
+        self.assertTrue(door["is_locked"])
+
+    def test_edge_encounter_cross_updates_both_memories_triggers_event_and_persists(self) -> None:
+        from engine.handlers.movement import MovementHandler
+
+        cfg = self._build_phase2_config()
+        # Kurze 4-Minuten-Kante hub <-> slow_corridor
+        cfg["rooms"]["hub"]["exit_times"]["north"] = 4
+        cfg["rooms"]["slow_corridor"]["exit_times"]["south"] = 4
+        game = GameState(cfg, silent=False)
+        mara = next(n for n in game.npcs if n["id"] == "mara")
+        mara["location"] = "slow_corridor"
+
+        # Mara läuft nach Süden (slow_corridor -> hub), Spieler geht nach Norden (hub -> slow_corridor)
+        self.assertTrue(game.ai.move_npc("mara", "hub"))
+        MovementHandler.handle(game, ["north"])
+
+        self.assertEqual(game.location, "slow_corridor")
+        self.assertEqual(mara["location"], "hub")
+        self.assertTrue(any("begegnest du Mara" in log["text"] for log in game.logs))
+        self.assertIn("crossed_mara", game.knowledge)
+        self.assertEqual(mara["memory"]["last_seen_player"]["kind"], "cross")
+        self.assertEqual(game.sightings["mara"]["kind"], "cross")
+        self.assertTrue(
+            game.events.evaluate_condition({"type": "npc_saw_player", "npc": "mara", "within_minutes": 10})
+        )
+        self.assertTrue(
+            game.events.evaluate_condition({"type": "player_saw_npc", "npc": "mara", "within_minutes": 10})
+        )
+
+        # Save/Load erhält sightings
+        saved = game.serialize_state()
+        restored = GameState(cfg, silent=True)
+        self.assertTrue(restored.deserialize_state(saved))
+        self.assertEqual(restored.sightings["mara"]["kind"], "cross")
+
+        # Nach Ablauf von within_minutes wird Bedingung False
+        restored.tick(15)
+        self.assertFalse(
+            restored.events.evaluate_condition({"type": "npc_saw_player", "npc": "mara", "within_minutes": 10})
+        )
+
+    def test_phase2_schema_validation_rejects_invalid_fields(self) -> None:
+        base = self._build_phase2_config()
+
+        bad_exit_time = copy.deepcopy(base)
+        bad_exit_time["rooms"]["hub"]["exit_times"] = {"west": 5}
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_exit_time)
+
+        bad_access = copy.deepcopy(base)
+        bad_access["objects"]["lab_door"]["access"] = [123]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_access)
+
+        bad_enc = copy.deepcopy(base)
+        bad_enc["events"] = [{"id": "e1", "trigger": "encounter", "npc": "ghost"}]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_enc)
+
+        bad_saw = copy.deepcopy(base)
+        bad_saw["events"] = [
+            {"id": "e2", "trigger": "condition", "condition": {"type": "npc_saw_player", "npc": "ghost"}}
+        ]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_saw)
+
+
+class RoutinesActivitiesAndSleepTests(unittest.TestCase):
+    @staticmethod
+    def _build_phase3_config() -> dict[str, Any]:
+        cfg: dict[str, Any] = {
+            "meta": {"title": "Phase 3 Test", "start_room": "quartier", "module": "phase3_test"},
+            "clock": {
+                "start": "Tag 1 07:30",
+                "calendar": "shifts",
+                "shifts": [
+                    {"id": "early", "start": "08:00", "end": "16:00"},
+                    {"id": "late", "start": "16:00", "end": "00:00"},
+                    {"id": "night", "start": "00:00", "end": "08:00"},
+                ],
+            },
+            "routines": {
+                "crew_shift": [
+                    {
+                        "id": "eat_slot",
+                        "start_time": "shift_start-00:30",
+                        "end_time": "shift_start",
+                        "activity": "eat",
+                        "rooms": {"messe": 0.5, "@quarters": 0.5},
+                    },
+                    {
+                        "id": "work_slot",
+                        "start_time": "shift_start",
+                        "end_time": "shift_end",
+                        "activity": "work",
+                        "target": "@workplace",
+                    },
+                    {
+                        "id": "sleep_slot",
+                        "start_time": "shift_end",
+                        "end_time": "shift_start-00:30",
+                        "activity": "sleep",
+                        "spot": "@bed",
+                    },
+                ]
+            },
+            "rooms": {
+                "quartier": {
+                    "id": "quartier",
+                    "name": "Quartier",
+                    "desc": "Schlafkabine.",
+                    "exits": {"east": "messe"},
+                    "exit_times": {"east": 2},
+                },
+                "messe": {
+                    "id": "messe",
+                    "name": "Messe",
+                    "desc": "Speisesaal.",
+                    "exits": {"west": "quartier", "north": "labor"},
+                    "exit_times": {"west": 2, "north": 2},
+                },
+                "labor": {
+                    "id": "labor",
+                    "name": "Labor",
+                    "desc": "Forschung.",
+                    "exits": {"south": "messe"},
+                    "exit_times": {"south": 2},
+                },
+            },
+            "objects": {
+                "koje_mara": {
+                    "id": "koje_mara",
+                    "name": "Obere Koje",
+                    "type": "fixture",
+                    "location": "quartier",
+                    "level": 1,
+                    "rest_spot": {"capacity": 1, "owner": "mara", "quality": 1.0, "posture": "liegt"},
+                }
+            },
+            "npcs": [
+                {
+                    "id": "mara",
+                    "name": "Mara",
+                    "desc": "Laborantin.",
+                    "location": "quartier",
+                    "behavior_id": "routine",
+                    "routine": "crew_shift",
+                    "shift": "early",
+                    "speed": 1.0,
+                    "home": {"bed": "koje_mara", "quarters": "quartier", "workplace": "labor"},
+                    "orders": {"enabled": True, "allowed": ["stay", "follow", "move"]},
+                    "initial_state": "normal",
+                    "states": {
+                        "normal": {"dialogue": {"hallo": "Hallo."}},
+                        "woken": {"dialogue": {"hallo": "Was ist denn los?!"}},
+                    },
+                }
+            ],
+            "events": [],
+            "narrative_matrix": [],
+            "combinations": [],
+            "quests": {},
+        }
+        return validate_game_config(cfg)
+
+    def test_reusable_routine_shift_relative_and_roll_once_stability(self) -> None:
+        game = GameState(self._build_phase3_config(), silent=True)
+        game.rng.seed(7)
+        mara = next(n for n in game.npcs if n["id"] == "mara")
+
+        # 07:30 -> eat_slot (roll_once=True: gewählter Raum bleibt für den Slot stabil)
+        game.tick(1)
+        chosen = mara.get("schedule_state", {}).get("chosen_room")
+        self.assertIn(chosen, {"messe", "quartier"})
+        game.tick(10)
+        self.assertEqual(mara.get("schedule_state", {}).get("chosen_room"), chosen)
+        self.assertEqual(mara.get("current_activity"), "eat")
+
+        # Wechsel auf 08:00 (work_slot) -> geht ins Labor
+        game.tick(25)
+        self.assertEqual(mara["location"], "labor")
+        self.assertEqual(mara.get("current_activity"), "work")
+        self.assertTrue(
+            game.events.evaluate_condition({"type": "npc_activity", "npc": "mara", "value": "work"})
+        )
+
+    def test_rest_spot_elevation_sleep_visibility_orders_noise_and_talk_wake(self) -> None:
+        from engine.handlers.dialogue import DialogueHandler
+        from engine.handlers.orders import OrderHandler
+
+        cfg = self._build_phase3_config()
+        # Start in Maras Schlafzeit (17:00, nach early shift_end 16:00)
+        cfg["clock"]["start"] = "Tag 1 17:00"
+        game = GameState(cfg, silent=False)
+        mara = next(n for n in game.npcs if n["id"] == "mara")
+
+        game.tick(1)
+        self.assertTrue(game.schedule.is_npc_sleeping(mara))
+        self.assertEqual(mara.get("resting_in"), "koje_mara")
+        self.assertEqual(mara.get("level"), 1)
+        self.assertEqual(game.schedule.get_spot_occupants("koje_mara"), ["mara"])
+
+        # Sichtbarkeit & Snapshot-Tag [💤] + Ebene 1
+        snap = game.get_snapshot()
+        self.assertTrue(any("[💤]" in label for label in snap["present_npcs"]))
+        visible = CommonHandler.format_visible_npcs(game, "quartier")
+        self.assertTrue(any("schlafend: Obere Koje" in line and "Ebene 1" in line for line in visible))
+
+        # Befehle werden im Schlaf verweigert
+        obeys, msg = OrderHandler.is_npc_obedient(game, mara, "follow")
+        self.assertFalse(obeys)
+        self.assertIn("schläft", msg or "")
+
+        # Lauter Lärm weckt auch non-guard NPCs
+        game.ai.notify_noise("quartier", 0.9)
+        self.assertFalse(game.schedule.is_npc_sleeping(mara))
+        self.assertIsNone(mara.get("resting_in"))
+        self.assertEqual(mara.get("level"), 0)
+
+        # Nach Ablauf der Wachphase schläft sie wieder; Ansprechen weckt sie mit state='woken'
+        game.tick(16)
+        self.assertTrue(game.schedule.is_npc_sleeping(mara))
+        game.elevation = 1  # auf Ebene der oberen Koje erreichbar
+        DialogueHandler.talk(game, ["Mara"])
+        self.assertFalse(game.schedule.is_npc_sleeping(mara))
+        self.assertTrue(mara.get("memory", {}).get("woken_by_player"))
+        self.assertEqual(mara.get("state"), "woken")
+
+    def test_search_activity_and_save_load_roundtrip(self) -> None:
+        cfg = self._build_phase3_config()
+        cfg["clock"]["start"] = "Tag 1 08:00"
+        game = GameState(cfg, silent=True)
+        mara = next(n for n in game.npcs if n["id"] == "mara")
+        mara["location"] = "labor"
+        mara["routine"] = None
+        mara["schedule"] = [
+            {
+                "id": "search_player",
+                "start_time": "08:00",
+                "end_time": "10:00",
+                "activity": "search",
+                "rooms": {"messe": 1.0, "quartier": 1.0},
+            }
+        ]
+        mara.setdefault("memory", {})["last_seen_player"] = {"time": game.time, "room": "messe"}
+        game.location = "labor"
+        game.hidden_in = "koje_mara"  # Spieler nicht direkt im selben Raum sichtbar, Mara sucht messe
+        game.location = "quartier"
+        game.hidden_in = None
+
+        game.tick(3)
+        self.assertEqual(mara["location"], "messe")
+        self.assertEqual(mara.get("current_activity"), "search")
+
+        # Save/Load erhält schedule_state und current_activity
+        saved = game.serialize_state()
+        restored = GameState(cfg, silent=True)
+        self.assertTrue(restored.deserialize_state(saved))
+        r_mara = next(n for n in restored.npcs if n["id"] == "mara")
+        self.assertEqual(r_mara.get("current_activity"), "search")
+
+    def test_phase3_schema_validation_rejects_invalid_fields(self) -> None:
+        base = self._build_phase3_config()
+
+        bad_routine = copy.deepcopy(base)
+        bad_routine["npcs"][0]["routine"] = "nonexistent"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_routine)
+
+        bad_home = copy.deepcopy(base)
+        bad_home["npcs"][0]["home"]["workplace"] = "missing_room"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_home)
+
+        bad_spot = copy.deepcopy(base)
+        bad_spot["objects"]["koje_mara"]["rest_spot"]["capacity"] = 0
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_spot)
+
+        bad_act = copy.deepcopy(base)
+        bad_act["events"] = [
+            {"id": "bad_act", "trigger": "condition", "condition": {"type": "npc_activity", "npc": "ghost", "value": "sleep"}}
+        ]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_act)
+
+
+class AppointmentsAndRankTests(unittest.TestCase):
+    @staticmethod
+    def _build_phase4_config(
+        *,
+        clock_start: str = "Tag 1 13:40",
+        appointments: list[dict[str, Any]] | None = None,
+        events: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        cfg: dict[str, Any] = {
+            "meta": {"title": "Phase 4 Test", "start_room": "quartier", "module": "phase4_test"},
+            "clock": {"start": clock_start, "calendar": "solar"},
+            "ranks": {"captain": 100, "chief_scientist": 80, "officer": 60, "lab_tech": 30},
+            "player": {"rank": "chief_scientist"},
+            "rooms": {
+                "quartier": {
+                    "id": "quartier",
+                    "name": "Quartier",
+                    "desc": "Schlafkabine.",
+                    "exits": {"east": "korridor"},
+                    "exit_times": {"east": 5},
+                },
+                "korridor": {
+                    "id": "korridor",
+                    "name": "Korridor",
+                    "desc": "Hauptgang.",
+                    "exits": {"west": "quartier", "east": "besprechung"},
+                    "exit_times": {"west": 5, "east": 5},
+                },
+                "besprechung": {
+                    "id": "besprechung",
+                    "name": "Besprechungsraum",
+                    "desc": "Konferenzraum.",
+                    "exits": {"west": "korridor"},
+                    "exit_times": {"west": 5},
+                },
+            },
+            "objects": {
+                "briefing_door": {
+                    "id": "briefing_door",
+                    "name": "Konferenztür",
+                    "type": "container",
+                    "location": "korridor",
+                    "linked_exit": "east",
+                    "is_open": True,
+                    "is_locked": False,
+                }
+            },
+            "npcs": [
+                {
+                    "id": "mara",
+                    "name": "Mara",
+                    "desc": "Laborantin.",
+                    "location": "quartier",
+                    "behavior_id": "idle",
+                    "speed": 1.0,
+                    "hurry_speed": 2.0,
+                    "rank": "lab_tech",
+                    "orders": {"enabled": True, "allowed": ["stay", "follow", "move"]},
+                },
+                {
+                    "id": "captain",
+                    "name": "Captain Vance",
+                    "desc": "Stationskommandant.",
+                    "location": "besprechung",
+                    "behavior_id": "idle",
+                    "speed": 1.0,
+                    "rank": "captain",
+                    "orders": {"enabled": True, "allowed": ["stay", "follow", "move"]},
+                },
+            ],
+            "appointments": appointments
+            if appointments is not None
+            else [
+                {
+                    "id": "briefing_tag1",
+                    "at": "Tag 1 14:00",
+                    "until": "14:20",
+                    "room": "besprechung",
+                    "npcs": ["mara", "captain"],
+                    "activity": "meeting",
+                    "authority": "captain",
+                    "buffer": 2,
+                    "on_late": {"policy": "reroute_then_event", "event": "briefing_missed"},
+                }
+            ],
+            "events": events
+            if events is not None
+            else [
+                {
+                    "id": "ev_start",
+                    "trigger": "appointment",
+                    "appointment_id": "briefing_tag1",
+                    "phase": "start",
+                    "effects": [{"type": "learn", "fact": "appt_started"}],
+                },
+                {
+                    "id": "ev_present",
+                    "trigger": "appointment",
+                    "appointment_id": "briefing_tag1",
+                    "phase": "all_present",
+                    "effects": [{"type": "learn", "fact": "appt_all_present"}],
+                },
+                {
+                    "id": "ev_end",
+                    "trigger": "appointment",
+                    "appointment_id": "briefing_tag1",
+                    "phase": "end",
+                    "effects": [{"type": "learn", "fact": "appt_ended"}],
+                },
+                {
+                    "id": "briefing_missed",
+                    "trigger": "manual",
+                    "effects": [{"type": "learn", "fact": "appt_missed_fired"}],
+                },
+            ],
+            "narrative_matrix": [],
+            "combinations": [],
+            "quests": {},
+        }
+        return validate_game_config(cfg)
+
+    def test_backward_planning_departs_on_time_and_fires_lifecycle_events(self) -> None:
+        game = GameState(self._build_phase4_config(clock_start="Tag 1 13:40"), silent=False)
+        mara = next(n for n in game.npcs if n["id"] == "mara")
+
+        # 13:40 -> ETA = 10 Min, Buffer = 2 Min -> Abfahrt erst um 13:48
+        game.tick(7)  # 13:47
+        self.assertEqual(mara["location"], "quartier")
+
+        # 13:48 -> bricht auf
+        game.tick(1)
+        self.assertIsNotNone(mara.get("target_location"))
+
+        # 13:58 -> pünktlich vor 14:00 angekommen
+        game.tick(10)
+        self.assertEqual(mara["location"], "besprechung")
+        self.assertEqual(mara.get("current_activity"), "meeting")
+
+        # 14:00 -> start & all_present feuern
+        game.tick(2)
+        self.assertIn("appt_started", game.knowledge)
+        self.assertIn("appt_all_present", game.knowledge)
+
+        # 14:20 -> end feuert
+        game.tick(20)
+        self.assertIn("appt_ended", game.knowledge)
+        self.assertEqual(game.appointments_state["briefing_tag1"]["status"], "completed")
+
+    def test_hurry_speed_and_on_late_missed_event_without_teleport(self) -> None:
+        # Start erst um 13:53 (ETA 10 Min > 7 Min Restzeit) -> Mara muss mit hurry_speed=2.0 eilen (5 Min)
+        game = GameState(self._build_phase4_config(clock_start="Tag 1 13:53"), silent=True)
+        mara = next(n for n in game.npcs if n["id"] == "mara")
+        game.tick(6)  # 13:59 -> mit hurry_speed=2.0 nach 5 Min angekommen
+        self.assertEqual(mara["location"], "besprechung")
+
+        # Verriegelte Tür blockiert Weg -> kein Teleport, stattdessen missed + on_late-Event
+        game2 = GameState(self._build_phase4_config(clock_start="Tag 1 13:55"), silent=True)
+        game2.objects["briefing_door"]["is_open"] = False
+        game2.objects["briefing_door"]["is_locked"] = True
+        game2.bump_topology_rev()
+        mara2 = next(n for n in game2.npcs if n["id"] == "mara")
+        game2.tick(6)  # 14:01
+        self.assertNotEqual(mara2["location"], "besprechung")
+        self.assertIn("appt_missed_fired", game2.knowledge)
+        self.assertEqual(game2.appointments_state["briefing_tag1"]["status"], "missed")
+
+    def test_rank_authority_conflicts_effects_and_persistence(self) -> None:
+        from engine.handlers.orders import OrderHandler
+
+        cfg = self._build_phase4_config(
+            clock_start="Tag 1 13:50",
+            appointments=[
+                {
+                    "id": "captain_briefing",
+                    "at": "Tag 1 14:00",
+                    "until": "14:20",
+                    "room": "besprechung",
+                    "npcs": ["mara"],
+                    "authority": "captain",
+                    "buffer": 2,
+                },
+                {
+                    "id": "officer_check",
+                    "at": "Tag 1 15:00",
+                    "until": "15:20",
+                    "room": "besprechung",
+                    "npcs": ["mara"],
+                    "authority": "officer",
+                    "buffer": 2,
+                },
+            ],
+            events=[],
+        )
+        game = GameState(cfg, silent=True)
+        mara = next(n for n in game.npcs if n["id"] == "mara")
+        captain = next(n for n in game.npcs if n["id"] == "captain")
+
+        # 1. Rang-Prüfung: chief_scientist (80) kann captain (100) nicht befehlen
+        obeys_cap, msg_cap = OrderHandler.is_npc_obedient(game, captain, "stay")
+        self.assertFalse(obeys_cap)
+        self.assertIn("keine Befehle", msg_cap or "")
+
+        # 2. Während captain_briefing (authority=100) darf chief_scientist (80) Mara nicht abziehen
+        obeys_mara, msg_mara = OrderHandler.is_npc_obedient(game, mara, "stay")
+        self.assertFalse(obeys_mara)
+        self.assertIn("Termin", msg_mara or "")
+
+        # 3. Während officer_check (authority=60) darf chief_scientist (80) Mara befehlen
+        game.tick(60)  # 14:50
+        game.location = mara["location"]
+        obeys_mara2, _ = OrderHandler.is_npc_obedient(game, mara, "stay")
+        self.assertTrue(obeys_mara2)
+        RuleBasedParser(game).parse("mara, stay")
+        self.assertEqual(mara.get("active_order"), {"type": "stay"})
+
+        # 4. Effekt set_player_rank + player_rank Bedingung + Save/Load + Transfer
+        game.effects.process({"type": "set_player_rank", "value": "captain"})
+        self.assertTrue(game.events.evaluate_condition({"type": "player_rank", "value": "captain"}))
+        self.assertTrue(game.events.evaluate_condition({"type": "player_rank", "op": ">", "value": "officer"}))
+
+        saved = game.serialize_state()
+        restored = GameState(cfg, silent=True)
+        self.assertTrue(restored.deserialize_state(saved))
+        self.assertEqual(restored.player_rank, "captain")
+
+        transfer = restored.export_transfer_state()
+        self.assertEqual(transfer["player_rank"], "captain")
+
+    def test_phase4_schema_validation_rejects_invalid_fields(self) -> None:
+        base = self._build_phase4_config()
+
+        bad_appt = copy.deepcopy(base)
+        bad_appt["appointments"][0]["room"] = "nowhere"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_appt)
+
+        bad_auth = copy.deepcopy(base)
+        bad_auth["appointments"][0]["authority"] = "admiral"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_auth)
+
+        bad_trig = copy.deepcopy(base)
+        bad_trig["events"] = [{"id": "e_bad", "trigger": "appointment", "appointment_id": "missing"}]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_trig)
+
+
+class PlayerRestAndInterruptTests(unittest.TestCase):
+    @staticmethod
+    def _build_phase5_config(
+        *,
+        clock_start: str = "Tag 1 14:00",
+        events: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        cfg: dict[str, Any] = {
+            "meta": {"title": "Phase 5 Test", "start_room": "quartier", "module": "phase5_test"},
+            "clock": {
+                "start": clock_start,
+                "calendar": "shifts",
+                "shifts": [
+                    {"id": "early", "start": "08:00", "end": "16:00"},
+                    {"id": "late", "start": "16:00", "end": "00:00"},
+                    {"id": "night", "start": "00:00", "end": "08:00"},
+                ],
+            },
+            "rooms": {
+                "quartier": {
+                    "id": "quartier",
+                    "name": "Quartier",
+                    "desc": "Schlafkabine.",
+                    "exits": {"east": "korridor"},
+                    "exit_times": {"east": 5},
+                },
+                "korridor": {
+                    "id": "korridor",
+                    "name": "Korridor",
+                    "desc": "Hauptgang.",
+                    "exits": {"west": "quartier"},
+                    "exit_times": {"west": 5},
+                },
+            },
+            "objects": {
+                "bett": {
+                    "id": "bett",
+                    "name": "Bett",
+                    "type": "fixture",
+                    "location": "quartier",
+                    "rest_spot": {"capacity": 1, "quality": 1.0, "posture": "liegt"},
+                }
+            },
+            "npcs": [
+                {
+                    "id": "mara",
+                    "name": "Mara",
+                    "desc": "Laborantin.",
+                    "location": "korridor",
+                    "behavior_id": "idle",
+                    "speed": 1.0,
+                }
+            ],
+            "events": events or [],
+            "narrative_matrix": [],
+            "combinations": [],
+            "quests": {},
+        }
+        return validate_game_config(cfg)
+
+    def test_time_expression_parser_in_both_parsers(self) -> None:
+        from engine.parser.spacy_parser import SpacyParser
+
+        game = GameState(self._build_phase5_config(clock_start="Tag 1 14:00"), silent=False)
+        rb = RuleBasedParser(game)
+        sp = SpacyParser(game)
+
+        rb.parse("warte 30 min")
+        self.assertEqual(game.clock.hhmm, "14:30")
+
+        sp.parse("ruhe dich aus 45 minuten")
+        self.assertEqual(game.clock.hhmm, "15:15")
+
+        rb.parse("warte bis schichtwechsel")
+        self.assertEqual(game.clock.hhmm, "16:00")
+
+        sp.parse("warte bis 22:00")
+        self.assertEqual(game.clock.hhmm, "22:00")
+
+        rb.parse("schlafe 8 stunden")
+        self.assertEqual(game.clock.day, 2)
+        self.assertEqual(game.clock.hhmm, "06:00")
+
+    def test_sleep_uses_rest_spot_quality_and_calls_recovery_hook(self) -> None:
+        game = GameState(self._build_phase5_config(clock_start="Tag 1 22:00"), silent=False)
+        recorded: list[tuple[str, float]] = []
+        game.register_recovery_hook(lambda _g, mode, qual: recorded.append((mode, qual)))
+
+        RuleBasedParser(game).parse("schlafe 1 stunde")
+        self.assertEqual(len(recorded), 60)
+        self.assertTrue(all(mode == "sleep" and qual == 1.0 for mode, qual in recorded))
+
+        # Ohne Bett im Raum -> Boden-Fallback quality = 0.3
+        recorded.clear()
+        game.location = "korridor"
+        RuleBasedParser(game).parse("schlafe 30 min")
+        self.assertEqual(len(recorded), 30)
+        self.assertTrue(all(mode == "sleep" and abs(qual - 0.3) < 1e-6 for mode, qual in recorded))
+
+    def test_missable_vs_waking_events_and_wait_for_npc(self) -> None:
+        cfg = self._build_phase5_config(
+            clock_start="Tag 1 22:00",
+            events=[
+                {
+                    "id": "silent_night_event",
+                    "trigger": "clock",
+                    "at": "22:30",
+                    "origin_id": "korridor",
+                    "description": "Jemand schleicht durch den Korridor.",
+                    "interrupt": "never",
+                    "effects": [{"type": "learn", "fact": "missed_event_happened"}],
+                },
+                {
+                    "id": "loud_alarm",
+                    "trigger": "clock",
+                    "at": "23:15",
+                    "description": "ALARM! Hüllenbruch!",
+                    "interrupt": "always",
+                    "effects": [{"type": "learn", "fact": "alarm_woke_player"}],
+                },
+            ],
+        )
+        game = GameState(cfg, silent=False)
+        RuleBasedParser(game).parse("schlafe 4 stunden")
+
+        # Das 22:30-Event lief still ab (verpasst), das 23:15-Event weckte exakt um 23:15
+        self.assertIn("missed_event_happened", game.knowledge)
+        self.assertIn("alarm_woke_player", game.knowledge)
+        self.assertEqual(game.clock.hhmm, "23:15")
+        self.assertFalse(game.is_resting)
+
+        # warte auf <npc> bricht exakt bei Ankunft ab
+        game2 = GameState(self._build_phase5_config(clock_start="Tag 1 10:00"), silent=False)
+        game2.ai.move_npc("mara", "quartier")  # 5 Min. Kantenzeit
+        RuleBasedParser(game2).parse("warte auf mara")
+        self.assertEqual(game2.clock.hhmm, "10:05")
+        self.assertTrue(any("eingetroffen" in log["text"] for log in game2.logs))
+
+    def test_save_blocked_while_resting_and_invalid_interrupt_rejected(self) -> None:
+        from engine.handlers.system import SystemHandler
+
+        cfg = self._build_phase5_config()
+        game = GameState(cfg, silent=False)
+        game.is_resting = True
+        SystemHandler.save(game, ["blocked_test"])
+        self.assertTrue(any("laufenden Rast" in log["text"] for log in game.logs))
+
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(
+                {
+                    **self._build_phase5_config(),
+                    "events": [{"id": "bad_int", "trigger": "manual", "interrupt": "sometimes"}],
+                }
+            )
+
+
+class Phase6AnalysisGuiAndLlmTests(unittest.TestCase):
+    def test_validate_schedules_detects_overlaps_and_overbooked_rest_spots(self) -> None:
+        from engine.analysis import simulate_timeline, validate_schedules
+
+        cfg = AppointmentsAndRankTests._build_phase4_config(clock_start="Tag 1 08:00")
+        # Überlappender zweiter Termin für Mara
+        cfg["appointments"].append(
+            {
+                "id": "overlap_appt",
+                "at": "Tag 1 14:10",
+                "until": "14:40",
+                "room": "korridor",
+                "npcs": ["mara"],
+            }
+        )
+        # Überbuchter Schlafplatz (Kapazität 1, zwei NPCs mit activity='sleep')
+        cfg["objects"]["shared_bed"] = {
+            "id": "shared_bed",
+            "name": "Einzelkoje",
+            "type": "fixture",
+            "location": "quartier",
+            "rest_spot": {"capacity": 1, "quality": 1.0},
+        }
+        for npc in cfg["npcs"]:
+            npc["schedule"] = [
+                {
+                    "id": "sleep_shared",
+                    "start_time": "22:00",
+                    "end_time": "06:00",
+                    "activity": "sleep",
+                    "spot": "shared_bed",
+                }
+            ]
+
+        errors = validate_schedules(cfg)
+        self.assertTrue(any("überlappen" in err for err in errors))
+        self.assertTrue(any("überbucht" in err for err in errors))
+
+        timeline = simulate_timeline(
+            RoutinesActivitiesAndSleepTests._build_phase3_config(), seed=42, minutes=120, npc_id="mara"
+        )
+        self.assertGreaterEqual(len(timeline), 2)
+        self.assertEqual(timeline[0]["hhmm"], "07:30")
+
+    def test_llm_world_context_includes_clock_shift_and_activity(self) -> None:
+        from engine.systems.llm_grounding import build_world_context
+
+        cfg = RoutinesActivitiesAndSleepTests._build_phase3_config()
+        cfg["clock"]["start"] = "Tag 1 08:15"
+        game = GameState(cfg, silent=True)
+        game.tick(5)
+        mara = next(n for n in game.npcs if n["id"] == "mara")
+
+        ctx = build_world_context(game, mara)
+        self.assertIn("Current time: Day 1, 08:20 (shift: early)", ctx)
+        self.assertIn("Your current activity: work", ctx)
+
+    def test_deep_zero_shifts_and_headless_gui_clock_render(self) -> None:
+        import pygame
+        from main_gui import GameGUI
+
+        ep0_cfg = StoryLoader.load_chapter(
+            "data.modules.deep_zero.chapters.ep0_arrival.config", raise_on_error=True
+        )
+        assert ep0_cfg is not None
+        game = GameState(ep0_cfg, silent=True)
+        self.assertEqual(game.clock.hhmm, "08:00")
+        self.assertEqual(game.clock.shift, "early")
+        self.assertEqual(game.player_rank, "chief_scientist")
+        self.assertEqual(game.player_shift, "early")
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            gui = GameGUI()
+            try:
+                gui.game = game
+                gui.draw()
+                snap = gui.game.get_snapshot()
+                self.assertEqual(snap["clock"]["hhmm"], "08:00")
+                self.assertEqual(snap["clock"]["shift"], "early")
+            finally:
+                pygame.quit()
 
 
 if __name__ == "__main__":

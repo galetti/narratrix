@@ -937,7 +937,19 @@ class GameGUI:
         # Zeit & Stabilität Badge
         stab_val = int(snap.get("stability", 100))
         stab_col = (255, 100, 100) if stab_val < 50 else (100, 220, 150)
-        time_text = f"T+{snap.get('time', 0)}m | 🛡 {stab_val}%"
+        clock_info = snap.get("clock")
+        if isinstance(clock_info, dict) and "hhmm" in clock_info:
+            day_val = clock_info.get("day", 1)
+            hhmm_val = clock_info.get("hhmm", "00:00")
+            shift_val = clock_info.get("shift")
+            clock_str = (
+                f"Tag {day_val} · {hhmm_val} ({shift_val})"
+                if shift_val
+                else f"Tag {day_val} · {hhmm_val}"
+            )
+            time_text = f"{clock_str} | 🛡 {stab_val}%"
+        else:
+            time_text = f"T+{snap.get('time', 0)}m | 🛡 {stab_val}%"
         time_surf = self.font_badge.render(time_text, True, stab_col)
         time_rect = pygame.Rect(badge_x, badge_y, time_surf.get_width() + 10, 22)
         pygame.draw.rect(self.screen, (25, 30, 40), time_rect, border_radius=4)

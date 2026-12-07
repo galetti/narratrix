@@ -266,7 +266,11 @@ def build_world_context(
     )
     stress = "HIGH" if game.stability < 50 else "LOW"
 
+    clock_label = (
+        f"shift: {game.clock.shift}" if game.clock.shift else f"phase: {game.clock.phase}"
+    )
     lines = [
+        f"Current time: Day {game.clock.day}, {game.clock.hhmm} ({clock_label})",
         f"Location: {room.get(ATTR_NAME, room_id)}",
         f"Room description: {_clip(_room_desc(game, room_id), MAX_ROOM_DESC_CHARS)}",
         f"Exits: {_join(exits)}",
@@ -276,6 +280,14 @@ def build_world_context(
         f"Items visibly carried by the player: {_join(player_items)}",
         f"Station stability: {int(game.stability)}% (stress level: {stress})",
     ]
+    cur_activity = npc.get("current_activity")
+    if isinstance(cur_activity, str) and cur_activity:
+        act_note = (
+            f"{cur_activity} (currently asleep)"
+            if hasattr(game, "schedule") and game.schedule.is_npc_sleeping(npc)
+            else cur_activity
+        )
+        lines.append(f"Your current activity: {act_note}")
     if local_npcs:
         lines.append("Present character details:")
         lines.extend(

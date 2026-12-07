@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, Iterable, TypedDict
 
 from engine.constants import LOC_INVENTORY, LOC_VOID
+from engine.systems.clock import parse_absolute_time, parse_hhmm
 
 
 class ConditionDict(TypedDict, total=False):
@@ -73,6 +74,7 @@ class RoomData(TypedDict, total=False):
     desc: str
     img: str
     exits: dict[str, str]
+    exit_times: dict[str, int]
     acoustics: dict[str, float | AcousticConnectionData]
     climb_targets: dict[str, str]
     tags: list[str]
@@ -85,6 +87,13 @@ class RoomData(TypedDict, total=False):
 class ObjectBehaviorData(TypedDict, total=False):
     type: str
     chance: float
+
+
+class RestSpotData(TypedDict, total=False):
+    capacity: int
+    owner: str
+    quality: float
+    posture: str
 
 
 class ObjectData(TypedDict, total=False):
@@ -105,6 +114,7 @@ class ObjectData(TypedDict, total=False):
     is_open: bool
     is_locked: bool
     key_id: str
+    access: list[str]
     linked_exit: str
     acoustic_damping: float
     acoustic_boost: float
@@ -127,6 +137,7 @@ class ObjectData(TypedDict, total=False):
     floating: bool
     break_drops: list[str]
     break_noise: float
+    rest_spot: RestSpotData
     _orig_desc: str
 
 
@@ -151,6 +162,7 @@ class NPCStateDefinition(TypedDict, total=False):
 
 class NPCMemoryData(TypedDict, total=False):
     last_noise_loc: str | None
+    last_seen_player: dict[str, Any] | None
 
 
 class NPCCustomOrderData(TypedDict, total=False):
@@ -158,6 +170,7 @@ class NPCCustomOrderData(TypedDict, total=False):
     condition: ConditionSpec
     message: str
     refuse_msg: str
+    time_cost: int
     effects: EffectData | list[EffectData]
     effect: EffectData | list[EffectData]
 
@@ -180,11 +193,15 @@ class NPCActiveOrderData(TypedDict, total=False):
 
 class NPCScheduleEntryData(TypedDict, total=False):
     id: str
-    start_time: int
-    end_time: int
+    start_time: int | str
+    end_time: int | str
     condition: ConditionSpec
     rooms: dict[str, float]
     target: str
+    spot: str
+    activity: str
+    days: list[int]
+    roll_once: bool
     stay_minutes: int
     mandatory: bool
     priority: float
@@ -219,12 +236,22 @@ class NPCData(TypedDict, total=False):
     toughness: int
     personality: str
     remote_comms: bool
+    closes_doors: bool
+    rank: str
+    answers_to: list[str]
+    shift: str
+    hurry_speed: float
     img: str
     dialogue: dict[str, dict[str, DialogueEntry]]
     orders: NPCOrderConfigData
     active_order: NPCActiveOrderData | None
+    routine: str
+    home: dict[str, str]
     schedule: list[NPCScheduleEntryData]
     overrides: list[NPCOverrideData]
+    current_activity: str | None
+    resting_in: str | None
+    schedule_state: dict[str, Any]
     stay_until: int
     _pending_stay: int
     _state_managed_keys: list[str]
@@ -239,7 +266,14 @@ class EventData(TypedDict, total=False):
     id: str
     trigger: str
     trigger_time: int
-    repeat: bool
+    at: str
+    shift: str
+    npc: str
+    kind: str
+    appointment_id: str
+    phase: str
+    repeat: bool | str
+    interrupt: str
     triggered: bool
     last_triggered_at: int | None
     location: str
@@ -309,6 +343,7 @@ class LogEntry(TypedDict):
 
 class GameSnapshot(TypedDict, total=False):
     time: int
+    clock: dict[str, Any]
     stability: float
     game_over: bool
     pending_chapter_load: str | None
@@ -334,10 +369,56 @@ class MinimapConfigData(TypedDict, total=False):
     position: str
 
 
+class ClockShiftData(TypedDict, total=False):
+    id: str
+    name: str
+    start: str
+    end: str
+
+
+class ClockPhaseData(TypedDict, total=False):
+    id: str
+    name: str
+    start: str
+    end: str
+
+
+class ClockConfigData(TypedDict, total=False):
+    start: str | int
+    calendar: str
+    shifts: list[ClockShiftData]
+    phases: list[ClockPhaseData]
+
+
+class PlayerConfigData(TypedDict, total=False):
+    rank: str
+    shift: str
+
+
 class VocabularyData(TypedDict, total=False):
     verbs: dict[str, list[str]]
     directions: dict[str, list[str]]
     skip_words: list[str]
+
+
+class AppointmentOnLateData(TypedDict, total=False):
+    policy: str
+    event: str
+
+
+class AppointmentData(TypedDict, total=False):
+    id: str
+    at: str
+    until: str
+    duration: int
+    room: str
+    npcs: list[str]
+    activity: str
+    authority: str
+    locked: bool
+    buffer: int
+    condition: ConditionSpec
+    on_late: AppointmentOnLateData
 
 
 class ModuleConfigData(TypedDict, total=False):
@@ -350,6 +431,11 @@ class ModuleConfigData(TypedDict, total=False):
     common_module: str | None
     asset_dir: str | None
     minimap: bool | MinimapConfigData
+    clock: ClockConfigData
+    time_costs: dict[str, int]
+    player: PlayerConfigData
+    ranks: dict[str, int]
+    appointments: list[AppointmentData]
 
 
 class GameConfigData(TypedDict, total=False):
@@ -360,6 +446,15 @@ class GameConfigData(TypedDict, total=False):
     asset_dir: str | None
     module_id: str | None
     minimap: bool | MinimapConfigData
+    clock: ClockConfigData
+    time_costs: dict[str, int]
+    player: PlayerConfigData
+    ranks: dict[str, int]
+    appointments: list[AppointmentData]
+    routines: dict[str, list[NPCScheduleEntryData]]
+    activities: dict[str, dict[str, Any]]
+    ranks: dict[str, int]
+    appointments: list[AppointmentData]
     vocabulary: VocabularyData
     rooms: dict[str, RoomData]
     objects: dict[str, ObjectData]
@@ -381,7 +476,17 @@ class GameConfigData(TypedDict, total=False):
     llm_providers: list[dict[str, Any]] | None
 
 
-SUPPORTED_TRIGGERS: set[str] = {"time", "location", "condition", "complex", "manual"}
+SUPPORTED_TRIGGERS: set[str] = {
+    "time",
+    "clock",
+    "shift_change",
+    "encounter",
+    "appointment",
+    "location",
+    "condition",
+    "complex",
+    "manual",
+}
 SUPPORTED_CONDITIONS: set[str] = {
     "knowledge",
     "location",
@@ -391,11 +496,19 @@ SUPPORTED_CONDITIONS: set[str] = {
     "npc_state",
     "npc_location",
     "npc_order",
+    "npc_saw_player",
+    "player_saw_npc",
+    "npc_activity",
+    "player_rank",
     "quest_state",
     "stability",
     "gravity",
     "event_triggered",
     "inventory",
+    "time_between",
+    "day",
+    "shift",
+    "player_on_shift",
     "all",
     "any",
     "complex",
@@ -414,6 +527,7 @@ SUPPORTED_EFFECTS: set[str] = {
     "update_object",
     "damage_stability",
     "set_gravity",
+    "set_player_rank",
     "game_over",
     "trigger_event",
     "message",
@@ -444,6 +558,171 @@ def _unique_ids(entries: Iterable[dict[str, Any]], label: str) -> set[str]:
     return ids
 
 
+def _is_valid_schedule_time_str(val: str) -> bool:
+    text = val.strip()
+    if text.lower().startswith(("shift_start", "shift_end")):
+        rest = text[len("shift_start") :] if text.lower().startswith("shift_start") else text[len("shift_end") :]
+        rest = rest.strip()
+        if not rest:
+            return True
+        if rest[0] not in {"+", "-"}:
+            return False
+        try:
+            parse_hhmm(rest[1:].strip(), allow_24=True)
+            return True
+        except ValueError:
+            return False
+    try:
+        parse_hhmm(text, allow_24=True)
+        return True
+    except ValueError:
+        return False
+
+
+def _validate_schedule_entries(
+    schedule: Any,
+    room_ids: set[str],
+    cond_refs: dict[str, Any],
+    context_prefix: str,
+    *,
+    home: dict[str, str] | None = None,
+    allow_placeholders: bool = False,
+) -> None:
+    _require(
+        isinstance(schedule, list),
+        f"{context_prefix}: schedule muss eine Liste sein.",
+    )
+    object_ids = cond_refs.get("object_ids", set())
+    for idx, entry in enumerate(schedule):
+        ctx = f"{context_prefix}[{idx}]"
+        _require(isinstance(entry, dict), f"{ctx}: Eintrag muss ein Dict sein.")
+        rooms = entry.get("rooms")
+        target = entry.get("target")
+        spot = entry.get("spot")
+        activity = entry.get("activity")
+        _require(
+            rooms is not None or target is not None or spot is not None or activity == "search",
+            f"{ctx}: Eintrag benötigt 'rooms', 'target' oder 'spot'.",
+        )
+
+        def _check_room_ref(ref: str, label: str) -> None:
+            if ref.startswith("@"):
+                key = ref[1:]
+                _require(bool(key), f"{ctx}: Leerer Platzhalter '@' in '{label}'.")
+                if home is not None:
+                    _require(
+                        key in home and home[key] in room_ids,
+                        f"{ctx}: Platzhalter '{ref}' in '{label}' fehlt in npc['home'] oder zeigt auf keinen Raum.",
+                    )
+                elif not allow_placeholders:
+                    _require(False, f"{ctx}: Platzhalter '{ref}' in '{label}' ohne npc['home'].")
+            else:
+                _require(
+                    ref in room_ids,
+                    f"{ctx}: Unbekannter Zielraum '{ref}' in '{label}'.",
+                )
+
+        if rooms is not None:
+            _require(
+                isinstance(rooms, dict) and bool(rooms),
+                f"{ctx}: 'rooms' muss ein nicht-leeres Dict sein.",
+            )
+            for room_key, weight in rooms.items():
+                _require(isinstance(room_key, str), f"{ctx}: Raum-Schlüssel muss ein String sein.")
+                _check_room_ref(room_key, "rooms")
+                _require(
+                    isinstance(weight, (int, float))
+                    and not isinstance(weight, bool)
+                    and weight > 0,
+                    f"{ctx}: Gewicht für Raum '{room_key}' muss eine Zahl > 0 sein.",
+                )
+        if target is not None:
+            _require(isinstance(target, str) and bool(target), f"{ctx}: 'target' muss String sein.")
+            _check_room_ref(target, "target")
+        if spot is not None:
+            _require(isinstance(spot, str) and bool(spot), f"{ctx}: 'spot' muss String sein.")
+            if spot.startswith("@"):
+                key = spot[1:]
+                _require(bool(key), f"{ctx}: Leerer Platzhalter '@' in 'spot'.")
+                if home is not None:
+                    _require(
+                        key in home and home[key] in object_ids,
+                        f"{ctx}: Platzhalter '{spot}' in 'spot' fehlt in npc['home'] oder zeigt auf kein Objekt.",
+                    )
+                elif not allow_placeholders:
+                    _require(False, f"{ctx}: Platzhalter '{spot}' in 'spot' ohne npc['home'].")
+            else:
+                _require(
+                    spot in object_ids,
+                    f"{ctx}: Unbekannter Schlaf-/Ruheplatz '{spot}' in 'spot'.",
+                )
+
+        start_t = entry.get("start_time")
+        end_t = entry.get("end_time")
+        if "start_time" in entry:
+            if isinstance(start_t, str):
+                _require(
+                    _is_valid_schedule_time_str(start_t),
+                    f"{ctx}: Ungültige 'start_time' ('{start_t}').",
+                )
+            else:
+                _require(
+                    isinstance(start_t, int) and not isinstance(start_t, bool) and start_t >= 0,
+                    f"{ctx}: 'start_time' muss eine Ganzzahl >= 0 oder Zeitstring sein.",
+                )
+        if "end_time" in entry:
+            if isinstance(end_t, str):
+                _require(
+                    _is_valid_schedule_time_str(end_t),
+                    f"{ctx}: Ungültige 'end_time' ('{end_t}').",
+                )
+            else:
+                _require(
+                    isinstance(end_t, int) and not isinstance(end_t, bool) and end_t >= 0,
+                    f"{ctx}: 'end_time' muss eine Ganzzahl >= 0 oder Zeitstring sein.",
+                )
+        if "start_time" in entry and "end_time" in entry:
+            if isinstance(start_t, int) and isinstance(end_t, int):
+                _require(
+                    end_t > start_t,
+                    f"{ctx}: 'end_time' muss größer als 'start_time' sein.",
+                )
+            elif type(start_t) is not type(end_t):
+                _require(False, f"{ctx}: 'start_time' und 'end_time' müssen denselben Typ (int oder str) haben.")
+        if "days" in entry:
+            days = entry["days"]
+            _require(
+                isinstance(days, list)
+                and bool(days)
+                and all(isinstance(d, int) and not isinstance(d, bool) and d >= 1 for d in days),
+                f"{ctx}: 'days' muss eine Liste von Ganzzahlen >= 1 sein.",
+            )
+        if "roll_once" in entry:
+            _require(
+                isinstance(entry["roll_once"], bool),
+                f"{ctx}: 'roll_once' muss ein Boolean sein.",
+            )
+        if "stay_minutes" in entry:
+            stay = entry["stay_minutes"]
+            _require(
+                isinstance(stay, int) and not isinstance(stay, bool) and stay >= 0,
+                f"{ctx}: 'stay_minutes' muss eine Ganzzahl >= 0 sein.",
+            )
+        if "mandatory" in entry:
+            _require(
+                isinstance(entry["mandatory"], bool),
+                f"{ctx}: 'mandatory' muss ein Boolean sein.",
+            )
+        if "priority" in entry:
+            prio = entry["priority"]
+            _require(
+                isinstance(prio, (int, float)) and not isinstance(prio, bool),
+                f"{ctx}: 'priority' muss eine Zahl sein.",
+            )
+        if "condition" in entry:
+            _validate_condition(entry["condition"], ctx, refs=cond_refs)
+
+
 def _validate_npc_autonomy(
     npc_id: str,
     container: dict[str, Any],
@@ -452,77 +731,15 @@ def _validate_npc_autonomy(
     context_prefix: str,
 ) -> None:
     if "schedule" in container:
-        schedule = container["schedule"]
-        _require(
-            isinstance(schedule, list),
-            f"{context_prefix}: schedule muss eine Liste sein.",
+        home = container.get("home")
+        _validate_schedule_entries(
+            container["schedule"],
+            room_ids,
+            cond_refs,
+            f"{context_prefix}.schedule",
+            home=home if isinstance(home, dict) else None,
+            allow_placeholders=isinstance(home, dict),
         )
-        for idx, entry in enumerate(schedule):
-            ctx = f"{context_prefix}.schedule[{idx}]"
-            _require(isinstance(entry, dict), f"{ctx}: Eintrag muss ein Dict sein.")
-            rooms = entry.get("rooms")
-            target = entry.get("target")
-            _require(
-                rooms is not None or target is not None,
-                f"{ctx}: Eintrag benötigt 'rooms' oder 'target'.",
-            )
-            if rooms is not None:
-                _require(
-                    isinstance(rooms, dict) and bool(rooms),
-                    f"{ctx}: 'rooms' muss ein nicht-leeres Dict sein.",
-                )
-                for room_key, weight in rooms.items():
-                    _require(
-                        room_key in room_ids,
-                        f"{ctx}: Unbekannter Zielraum '{room_key}' in 'rooms'.",
-                    )
-                    _require(
-                        isinstance(weight, (int, float))
-                        and not isinstance(weight, bool)
-                        and weight > 0,
-                        f"{ctx}: Gewicht für Raum '{room_key}' muss eine Zahl > 0 sein.",
-                    )
-            if target is not None:
-                _require(
-                    isinstance(target, str) and target in room_ids,
-                    f"{ctx}: Unbekannter Zielraum '{target}' in 'target'.",
-                )
-            start_t = entry.get("start_time")
-            end_t = entry.get("end_time")
-            if "start_time" in entry:
-                _require(
-                    isinstance(start_t, int) and not isinstance(start_t, bool) and start_t >= 0,
-                    f"{ctx}: 'start_time' muss eine Ganzzahl >= 0 sein.",
-                )
-            if "end_time" in entry:
-                _require(
-                    isinstance(end_t, int) and not isinstance(end_t, bool) and end_t >= 0,
-                    f"{ctx}: 'end_time' muss eine Ganzzahl >= 0 sein.",
-                )
-            if "start_time" in entry and "end_time" in entry:
-                _require(
-                    int(end_t) > int(start_t),  # type: ignore[arg-type]
-                    f"{ctx}: 'end_time' muss größer als 'start_time' sein.",
-                )
-            if "stay_minutes" in entry:
-                stay = entry["stay_minutes"]
-                _require(
-                    isinstance(stay, int) and not isinstance(stay, bool) and stay >= 0,
-                    f"{ctx}: 'stay_minutes' muss eine Ganzzahl >= 0 sein.",
-                )
-            if "mandatory" in entry:
-                _require(
-                    isinstance(entry["mandatory"], bool),
-                    f"{ctx}: 'mandatory' muss ein Boolean sein.",
-                )
-            if "priority" in entry:
-                prio = entry["priority"]
-                _require(
-                    isinstance(prio, (int, float)) and not isinstance(prio, bool),
-                    f"{ctx}: 'priority' muss eine Zahl sein.",
-                )
-            if "condition" in entry:
-                _validate_condition(entry["condition"], ctx, refs=cond_refs)
 
     if "overrides" in container:
         overrides = container["overrides"]
@@ -690,6 +907,81 @@ def _validate_condition(
                 condition.get("room") in valid_locations,
                 f"{context}: Bedingung 'gravity' verweist auf unbekannten Raum '{condition.get('room')}'.",
             )
+    elif condition_type == "time_between":
+        start_spec = condition.get("from", condition.get("start"))
+        end_spec = condition.get("to", condition.get("end"))
+        _require(
+            start_spec is not None and end_spec is not None,
+            f"{context}: Bedingung 'time_between' benötigt 'from' und 'to'.",
+        )
+        for label, raw_spec in (("from", start_spec), ("to", end_spec)):
+            if isinstance(raw_spec, int) and not isinstance(raw_spec, bool):
+                _require(raw_spec >= 0, f"{context}: 'time_between.{label}' muss >= 0 sein.")
+            elif isinstance(raw_spec, str):
+                try:
+                    parse_hhmm(raw_spec, allow_24=True)
+                except ValueError as exc:
+                    raise ConfigurationError(
+                        f"{context}: Ungültige Zeit in 'time_between.{label}': {exc}"
+                    ) from exc
+            else:
+                raise ConfigurationError(
+                    f"{context}: 'time_between.{label}' muss HH:MM oder int sein."
+                )
+    elif condition_type == "day":
+        val = condition.get("value")
+        _require(
+            isinstance(val, int) and not isinstance(val, bool) and val >= 1,
+            f"{context}: Bedingung 'day' benötigt eine Ganzzahl 'value' >= 1.",
+        )
+        if "op" in condition:
+            _require(
+                condition.get("op") in {"<", "<=", ">", ">=", "==", "!="},
+                f"{context}: Bedingung 'day' hat ungültigen Operator '{condition.get('op')}'.",
+            )
+    elif condition_type == "shift":
+        val = condition.get("value")
+        shift_ids = refs.get("shift_ids", set())
+        if isinstance(val, list):
+            _require(
+                bool(val) and all(isinstance(s, str) and bool(s) for s in val),
+                f"{context}: Bedingung 'shift' benötigt nicht-leere String-Liste.",
+            )
+            if shift_ids:
+                for s in val:
+                    _require(
+                        s in shift_ids,
+                        f"{context}: Bedingung 'shift' verweist auf unbekannte Schicht '{s}'.",
+                    )
+        else:
+            _require(
+                isinstance(val, str) and bool(val),
+                f"{context}: Bedingung 'shift' benötigt einen Schicht-Namen in 'value'.",
+            )
+            if shift_ids:
+                _require(
+                    val in shift_ids,
+                    f"{context}: Bedingung 'shift' verweist auf unbekannte Schicht '{val}'.",
+                )
+    elif condition_type in {"npc_saw_player", "player_saw_npc", "npc_activity"}:
+        npc_ref = condition.get("npc")
+        _require(
+            isinstance(npc_ref, str) and npc_ref in npc_ids,
+            f"{context}: Bedingung '{condition_type}' verweist auf unbekannten NPC '{npc_ref}'.",
+        )
+        if condition_type != "npc_activity" and "within_minutes" in condition:
+            within = condition.get("within_minutes")
+            _require(
+                isinstance(within, int) and not isinstance(within, bool) and within >= 0,
+                f"{context}: '{condition_type}.within_minutes' muss eine Ganzzahl >= 0 sein.",
+            )
+    elif condition_type == "player_rank":
+        _require("value" in condition, f"{context}: Bedingung 'player_rank' benötigt 'value'.")
+        if "op" in condition:
+            _require(
+                condition.get("op") in {"<", "<=", ">", ">=", "==", "!="},
+                f"{context}: Bedingung 'player_rank' hat ungültigen Operator '{condition.get('op')}'.",
+            )
 
 
 def _validate_effect(
@@ -744,6 +1036,18 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             )
         for direction, target in room.get("exits", {}).items():
             _require(target in room_ids, f"Raum '{room_id}': Exit '{direction}' -> '{target}' fehlt.")
+        if "exit_times" in room:
+            exit_times = room["exit_times"]
+            _require(isinstance(exit_times, dict), f"Raum '{room_id}': 'exit_times' muss Dict sein.")
+            for dir_key, minutes in exit_times.items():
+                _require(
+                    dir_key in room.get("exits", {}),
+                    f"Raum '{room_id}': exit_times['{dir_key}'] gehört zu keinem Exit.",
+                )
+                _require(
+                    isinstance(minutes, int) and not isinstance(minutes, bool) and minutes >= 1,
+                    f"Raum '{room_id}': exit_times['{dir_key}'] muss eine Ganzzahl >= 1 sein.",
+                )
         acoustics = room.get("acoustics")
         if acoustics is not None:
             _require(isinstance(acoustics, dict), f"Raum '{room_id}': acoustics muss Dict sein.")
@@ -777,6 +1081,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             _require(
                 obj["key_id"] in object_ids,
                 f"Objekt '{object_id}': key_id '{obj['key_id']}' fehlt.",
+            )
+        if "access" in obj:
+            acc = obj["access"]
+            _require(
+                isinstance(acc, list) and all(isinstance(a, str) and bool(a) for a in acc),
+                f"Objekt '{object_id}': 'access' muss eine Liste von Strings sein.",
             )
         if "linked_exit" in obj and obj["linked_exit"] is not None:
             _require(
@@ -812,6 +1122,26 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 isinstance(noise, (int, float)) and not isinstance(noise, bool) and noise >= 0,
                 f"Objekt '{object_id}': break_noise muss eine Zahl >= 0 sein.",
             )
+        if "rest_spot" in obj:
+            rest = obj["rest_spot"]
+            _require(isinstance(rest, dict), f"Objekt '{object_id}': rest_spot muss ein Dict sein.")
+            if "capacity" in rest:
+                cap = rest["capacity"]
+                _require(
+                    isinstance(cap, int) and not isinstance(cap, bool) and cap >= 1,
+                    f"Objekt '{object_id}': rest_spot.capacity muss >= 1 sein.",
+                )
+            if "quality" in rest:
+                qual = rest["quality"]
+                _require(
+                    isinstance(qual, (int, float)) and not isinstance(qual, bool) and qual > 0,
+                    f"Objekt '{object_id}': rest_spot.quality muss > 0 sein.",
+                )
+            if "owner" in rest and rest["owner"] is not None:
+                _require(
+                    isinstance(rest["owner"], str) and rest["owner"] in npc_ids,
+                    f"Objekt '{object_id}': rest_spot.owner '{rest['owner']}' fehlt.",
+                )
     for npc in npcs:
         _require(
             isinstance(npc.get("name"), str) and bool(npc.get("name")),
@@ -822,6 +1152,19 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             npc_loc in room_ids or npc_loc == LOC_VOID,
             f"NPC '{npc['id']}' hat ungültige Location '{npc_loc}'.",
         )
+        if "closes_doors" in npc:
+            _require(
+                isinstance(npc["closes_doors"], bool),
+                f"NPC '{npc['id']}': 'closes_doors' muss ein Boolean sein.",
+            )
+        if "home" in npc:
+            home = npc["home"]
+            _require(isinstance(home, dict), f"NPC '{npc['id']}': 'home' muss ein Dict sein.")
+            for hkey, hval in home.items():
+                _require(
+                    isinstance(hkey, str) and isinstance(hval, str) and hval in (room_ids | object_ids),
+                    f"NPC '{npc['id']}': home['{hkey}'] = '{hval}' verweist auf unbekannten Raum/Objekt.",
+                )
         states = npc.get("states")
         if isinstance(states, dict) and states:
             init_state = npc.get("initial_state", npc.get("state"))
@@ -931,6 +1274,104 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 f"Quest '{quest_id}': Ungültige exclusive_with-Referenz '{other_id}'.",
             )
 
+    shift_ids: set[str] = set()
+    raw_clock = config.get("clock")
+    if raw_clock is not None:
+        _require(isinstance(raw_clock, dict), "'clock' muss ein Dict sein.")
+        cal = raw_clock.get("calendar", "solar")
+        _require(
+            cal in {"solar", "shifts"},
+            f"'clock.calendar' muss 'solar' oder 'shifts' sein (erhalten: '{cal}').",
+        )
+        if "start" in raw_clock and raw_clock["start"] is not None:
+            start_spec = raw_clock["start"]
+            if not (isinstance(start_spec, str) and start_spec.strip().lower() == "continue"):
+                try:
+                    parse_absolute_time(start_spec)
+                except ValueError as exc:
+                    raise ConfigurationError(f"'clock.start' ungültig: {exc}") from exc
+        if "shifts" in raw_clock:
+            raw_shifts = raw_clock["shifts"]
+            _require(isinstance(raw_shifts, list), "'clock.shifts' muss eine Liste sein.")
+            for idx, entry in enumerate(raw_shifts):
+                ctx = f"clock.shifts[{idx}]"
+                _require(isinstance(entry, dict), f"{ctx}: Eintrag muss ein Dict sein.")
+                sid = entry.get("id")
+                _require(isinstance(sid, str) and bool(sid), f"{ctx}: Ungültige Schicht-ID.")
+                _require(sid not in shift_ids, f"{ctx}: Doppelte Schicht-ID '{sid}'.")
+                shift_ids.add(sid)
+                try:
+                    parse_hhmm(str(entry.get("start", "")), allow_24=False)
+                    parse_hhmm(str(entry.get("end", "")), allow_24=True)
+                except ValueError as exc:
+                    raise ConfigurationError(f"{ctx}: Ungültige Zeitspanne: {exc}") from exc
+        if "phases" in raw_clock:
+            raw_phases = raw_clock["phases"]
+            _require(isinstance(raw_phases, list), "'clock.phases' muss eine Liste sein.")
+            phase_ids: set[str] = set()
+            for idx, entry in enumerate(raw_phases):
+                ctx = f"clock.phases[{idx}]"
+                _require(isinstance(entry, dict), f"{ctx}: Eintrag muss ein Dict sein.")
+                pid = entry.get("id")
+                _require(isinstance(pid, str) and bool(pid), f"{ctx}: Ungültige Phasen-ID.")
+                _require(pid not in phase_ids, f"{ctx}: Doppelte Phasen-ID '{pid}'.")
+                phase_ids.add(pid)
+                try:
+                    parse_hhmm(str(entry.get("start", "")), allow_24=False)
+                    parse_hhmm(str(entry.get("end", "")), allow_24=True)
+                except ValueError as exc:
+                    raise ConfigurationError(f"{ctx}: Ungültige Zeitspanne: {exc}") from exc
+
+    raw_time_costs = config.get("time_costs")
+    if raw_time_costs is not None:
+        _require(isinstance(raw_time_costs, dict), "'time_costs' muss ein Dict sein.")
+        for key, val in raw_time_costs.items():
+            _require(
+                isinstance(key, str)
+                and isinstance(val, int)
+                and not isinstance(val, bool)
+                and val >= 0,
+                f"'time_costs.{key}' muss eine Ganzzahl >= 0 sein.",
+            )
+
+    raw_ranks = config.get("ranks")
+    rank_ids: set[str] = set()
+    if raw_ranks is not None:
+        _require(isinstance(raw_ranks, dict), "'ranks' muss ein Dict sein.")
+        for rname, rlevel in raw_ranks.items():
+            _require(
+                isinstance(rname, str)
+                and bool(rname)
+                and isinstance(rlevel, int)
+                and not isinstance(rlevel, bool),
+                f"'ranks.{rname}' muss eine Ganzzahl sein.",
+            )
+            rank_ids.add(rname)
+
+    raw_player = config.get("player")
+    if raw_player is not None:
+        _require(isinstance(raw_player, dict), "'player' muss ein Dict sein.")
+        if "shift" in raw_player and raw_player["shift"] is not None:
+            p_shift = raw_player["shift"]
+            _require(isinstance(p_shift, str) and bool(p_shift), "'player.shift' muss ein String sein.")
+            if shift_ids:
+                _require(
+                    p_shift in shift_ids,
+                    f"'player.shift' verweist auf unbekannte Schicht '{p_shift}'.",
+                )
+        if "rank" in raw_player and raw_player["rank"] is not None:
+            p_rank = raw_player["rank"]
+            _require(isinstance(p_rank, str) and bool(p_rank), "'player.rank' muss ein String sein.")
+            if rank_ids:
+                _require(
+                    p_rank in rank_ids,
+                    f"'player.rank' verweist auf unbekannten Rang '{p_rank}'.",
+                )
+
+    raw_appointments = config.get("appointments", [])
+    _require(isinstance(raw_appointments, list), "'appointments' muss eine Liste sein.")
+    appointment_ids = _unique_ids(raw_appointments, "Termin") if raw_appointments else set()
+
     raw_matrix = config.get("narrative_matrix", [])
     raw_events = config.get("events", [])
     _require(isinstance(raw_matrix, list), "'narrative_matrix' muss eine Liste sein.")
@@ -946,6 +1387,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         "npc_ids": npc_ids,
         "quests": quests,
         "event_ids": event_ids,
+        "shift_ids": shift_ids,
     }
     for event in events:
         event_id = event["id"]
@@ -956,6 +1398,63 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 event["origin_id"] in room_ids,
                 f"Event '{event_id}': Origin '{event['origin_id']}' fehlt.",
             )
+        if "interrupt" in event:
+            _require(
+                event["interrupt"] in {"always", "if_perceived", "never"},
+                f"Event '{event_id}': Ungültiges interrupt '{event['interrupt']}'.",
+            )
+        if trigger == "clock":
+            at_spec = event.get("at")
+            _require(
+                isinstance(at_spec, str) and bool(at_spec.strip()),
+                f"Event '{event_id}': Trigger 'clock' benötigt 'at'.",
+            )
+            try:
+                parse_absolute_time(at_spec)
+            except ValueError as exc:
+                raise ConfigurationError(
+                    f"Event '{event_id}': Ungültiges 'at' ('{at_spec}'): {exc}"
+                ) from exc
+            if "repeat" in event:
+                rep = event["repeat"]
+                _require(
+                    isinstance(rep, bool) or rep == "daily",
+                    f"Event '{event_id}': 'repeat' muss bool oder 'daily' sein.",
+                )
+        if trigger == "shift_change":
+            if "shift" in event and event["shift"] is not None:
+                s_ref = event["shift"]
+                _require(
+                    isinstance(s_ref, str) and bool(s_ref),
+                    f"Event '{event_id}': 'shift' muss ein String sein.",
+                )
+                if shift_ids:
+                    _require(
+                        s_ref in shift_ids,
+                        f"Event '{event_id}': Unbekannte Schicht '{s_ref}'.",
+                    )
+        if trigger == "appointment":
+            appt_ref = event.get("appointment_id") or event.get("appointment")
+            _require(
+                isinstance(appt_ref, str) and appt_ref in appointment_ids,
+                f"Event '{event_id}': Unbekannter Termin '{appt_ref}' in appointment.",
+            )
+            if "phase" in event:
+                _require(
+                    event["phase"] in {"start", "all_present", "end", "missed"},
+                    f"Event '{event_id}': Ungültige appointment-phase '{event['phase']}'.",
+                )
+        if trigger == "encounter":
+            if "npc" in event and event["npc"] is not None:
+                _require(
+                    event["npc"] in npc_ids,
+                    f"Event '{event_id}': Unbekannter NPC '{event['npc']}' in encounter.",
+                )
+            if "kind" in event:
+                _require(
+                    event["kind"] in {"any", "cross", "follow", "same_room"},
+                    f"Event '{event_id}': Ungültiges encounter-kind '{event['kind']}'.",
+                )
         if trigger == "location":
             target = event.get("location", event.get("value"))
             _require(target in room_ids, f"Event '{event_id}': Zielraum '{target}' fehlt.")
@@ -1001,6 +1500,46 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
 
     combinations = config.get("combinations", [])
     _require(isinstance(combinations, list), "'combinations' muss eine Liste sein.")
+
+    for appt in raw_appointments:
+        appt_id = appt["id"]
+        ctx = f"Termin '{appt_id}'"
+        _require("at" in appt, f"{ctx}: benötigt 'at'.")
+        try:
+            parse_absolute_time(appt["at"])
+        except ValueError as exc:
+            raise ConfigurationError(f"{ctx}: Ungültiges 'at' ('{appt.get('at')}'): {exc}") from exc
+        if "until" in appt and appt["until"] is not None:
+            try:
+                parse_absolute_time(appt["until"])
+            except ValueError as exc:
+                raise ConfigurationError(f"{ctx}: Ungültiges 'until' ('{appt.get('until')}'): {exc}") from exc
+        _require(appt.get("room") in room_ids, f"{ctx}: Zielraum '{appt.get('room')}' fehlt.")
+        appt_npcs = appt.get("npcs")
+        _require(
+            isinstance(appt_npcs, list) and bool(appt_npcs) and all(n in npc_ids for n in appt_npcs),
+            f"{ctx}: 'npcs' muss eine nicht-leere Liste gültiger NPC-IDs sein.",
+        )
+        if "authority" in appt and appt["authority"] is not None and rank_ids:
+            _require(
+                appt["authority"] in rank_ids,
+                f"{ctx}: Unbekannte authority '{appt['authority']}'.",
+            )
+        if "condition" in appt:
+            _validate_condition(appt["condition"], ctx, refs=cond_refs)
+        if "on_late" in appt:
+            on_late = appt["on_late"]
+            _require(isinstance(on_late, dict), f"{ctx}: 'on_late' muss ein Dict sein.")
+            if "policy" in on_late:
+                _require(
+                    on_late["policy"] in {"reroute_then_event", "wait", "event"},
+                    f"{ctx}: Ungültige on_late-Policy '{on_late['policy']}'.",
+                )
+            if "event" in on_late and on_late["event"] is not None:
+                _require(
+                    on_late["event"] in event_ids,
+                    f"{ctx}: on_late.event '{on_late['event']}' fehlt.",
+                )
     for index, recipe in enumerate(combinations):
         context = f"Rezept #{index}"
         _require(isinstance(recipe, dict), f"{context} muss ein Dict sein.")
@@ -1143,7 +1682,25 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             validate_effect_references(
                 effect, f"Rezept #{recipe_index} Effekt #{effect_index}"
             )
+    raw_routines = config.get("routines")
+    if raw_routines is not None:
+        _require(isinstance(raw_routines, dict), "'routines' muss ein Dict sein.")
+        for rname, rslots in raw_routines.items():
+            _validate_schedule_entries(
+                rslots,
+                room_ids,
+                cond_refs,
+                f"routines['{rname}']",
+                home=None,
+                allow_placeholders=True,
+            )
     for npc in npcs:
+        if "routine" in npc and npc["routine"] is not None:
+            rref = npc["routine"]
+            _require(
+                isinstance(rref, str) and isinstance(raw_routines, dict) and rref in raw_routines,
+                f"NPC '{npc['id']}': Unbekannte Routine '{rref}'.",
+            )
         _validate_npc_autonomy(npc["id"], npc, room_ids, cond_refs, f"NPC '{npc['id']}'")
         states_dict = npc.get("states")
         if isinstance(states_dict, dict):

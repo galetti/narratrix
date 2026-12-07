@@ -74,7 +74,36 @@ class EventManager:
         trigger_type = event.get("trigger", "manual")
 
         if trigger_type == "time":
-            base_result = self.game.time >= event.get("trigger_time", 0)
+            elapsed = self.game.time - self.game.chapter_started_at
+            base_result = elapsed >= event.get("trigger_time", 0)
+        elif trigger_type == "clock":
+            at_spec = event.get("at")
+            base_result = isinstance(at_spec, str) and self.game.clock.matches_clock_trigger(
+                at_spec, repeat=event.get("repeat", False)
+            )
+        elif trigger_type == "shift_change":
+            changed_now = self.game._last_shift_change_time == self.game.time
+            target_shift = event.get("shift")
+            if target_shift is not None:
+                base_result = changed_now and self.game.clock.shift == target_shift
+            else:
+                base_result = changed_now
+        elif trigger_type == "encounter":
+            target_npc = event.get("npc")
+            target_kind = str(event.get("kind", "any"))
+            base_result = any(
+                (target_npc is None or enc.get("npc") == target_npc)
+                and (target_kind == "any" or enc.get("kind") == target_kind)
+                for enc in self.game._recent_encounters
+            )
+        elif trigger_type == "appointment":
+            target_appt = event.get("appointment_id") or event.get("appointment")
+            target_phase = event.get("phase")
+            base_result = any(
+                (target_appt is None or ev.get("id") == target_appt)
+                and (target_phase is None or ev.get("phase") == target_phase)
+                for ev in self.game._recent_appointment_events
+            )
         elif trigger_type == "location":
             target = event.get("location", event.get("value"))
             base_result = self.game.location == target
@@ -260,6 +289,105 @@ class EventManager:
             item_id = condition.get("item")
             item = self.game.objects.get(item_id) if isinstance(item_id, str) else None
             result = bool(item and CommonHandler.is_held_by_player(self.game, item))
+        elif condition_type == "time_between":
+            start_spec = condition.get("from", condition.get("start"))
+            end_spec = condition.get("to", condition.get("end"))
+            if start_spec is None or end_spec is None:
+                return False
+            try:
+                result = self.game.clock.is_between(start_spec, end_spec)
+            except ValueError:
+                return False
+        elif condition_type == "day":
+            try:
+                target_day = int(condition.get("value", 1))
+            except (TypeError, ValueError):
+                return False
+            operator = str(condition.get("op", "=="))
+            current_day = self.game.clock.day
+            comparisons = {
+                "<": current_day < target_day,
+                "<=": current_day <= target_day,
+                ">": current_day > target_day,
+                ">=": current_day >= target_day,
+                "==": current_day == target_day,
+                "!=": current_day != target_day,
+            }
+            if operator not in comparisons:
+                return False
+            result = comparisons[operator]
+        elif condition_type == "shift":
+            expected = condition.get("value")
+            current_shift = self.game.clock.shift
+            if isinstance(expected, list):
+                result = current_shift in expected
+            else:
+                result = current_shift == expected
+        elif condition_type == "player_on_shift":
+            result = bool(
+                self.game.player_shift is not None
+                and self.game.clock.shift == self.game.player_shift
+            )
+        elif condition_type == "npc_saw_player":
+            npc_id = condition.get("npc")
+            npc = next(
+                (
+                    entry
+                    for entry in self.game.npcs
+                    if entry.get("id") == npc_id or entry.get("name") == npc_id
+                ),
+                None,
+            )
+            seen = npc.get("memory", {}).get("last_seen_player") if npc else None
+            if isinstance(seen, dict) and "time" in seen:
+                within = condition.get("within_minutes")
+                if within is not None:
+                    result = (self.game.time - int(seen["time"])) <= int(within)
+                else:
+                    result = True
+        elif condition_type == "player_saw_npc":
+            npc_id = condition.get("npc")
+            seen = self.game.sightings.get(str(npc_id)) if npc_id is not None else None
+            if isinstance(seen, dict) and "time" in seen:
+                within = condition.get("within_minutes")
+                if within is not None:
+                    result = (self.game.time - int(seen["time"])) <= int(within)
+                else:
+                    result = True
+        elif condition_type == "npc_activity":
+            npc_id = condition.get("npc")
+            npc = next(
+                (
+                    entry
+                    for entry in self.game.npcs
+                    if entry.get("id") == npc_id or entry.get("name") == npc_id
+                ),
+                None,
+            )
+            if npc is not None:
+                result = npc.get("current_activity") == condition.get("value")
+        elif condition_type == "player_rank":
+            val = condition.get("value")
+            op = condition.get("op")
+            if op is None:
+                result = self.game.player_rank == val
+            else:
+                p_lvl = self.game.get_rank_level(self.game.player_rank)
+                target_lvl = (
+                    val
+                    if isinstance(val, int) and not isinstance(val, bool)
+                    else self.game.get_rank_level(str(val) if val is not None else None)
+                )
+                if p_lvl is not None and target_lvl is not None:
+                    comparisons = {
+                        "<": p_lvl < target_lvl,
+                        "<=": p_lvl <= target_lvl,
+                        ">": p_lvl > target_lvl,
+                        ">=": p_lvl >= target_lvl,
+                        "==": p_lvl == target_lvl,
+                        "!=": p_lvl != target_lvl,
+                    }
+                    result = comparisons.get(str(op), False)
         else:
             return False
 
@@ -282,7 +410,9 @@ class EventManager:
             event["last_triggered_at"] = self.game.time
 
             origin = event.get("origin_id")
-            if "description" in event and (not origin or origin == self.game.location):
+            in_room = (not origin) or (origin == self.game.location)
+            heard_volume = 0.0
+            if "description" in event and in_room:
                 if event.get("title"):
                     self.game.log("event", event["title"])
                 self.game.log("story", event["description"])
@@ -318,7 +448,26 @@ class EventManager:
                             ),
                         )
                 elif origin == self.game.location and "description" not in event:
+                    heard_volume = source_volume
                     self.game.log("event", event["sound_msg"])
+
+            if self.game.is_resting and self.game._rest_interrupt_reason is None:
+                default_int = (
+                    "if_perceived"
+                    if ("description" in event or "sound_msg" in event or "message" in event)
+                    else "never"
+                )
+                interrupt_mode = str(event.get("interrupt", default_int))
+                ev_label = str(event.get("title") or event_id or "")
+                if interrupt_mode == "always":
+                    self.game._rest_interrupt_reason = ("event", ev_label)
+                elif interrupt_mode == "if_perceived":
+                    if self.game.rest_mode in {"wait", "rest"} and (
+                        in_room or heard_volume > 0.05
+                    ):
+                        self.game._rest_interrupt_reason = ("event", ev_label)
+                    elif self.game.rest_mode == "sleep" and heard_volume > 0.5:
+                        self.game._rest_interrupt_reason = ("event", ev_label)
 
             if "message" in event:
                 self.game.log("info", event["message"])

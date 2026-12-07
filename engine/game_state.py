@@ -5,13 +5,14 @@ import logging
 import random
 import re
 import threading
-from typing import Any
+from typing import Any, Callable
 
 from engine.constants import (
     ATTR_DESC,
     ATTR_MATTER,
     ATTR_NAME,
     ATTR_TEMP,
+    DEFAULT_TIME_COSTS,
     LOC_INVENTORY,
     LOC_VOID,
     MATTER_SOLID,
@@ -29,6 +30,7 @@ from engine.schema import (
 )
 from engine.systems.acoustics import AcousticsSystem
 from engine.systems.ai import AISystem
+from engine.systems.clock import WorldClock
 from engine.systems.crafting import CraftResult, CraftingSystem
 from engine.systems.dialogue_system import DialogueSystem
 from engine.systems.effect_processor import EffectProcessingError, EffectProcessor
@@ -36,6 +38,7 @@ from engine.systems.event_manager import EventManager
 from engine.systems.object_behavior import ObjectBehaviorSystem
 from engine.systems.pathfinder import Pathfinder
 from engine.systems.quest_manager import QuestManager
+from engine.systems.schedule import ScheduleSystem
 from engine.strings import Texts
 
 
@@ -56,6 +59,43 @@ class GameState:
         self.rng: random.Random = random.Random()
 
         self.time: int = 0
+        self.chapter_started_at: int = 0
+        self._last_shift_change_time: int | None = None
+        self.topology_rev: int = 0
+        self.player_transit: dict[str, Any] | None = None
+        self.sightings: dict[str, dict[str, Any]] = {}
+        self._recent_encounters: list[dict[str, Any]] = []
+        raw_ranks = config.get("ranks")
+        self.ranks: dict[str, int] = (
+            {str(k): int(v) for k, v in raw_ranks.items() if isinstance(v, int) and not isinstance(v, bool)}
+            if isinstance(raw_ranks, dict)
+            else {}
+        )
+        self.appointments_state: dict[str, dict[str, Any]] = {}
+        self._recent_appointment_events: list[dict[str, Any]] = []
+        self.is_resting: bool = False
+        self.rest_mode: str = "awake"
+        self.rest_spot_quality: float = 1.0
+        self._rest_interrupt_reason: tuple[str, str] | None = None
+        self._recovery_hooks: list[Callable[[GameState, str, float], None]] = []
+        self.time_costs: dict[str, int] = dict(DEFAULT_TIME_COSTS)
+        raw_time_costs = config.get("time_costs")
+        if isinstance(raw_time_costs, dict):
+            for key, val in raw_time_costs.items():
+                if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+                    self.time_costs[str(key)] = val
+        self.clock: WorldClock = WorldClock(self, config.get("clock"))
+        raw_player_cfg = config.get("player")
+        self.player_shift: str | None = (
+            str(raw_player_cfg["shift"])
+            if isinstance(raw_player_cfg, dict) and isinstance(raw_player_cfg.get("shift"), str)
+            else None
+        )
+        self.player_rank: str | None = (
+            str(raw_player_cfg["rank"])
+            if isinstance(raw_player_cfg, dict) and isinstance(raw_player_cfg.get("rank"), str)
+            else None
+        )
         self.logs: list[LogEntry] = []
         self.pending_chapter_load: str | None = None
         self.hidden_in: str | None = None
@@ -83,6 +123,10 @@ class GameState:
         if transfer_state:
             self.apply_transfer_state(transfer_state)
 
+        if self.clock.start_spec is not None and str(self.clock.start_spec).strip().lower() != "continue":
+            self.time = self.clock.parse(self.clock.start_spec, default_day=1)
+        self.chapter_started_at = self.time
+
         for npc in self.npcs:
             self._prepare_npc_state(npc)
         for obj in self.objects.values():
@@ -93,6 +137,7 @@ class GameState:
         self.dialogue_system: DialogueSystem = DialogueSystem(self)
         self.crafting: CraftingSystem = CraftingSystem(self)
         self.pathfinder: Pathfinder = Pathfinder(self)
+        self.schedule: ScheduleSystem = ScheduleSystem(self)
         self.ai: AISystem = AISystem(self)
         self.object_behavior: ObjectBehaviorSystem = ObjectBehaviorSystem(self)
         self.acoustics: AcousticsSystem = AcousticsSystem(self)
@@ -132,6 +177,8 @@ class GameState:
                 "knowledge": sorted(self.knowledge),
                 "time": self.time,
                 "stability": self.stability,
+                "player_shift": self.player_shift,
+                "player_rank": self.player_rank,
                 "inventory_objects": held,
                 "fired_common_event_ids": fired_ids,
                 "recent_logs": list(self.logs[-5:]),
@@ -144,6 +191,10 @@ class GameState:
             self.knowledge = set(transfer_state.get("knowledge", set()))
             self.time = int(transfer_state.get("time", self.time))
             self.stability = float(transfer_state.get("stability", self.stability))
+            if self.player_shift is None and isinstance(transfer_state.get("player_shift"), str):
+                self.player_shift = str(transfer_state["player_shift"])
+            if self.player_rank is None and isinstance(transfer_state.get("player_rank"), str):
+                self.player_rank = str(transfer_state["player_rank"])
             for entry in transfer_state.get("recent_logs", []):
                 if isinstance(entry, dict) and "text" in entry:
                     self.logs.append(copy.deepcopy(entry))  # type: ignore[arg-type]
@@ -218,9 +269,9 @@ class GameState:
     def clone(self) -> GameState:
         with self.lock:
             clone = GameState(self.config, silent=True)
-            clone.rng = random.Random(self.rng.randrange(1 << 30))
             if not clone.deserialize_state(self.serialize_state(), allow_chapter_mismatch=False):
                 raise ValueError("GameState konnte nicht geklont werden.")
+            clone.rng = random.Random(self.rng.randrange(1 << 30))
             clone.silent = True
             return clone
 
@@ -289,6 +340,8 @@ class GameState:
                     label += Texts.LEVEL_INFO_UP.format(level=npc_level)
                 elif npc_level < self.elevation:
                     label += Texts.LEVEL_INFO_DOWN.format(level=npc_level)
+                if hasattr(self, "schedule") and self.schedule.is_npc_sleeping(npc):
+                    label += Texts.NPC_SLEEPING_TAG
                 present_npcs.append(label)
                 npc_img = npc.get("img")
                 if isinstance(npc_img, str) and npc_img:
@@ -350,6 +403,7 @@ class GameState:
 
             return {
                 "time": self.time,
+                "clock": self.clock.get_snapshot_data(),
                 "stability": self.stability,
                 "game_over": self.game_over,
                 "pending_chapter_load": self.pending_chapter_load,
@@ -407,29 +461,222 @@ class GameState:
         with self.lock:
             return self.pathfinder.get_direction_to(self.location, target_room_id)
 
+    def get_time_cost(
+        self, category: str = "action", *, override: int | None = None
+    ) -> int:
+        if override is not None:
+            return max(0, int(override))
+        return max(0, int(self.time_costs.get(category, DEFAULT_TIME_COSTS.get(category, 5))))
+
+    def spend_time(
+        self,
+        category: str = "action",
+        *,
+        override: int | None = None,
+        multiplier: int = 1,
+    ) -> int:
+        minutes = self.get_time_cost(category, override=override) * max(0, int(multiplier))
+        if minutes > 0:
+            self.tick(minutes)
+        return minutes
+
+    def get_rank_level(self, rank_name: str | None) -> int | None:
+        if not rank_name or rank_name not in self.ranks:
+            return None
+        return int(self.ranks[rank_name])
+
+    def register_recovery_hook(
+        self, hook: Callable[[GameState, str, float], None]
+    ) -> None:
+        if hook not in self._recovery_hooks:
+            self._recovery_hooks.append(hook)
+
+    def bump_topology_rev(self) -> None:
+        with self.lock:
+            self.topology_rev += 1
+
+    def _record_encounter(
+        self,
+        npc: NPCData,
+        kind: str,
+        *,
+        room_id: str,
+        edge: list[str] | None = None,
+        direction: str | None = None,
+    ) -> None:
+        if self.hidden_in:
+            return
+        npc_id = str(npc.get("id", ""))
+        if not npc_id:
+            return
+        payload: dict[str, Any] = {
+            "time": self.time,
+            "room": room_id,
+            "edge": edge,
+            "direction": direction,
+            "kind": kind,
+        }
+        memory = npc.setdefault("memory", {})
+        if isinstance(memory, dict):
+            memory["last_seen_player"] = dict(payload)
+        self.sightings[npc_id] = dict(payload)
+        self._recent_encounters.append({"time": self.time, "npc": npc_id, "kind": kind})
+
+    def _check_encounters(self) -> bool:
+        before_count = len(self._recent_encounters)
+        transit = self.player_transit
+        if isinstance(transit, dict):
+            p_from = str(transit.get("from", ""))
+            p_to = str(transit.get("to", ""))
+            p_elapsed = int(transit.get("elapsed", 0))
+            p_total = max(1, int(transit.get("total", 1)))
+            p_dir = transit.get("direction")
+            seen_npcs: set[str] = transit.setdefault("seen_npcs", set())
+            p_prog = min(1.0, p_elapsed / p_total)
+            from_name = self.rooms.get(p_from, {}).get(ATTR_NAME, p_from)
+            to_name = self.rooms.get(p_to, {}).get(ATTR_NAME, p_to)
+
+            for npc in self.npcs:
+                if npc.get("remote_comms"):
+                    continue
+                npc_id = npc.get("id")
+                if not isinstance(npc_id, str) or npc_id in seen_npcs:
+                    continue
+                npc_loc = npc.get("location")
+                if npc_loc not in self.rooms:
+                    continue
+                npc_path = npc.get("path") or []
+                npc_acc = float(npc.get("move_acc", 0.0))
+                last_step = npc.get("_last_step")
+
+                is_cross = (
+                    npc_loc == p_to
+                    and bool(npc_path)
+                    and npc_path[0] == p_from
+                    and npc_acc > 0.0
+                ) or (last_step == (self.time, p_to, p_from))
+                if is_cross:
+                    seen_npcs.add(npc_id)
+                    self.log(
+                        "character",
+                        Texts.ENCOUNTER_CROSS.format(
+                            from_room=from_name,
+                            to_room=to_name,
+                            npc=npc.get(ATTR_NAME, npc_id),
+                        ),
+                    )
+                    self._record_encounter(
+                        npc,
+                        "cross",
+                        room_id=p_from,
+                        edge=[p_from, p_to],
+                        direction=str(p_dir) if isinstance(p_dir, str) else None,
+                    )
+                    continue
+
+                if (
+                    npc_loc == p_from
+                    and bool(npc_path)
+                    and npc_path[0] == p_to
+                    and npc_acc > 0.0
+                ):
+                    step_cost = max(0.1, float(npc.get("_step_cost", 1.0)))
+                    npc_prog = min(1.0, npc_acc / step_cost)
+                    if abs(p_prog - npc_prog) <= 0.35:
+                        seen_npcs.add(npc_id)
+                        self.log(
+                            "character",
+                            Texts.ENCOUNTER_FOLLOW.format(
+                                to_room=to_name,
+                                npc=npc.get(ATTR_NAME, npc_id),
+                            ),
+                        )
+                        self._record_encounter(
+                            npc,
+                            "follow",
+                            room_id=p_from,
+                            edge=[p_from, p_to],
+                            direction=str(p_dir) if isinstance(p_dir, str) else None,
+                        )
+        else:
+            for npc in self.npcs:
+                if npc.get("remote_comms"):
+                    continue
+                if npc.get("location") == self.location:
+                    self._record_encounter(npc, "same_room", room_id=self.location)
+
+        return len(self._recent_encounters) > before_count
+
+    def _tick_one_minute(self) -> None:
+        self._recent_encounters.clear()
+        self._recent_appointment_events.clear()
+        prev_shift = self.clock.shift
+        self.time += 1
+        if self.clock.shift != prev_shift:
+            self._last_shift_change_time = self.time
+        if isinstance(self.player_transit, dict):
+            self.player_transit["elapsed"] = int(self.player_transit.get("elapsed", 0)) + 1
+
+        ambient_factor = 0.1
+        for obj in self.objects.values():
+            current = float(obj.get(ATTR_TEMP, 20))
+            if current != 20:
+                updated = current + (20 - current) * ambient_factor
+                obj[ATTR_TEMP] = 20 if abs(updated - 20) < 0.5 else updated
+
+        try:
+            self.events.update()
+            self.object_behavior.update(1)
+            self.ai.process_all_npcs(1)
+            if self._check_encounters():
+                self.events.update()
+            if self.schedule.update_appointments():
+                self.events.update()
+            for hook in self._recovery_hooks:
+                hook(self, self.rest_mode, self.rest_spot_quality)
+        except (EffectProcessingError, KeyError, ValueError, TypeError, RuntimeError) as exc:
+            logger.exception("Simulationsfehler: %s", exc)
+            self.log("error", Texts.STATE_SIM_ERROR.format(error=exc))
+
+        if self.stability <= 0 and not self.game_over:
+            self.log("alarm", Texts.STATE_GAME_OVER_CRITICAL)
+            self.game_over = True
+
     def tick(self, minutes: int) -> None:
         if minutes <= 0:
             return
         with self.lock:
-            self.time += minutes
-            ambient_factor = 1 - (0.9 ** minutes)
-            for obj in self.objects.values():
-                current = float(obj.get(ATTR_TEMP, 20))
-                if current != 20:
-                    updated = current + (20 - current) * ambient_factor
-                    obj[ATTR_TEMP] = 20 if abs(updated - 20) < 0.5 else updated
+            for _ in range(minutes):
+                if self.game_over or self.pending_chapter_load:
+                    break
+                self._tick_one_minute()
 
-            try:
-                self.events.update()
-                self.object_behavior.update(minutes)
-                self.ai.process_all_npcs(minutes)
-            except (EffectProcessingError, KeyError, ValueError, TypeError, RuntimeError) as exc:
-                logger.exception("Simulationsfehler: %s", exc)
-                self.log("error", Texts.STATE_SIM_ERROR.format(error=exc))
+    def _serialize_rng_state(self) -> dict[str, Any]:
+        version, internal_state, gauss_next = self.rng.getstate()
+        return {
+            "version": int(version),
+            "state": list(internal_state),
+            "gauss": gauss_next,
+        }
 
-            if self.stability <= 0 and not self.game_over:
-                self.log("alarm", Texts.STATE_GAME_OVER_CRITICAL)
-                self.game_over = True
+    @staticmethod
+    def _parse_rng_state(raw: Any) -> tuple[int, tuple[int, ...], float | None]:
+        if not isinstance(raw, dict):
+            raise ValueError("'rng_state' im Spielstand ungültig.")
+        version = raw.get("version")
+        internal = raw.get("state")
+        gauss = raw.get("gauss")
+        if not isinstance(version, int) or isinstance(version, bool):
+            raise ValueError("'rng_state.version' im Spielstand ungültig.")
+        if (
+            not isinstance(internal, list)
+            or len(internal) != 625
+            or not all(isinstance(v, int) and not isinstance(v, bool) for v in internal)
+        ):
+            raise ValueError("'rng_state.state' im Spielstand ungültig.")
+        if gauss is not None and (not isinstance(gauss, (int, float)) or isinstance(gauss, bool)):
+            raise ValueError("'rng_state.gauss' im Spielstand ungültig.")
+        return (version, tuple(internal), float(gauss) if gauss is not None else None)
 
     @staticmethod
     def _clean_npc_for_save(npc: NPCData) -> NPCData:
@@ -443,6 +690,11 @@ class GameState:
             "_state_managed_keys",
             "_state_base_values",
             "_state_missing_keys",
+            "_opened_doors",
+            "_last_step",
+            "_step_cost",
+            "_effective_speed",
+            "_active_appointment",
         ):
             cleaned.pop(key, None)  # type: ignore[misc]
         return cleaned
@@ -456,9 +708,15 @@ class GameState:
                 },
                 "location": self.location,
                 "time": self.time,
+                "chapter_started_at": self.chapter_started_at,
+                "player_shift": self.player_shift,
+                "player_rank": self.player_rank,
+                "appointments_state": copy.deepcopy(self.appointments_state),
+                "rng_state": self._serialize_rng_state(),
                 "stability": self.stability,
                 "elevation": self.elevation,
                 "knowledge": sorted(self.knowledge),
+                "sightings": copy.deepcopy(self.sightings),
                 "hidden_in": self.hidden_in,
                 "game_over": self.game_over,
                 "rooms": copy.deepcopy(self.rooms),
@@ -529,9 +787,29 @@ class GameState:
                 new_npcs = copy.deepcopy(raw_npcs)
                 new_combinations = copy.deepcopy(raw_combinations)
                 new_time = int(data.get("time", 0))
+                new_chapter_started_at = int(data.get("chapter_started_at", 0))
+                raw_player_shift = data.get("player_shift", self.player_shift)
+                if raw_player_shift is not None and not isinstance(raw_player_shift, str):
+                    raise ValueError("'player_shift' im Spielstand ungültig.")
+                raw_player_rank = data.get("player_rank", self.player_rank)
+                if raw_player_rank is not None and not isinstance(raw_player_rank, str):
+                    raise ValueError("'player_rank' im Spielstand ungültig.")
+                raw_appts_state = data.get("appointments_state", {})
+                if not isinstance(raw_appts_state, dict):
+                    raise ValueError("'appointments_state' im Spielstand ungültig.")
+                new_appts_state = copy.deepcopy(raw_appts_state)
+                new_rng_state = (
+                    self._parse_rng_state(data["rng_state"])
+                    if "rng_state" in data and data["rng_state"] is not None
+                    else None
+                )
                 new_stability = float(data.get("stability", 100))
                 new_elevation = int(data.get("elevation", 0))
                 new_knowledge = set(raw_knowledge)
+                raw_sightings = data.get("sightings", {})
+                if not isinstance(raw_sightings, dict):
+                    raise ValueError("'sightings' im Spielstand ungültig.")
+                new_sightings = copy.deepcopy(raw_sightings)
                 new_hidden_in = data.get("hidden_in")
                 if new_hidden_in is not None and new_hidden_in not in new_objects:
                     raise ValueError(f"Versteck-Objekt '{new_hidden_in}' fehlt.")
@@ -562,9 +840,20 @@ class GameState:
                 self.combinations = new_combinations
                 self.location = new_location
                 self.time = new_time
+                self.chapter_started_at = new_chapter_started_at
+                self.player_shift = raw_player_shift
+                self.player_rank = raw_player_rank
+                self.appointments_state = new_appts_state
+                self._recent_appointment_events.clear()
+                self._last_shift_change_time = None
+                if new_rng_state is not None:
+                    self.rng.setstate(new_rng_state)
                 self.stability = new_stability
                 self.elevation = new_elevation
                 self.knowledge = new_knowledge
+                self.sightings = new_sightings
+                self.player_transit = None
+                self._recent_encounters.clear()
                 self.hidden_in = new_hidden_in
                 self.game_over = new_game_over
                 self.pending_chapter_load = None
@@ -585,6 +874,7 @@ class GameState:
                         event["last_triggered_at"] = None
 
                 self.visit_room(self.location)
+                self.bump_topology_rev()
                 return True
             except (KeyError, ValueError, TypeError, AttributeError) as exc:
                 self.quests.states = old_quest_states

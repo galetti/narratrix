@@ -35,6 +35,10 @@ class DialogueHandler:
             ):
                 game.log('error', reach_error(game, target_npc))
                 return
+            if hasattr(game, "schedule") and game.schedule.is_npc_sleeping(target_npc):
+                game.schedule.wake_npc(target_npc, by_player=True, reason="talk")
+                if "woken" in target_npc.get("states", {}):
+                    game.set_npc_state(target_npc, "woken")
 
         # Delegiere Start an System außerhalb von game.lock (LLM-Aufruf blockiert nicht)
         game.dialogue_system.start_dialogue(target_npc)

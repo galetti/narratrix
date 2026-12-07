@@ -9,7 +9,11 @@ PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from engine.analysis import validate_quest_state_graph
+from engine.analysis import (
+    simulate_timeline,
+    validate_quest_state_graph,
+    validate_schedules,
+)
 from engine.schema import ConfigurationError, validate_game_config
 from engine.story_loader import StoryLoader
 
@@ -39,6 +43,12 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
     if graph_errors:
         for err in graph_errors:
             print(f"❌ QUEST-GRAPH: {err}")
+        return 1
+
+    schedule_errors = validate_schedules(config)
+    if schedule_errors:
+        for err in schedule_errors:
+            print(f"❌ ZEITPLAN: {err}")
         return 1
 
     valid_placeholders = set(config["objects"]) | set(config["rooms"])
@@ -108,7 +118,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source", nargs="?", help="Kapitel-Importpfad oder JSON-Datei")
     parser.add_argument("--module", help="Alle Kapitel eines bestimmten Moduls validieren")
     parser.add_argument("--all", action="store_true", help="Alle entdeckten Module validieren")
+    parser.add_argument("--timeline", help="24h-Timeline für einen NPC (ID) simulieren")
+    parser.add_argument("--minutes", type=int, default=1440, help="Simulationsdauer für --timeline")
     args = parser.parse_args(argv)
+
+    if args.timeline:
+        source = args.source or DEFAULT_CHAPTER
+        config = StoryLoader.load_chapter(source, raise_on_error=True)
+        if config is None:
+            return 1
+        entries = simulate_timeline(config, minutes=args.minutes, npc_id=args.timeline)
+        for row in entries:
+            print(
+                f"Tag {row['day']} {row['hhmm']} | {row['npc_id']}: {row['location']}"
+                f" ({row['activity'] or 'idle'})"
+            )
+        return 0
 
     if args.all:
         return validate_all_modules()

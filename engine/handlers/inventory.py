@@ -127,7 +127,7 @@ class InventoryHandler:
             if taken:
                 game.log('success', Texts.TAKE_ALL_SUCCESS.format(', '.join(taken)))
                 CommonHandler.log_scale_updates(game, affected_scales)
-                game.tick(len(taken))
+                game.spend_time("action")
             else: game.log('info', Texts.TAKE_ALL_NOTHING)
             return
 
@@ -234,7 +234,7 @@ class InventoryHandler:
                             ),
                         )
                         CommonHandler.log_scale_updates(game, old_scales)
-                        game.tick(1)
+                        game.spend_time("action")
                         return
 
                 target['location'] = LOC_INVENTORY
@@ -250,7 +250,7 @@ class InventoryHandler:
                     if names: game.log('info', Texts.TAKE_STORED_ALSO.format(', '.join(names)))
                 
                 CommonHandler.log_scale_updates(game, old_scales)
-                game.tick(1)
+                game.spend_time("action")
         except ResolutionError as e: game.log('error', str(e))
 
     @staticmethod
@@ -273,7 +273,7 @@ class InventoryHandler:
                     else Texts.DROP_SUCCESS.format(item=target[ATTR_NAME])
                 )
                 game.log('success', drop_msg)
-                game.tick(1)
+                game.spend_time("action")
         except ResolutionError as e: game.log('error', str(e))
 
     @staticmethod
@@ -383,7 +383,7 @@ class InventoryHandler:
             effects = reaction_entry.get('effects', reaction_entry.get('effect'))
             if effects:
                 game.effects.process(effects, context_npc=npc)
-            game.tick(1)
+            game.spend_time("action")
 
     @staticmethod
     def _capture_floating_liquid(
@@ -456,7 +456,7 @@ class InventoryHandler:
             ),
         )
         CommonHandler.log_scale_updates(game, old_scales)
-        game.tick(1)
+        game.spend_time("action")
 
     @staticmethod
     def _find_resource_in_inventory(game: GameState, item_id: str) -> ObjectData | None:

@@ -119,10 +119,28 @@ class MovementHandler:
             if blocked:
                 game.log('error', Texts.MOVE_BLOCKED.format(blocker=blocker_name))
             else:
+                origin_id = game.location
+                travel_minutes = game.pathfinder.get_edge_time(origin_id, target_dir)
+                game.player_transit = {
+                    "from": origin_id,
+                    "to": target_id,
+                    "direction": target_dir,
+                    "elapsed": 0,
+                    "total": travel_minutes,
+                    "seen_npcs": set(),
+                }
+                try:
+                    game.tick(travel_minutes)
+                finally:
+                    game.player_transit = None
+
+                if game.game_over or game.pending_chapter_load:
+                    return
+
                 game.location = target_id
-                game.elevation = 0 
+                game.elevation = 0
                 game.visit_room(target_id)
-                
+
                 game.log('location', game.rooms[target_id][ATTR_NAME])
                 desc = game.render_room_desc(target_id)
                 game.log('story', desc)
@@ -131,13 +149,14 @@ class MovementHandler:
                     game.log('info', Texts.LOOK_ZERO_G)
                 elif abs(gravity - 1.0) > 1e-3:
                     game.log('info', Texts.LOOK_GRAVITY_INFO.format(gravity=gravity))
-                
+
                 visible_exits = [k for k in game.rooms[target_id].get('exits', {}).keys()]
                 exit_names = [Texts.direction_name(d) for d in visible_exits]
                 if exit_names: game.log('info', Texts.LOOK_EXITS.format(', '.join(exit_names)))
-                
+
                 MovementHandler._list_room_items(game, target_id)
-                game.tick(1) 
+                game._check_encounters()
+                game.events.update() 
         elif target_dir == "down" and game.elevation > 0:
             MovementHandler.climb(game, ["down"])
         elif target_dir == "up":
@@ -193,7 +212,7 @@ class MovementHandler:
             game.elevation = new_level
             game.log('success', Texts.MOVE_FLOAT_DOWN.format(level=new_level))
         MovementHandler._list_room_items(game, game.location)
-        game.tick(1)
+        game.spend_time("action")
 
     @staticmethod
     def _find_upward_climbables(game: GameState) -> list[ObjectData]:
@@ -247,7 +266,7 @@ class MovementHandler:
                     ),
                 )
                 MovementHandler._list_room_items(game, game.location)
-                game.tick(1)
+                game.spend_time("action")
             return
 
         if 'destination' in target:
@@ -256,7 +275,7 @@ class MovementHandler:
             game.elevation = 0
             game.visit_room(dest)
             game.log('success', Texts.MOVE_CLIMB_SUCCESS_DEST.format(target=target[ATTR_NAME]))
-            game.tick(1)
+            game.spend_time("move")
 
             game.log('location', game.rooms[dest][ATTR_NAME])
             game.log('story', game.render_room_desc(dest))
@@ -276,7 +295,7 @@ class MovementHandler:
             game.location = dest_room_id
             game.elevation = 0
             game.visit_room(dest_room_id)
-            game.tick(1)
+            game.spend_time("move")
 
             game.log('location', game.rooms[dest_room_id][ATTR_NAME])
             game.log('story', game.render_room_desc(dest_room_id))
@@ -315,7 +334,7 @@ class MovementHandler:
                 game.elevation = 0
                 game.log('success', Texts.MOVE_CLIMB_DOWN)
                 MovementHandler._list_room_items(game, game.location)
-                game.tick(1)
+                game.spend_time("action")
             else:
                 MovementHandler.handle(game, ["down"])
             return

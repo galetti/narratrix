@@ -202,6 +202,22 @@ class OrderHandler:
     ) -> tuple[bool, str | None]:
         """Evaluate whether an NPC currently accepts orders (and optionally a specific order type)."""
         npc_name = str(npc.get(ATTR_NAME, npc.get("id", "NPC")))
+        if hasattr(game, "schedule") and game.schedule.is_npc_sleeping(npc):
+            return False, Texts.ORDER_NPC_ASLEEP.format(npc=npc_name)
+
+        if game.ranks and isinstance(npc.get("rank"), str) and npc.get("rank"):
+            answers_to = npc.get("answers_to") or []
+            if game.player_rank not in answers_to:
+                p_lvl = game.get_rank_level(game.player_rank)
+                n_lvl = game.get_rank_level(npc.get("rank"))
+                if p_lvl is not None and n_lvl is not None and p_lvl <= n_lvl:
+                    return False, Texts.ORDER_RANK_REFUSED.format(npc=npc_name)
+
+        if hasattr(game, "schedule"):
+            appt_info = game.schedule.get_active_appointment_for_npc(npc)
+            if appt_info is not None and not game.schedule.can_player_override_appointment(appt_info[0]):
+                return False, Texts.ORDER_REFUSED_APPOINTMENT.format(npc=npc_name)
+
         orders_cfg = npc.get("orders")
         if not isinstance(orders_cfg, dict):
             return False, Texts.ORDER_REFUSED.format(npc=npc_name)
@@ -340,7 +356,7 @@ class OrderHandler:
             effects = spec.get("effects") or spec.get("effect")
             if effects:
                 game.effects.process(effects, context_npc=npc)
-            game.tick(1)
+            game.spend_time("order", override=spec.get("time_cost"))
             return
 
         # Check if "komm <direction>" was used instead of "komm mit"
@@ -362,7 +378,7 @@ class OrderHandler:
             npc["active_order"] = {"type": "follow", "target": "player"}
             accept_msg = orders_cfg.get("accept_msg") or Texts.ORDER_ACCEPTED_FOLLOW
             game.log("character", _format_msg(accept_msg, npc=npc_name, order="follow"))
-            game.tick(1)
+            game.spend_time("order")
             return
 
         # 3. Stay
@@ -377,7 +393,7 @@ class OrderHandler:
             npc["active_order"] = {"type": "stay"}
             accept_msg = orders_cfg.get("accept_msg") or Texts.ORDER_ACCEPTED_STAY
             game.log("character", _format_msg(accept_msg, npc=npc_name, order="stay"))
-            game.tick(1)
+            game.spend_time("order")
             return
 
         # 4. Dismiss
@@ -392,7 +408,7 @@ class OrderHandler:
             npc["move_acc"] = 0.0
             accept_msg = orders_cfg.get("accept_msg") or Texts.ORDER_ACCEPTED_DISMISS
             game.log("character", _format_msg(accept_msg, npc=npc_name, order="dismiss"))
-            game.tick(1)
+            game.spend_time("order")
             return
 
         # 5. Move / Goto
@@ -440,7 +456,7 @@ class OrderHandler:
                     "character",
                     _format_msg(accept_msg, npc=npc_name, direction=dir_label, order="move"),
                 )
-                game.tick(1)
+                game.spend_time("order")
                 return
 
             target_room_id = OrderHandler._resolve_room_target(game, target_tokens)
@@ -472,7 +488,7 @@ class OrderHandler:
                     "character",
                     _format_msg(accept_msg, npc=npc_name, room=room_name, order="goto"),
                 )
-                game.tick(1)
+                game.spend_time("order")
                 return
 
         # 6. Fallback

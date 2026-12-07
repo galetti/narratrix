@@ -118,7 +118,7 @@ class MechanicsHandler:
             )
             new_scales = CommonHandler.get_scale_ancestors(game, target[ATTR_ID])
             CommonHandler.log_scale_updates(game, old_scales + new_scales)
-            game.tick(1)
+            game.spend_time("action")
         except ResolutionError as exc:
             game.log("error", str(exc))
 
@@ -137,7 +137,7 @@ class MechanicsHandler:
             )
             if result.success:
                 game.log("success", result.message)
-                game.tick(2)
+                game.spend_time("craft")
                 return
             if result.code == "not_reachable":
                 return game.log("error", result.message)
@@ -172,7 +172,7 @@ class MechanicsHandler:
                         "info",
                         Texts.USE_NOTHING_HAPPENS.format(target=target[ATTR_NAME]),
                     )
-                game.tick(1)
+                game.spend_time("action")
             else:
                 game.pending_interaction = {"verb": "use", "args": args}
                 game.log(
@@ -223,6 +223,8 @@ class MechanicsHandler:
                 )
 
             target["is_open"] = True
+            if target.get("linked_exit"):
+                game.bump_topology_rev()
             game.log("success", Texts.OPEN_SUCCESS.format(target=target[ATTR_NAME]))
             if CommonHandler.is_zero_gravity(game, target):
                 CommonHandler.release_liquids_from_container(game, target)
@@ -233,7 +235,7 @@ class MechanicsHandler:
             ]
             if contents:
                 game.log("info", Texts.OPEN_CONTAINS.format(', '.join(contents)))
-            game.tick(1)
+            game.spend_time("action")
         except ResolutionError as exc:
             game.log("error", str(exc))
 
@@ -262,8 +264,10 @@ class MechanicsHandler:
                     Texts.CLOSE_JAMMED.format(target=target[ATTR_NAME]),
                 )
             target["is_open"] = False
+            if target.get("linked_exit"):
+                game.bump_topology_rev()
             game.log("success", Texts.CLOSE_SUCCESS.format(target=target[ATTR_NAME]))
-            game.tick(1)
+            game.spend_time("action")
         except ResolutionError as exc:
             game.log("error", str(exc))
 
@@ -315,7 +319,7 @@ class MechanicsHandler:
                 if result.success:
                     game.log("success", result.message)
                     game.ai.notify_noise(game.location, float(target.get("break_noise", 0.9)))
-                    game.tick(1)
+                    game.spend_time("action")
                     return
                 if result.code == "not_reachable":
                     return game.log("error", result.message)
@@ -330,7 +334,7 @@ class MechanicsHandler:
                             ),
                         )
                         game.ai.notify_noise(game.location, float(tool.get("break_noise", 0.8)))
-                        game.tick(1)
+                        game.spend_time("action")
                     else:
                         game.log(
                             "info",
@@ -351,7 +355,7 @@ class MechanicsHandler:
                         ),
                     )
                     game.ai.notify_noise(game.location, float(target.get("break_noise", 0.9)))
-                    game.tick(1)
+                    game.spend_time("action")
                 elif tool in game.objects.values() and tool.get("fragile", False):
                     MechanicsHandler._break_object(game, tool)
                     game.log(
@@ -361,7 +365,7 @@ class MechanicsHandler:
                         ),
                     )
                     game.ai.notify_noise(game.location, float(tool.get("break_noise", 0.8)))
-                    game.tick(1)
+                    game.spend_time("action")
                 else:
                     game.log(
                         "info",
@@ -382,7 +386,7 @@ class MechanicsHandler:
                     Texts.BREAK_BARE_HANDS_SUCCESS.format(target=target[ATTR_NAME]),
                 )
                 game.ai.notify_noise(game.location, float(target.get("break_noise", 0.5)))
-                game.tick(1)
+                game.spend_time("action")
             else:
                 game.log("info", Texts.BREAK_NEED_TOOL)
         except ResolutionError as exc:
@@ -434,21 +438,21 @@ class MechanicsHandler:
                 return game.log("error", Texts.FIX_NEED_TOOL)
 
             target["state"] = STATE_NORMAL
+            if target.get("linked_exit"):
+                game.bump_topology_rev()
             target["name"] = target["name"].removeprefix(Texts.BROKEN_PREFIX)
             if "_orig_desc" in target:
                 target["desc"] = target.pop("_orig_desc")
             game.log("success", Texts.FIX_SUCCESS.format(target=target[ATTR_NAME]))
-            game.tick(5)
+            game.spend_time("fix")
         except ResolutionError as exc:
             game.log("error", str(exc))
 
     @staticmethod
     def wait(game: GameState, args: list[str]) -> None:
-        minutes = 10
-        if args and args[0].isdigit():
-            minutes = max(1, min(60, int(args[0])))
-        game.log("info", Texts.WAIT_MINUTES.format(minutes=minutes))
-        game.tick(minutes)
+        from engine.handlers.rest import RestHandler
+
+        RestHandler.wait(game, args)
 
     @staticmethod
     def _try_reach_tool(
@@ -623,6 +627,8 @@ class MechanicsHandler:
             old_scales.append(target)
 
         MechanicsHandler._mark_broken(target)
+        if target.get("linked_exit"):
+            game.bump_topology_rev()
         room_id = CommonHandler.get_entity_room_id(game, target)
         level = int(target.get("level", game.elevation))
         target_id = target.get(ATTR_ID)

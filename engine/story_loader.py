@@ -238,6 +238,48 @@ class StoryLoader:
                             item for item in entries if item not in existing
                         ]
 
+            clock_cfg: dict[str, Any] = {}
+            if parent_module and isinstance(parent_module.get("clock"), dict):
+                clock_cfg.update(copy.deepcopy(parent_module["clock"]))
+            if isinstance(chapter_data.get("clock"), dict):
+                clock_cfg.update(copy.deepcopy(chapter_data["clock"]))
+
+            time_costs_cfg: dict[str, Any] = {}
+            if parent_module and isinstance(parent_module.get("time_costs"), dict):
+                time_costs_cfg.update(copy.deepcopy(parent_module["time_costs"]))
+            if isinstance(chapter_data.get("time_costs"), dict):
+                time_costs_cfg.update(copy.deepcopy(chapter_data["time_costs"]))
+
+            player_cfg: dict[str, Any] = {}
+            if parent_module and isinstance(parent_module.get("player"), dict):
+                player_cfg.update(copy.deepcopy(parent_module["player"]))
+            if isinstance(chapter_data.get("player"), dict):
+                player_cfg.update(copy.deepcopy(chapter_data["player"]))
+
+            routines_cfg: dict[str, Any] = {}
+            for src in (parent_module, common_data, chapter_data):
+                if isinstance(src, dict) and isinstance(src.get("routines"), dict):
+                    routines_cfg.update(copy.deepcopy(src["routines"]))
+
+            activities_cfg: dict[str, Any] = {}
+            for src in (parent_module, common_data, chapter_data):
+                if isinstance(src, dict) and isinstance(src.get("activities"), dict):
+                    activities_cfg.update(copy.deepcopy(src["activities"]))
+
+            ranks_cfg: dict[str, Any] = {}
+            for src in (parent_module, common_data, chapter_data):
+                if isinstance(src, dict) and isinstance(src.get("ranks"), dict):
+                    ranks_cfg.update(copy.deepcopy(src["ranks"]))
+
+            appointments_cfg = StoryLoader._merge_by_id(
+                parent_module.get("appointments", []) if parent_module else [],
+                common_data.get("appointments", []),
+            )
+            appointments_cfg = StoryLoader._merge_by_id(
+                appointments_cfg,
+                chapter_data.get("appointments", []),
+            )
+
             full_config = {
                 "meta": meta,
                 "settings": copy.deepcopy(chapter_data.get("settings", {})),
@@ -246,6 +288,13 @@ class StoryLoader:
                 "asset_dir": asset_dir,
                 "module_id": parent_module.get("id") if parent_module else None,
                 "minimap": minimap_cfg,
+                "clock": clock_cfg,
+                "time_costs": time_costs_cfg,
+                "player": player_cfg,
+                "routines": routines_cfg,
+                "activities": activities_cfg,
+                "ranks": ranks_cfg,
+                "appointments": appointments_cfg,
                 "language": str(
                     chapter_data.get("language")
                     or chapter_data.get("settings", {}).get("language")
@@ -319,7 +368,9 @@ class StoryLoader:
                 "close": ["schließe", "zumachen", "schliess", "close"],
                 "break": ["brich", "zerstöre", "eintreten", "force", "zerschlage"],
                 "fix": ["repariere", "reinige", "patch", "löte", "fix", "flicken", "verbinde"],
-                "wait": ["warte", "bete", "z", "ruhen"],
+                "wait": ["warte", "warten", "wait", "z"],
+                "rest": ["ruhe", "ruhen", "ausruhen", "rest", "relax"],
+                "sleep": ["schlafe", "schlafen", "schlaf", "penne", "pennen", "sleep", "nap"],
                 "save": ["speichern", "sichern", "save"],
                 "load": ["laden", "load"],
                 "oracle": ["orakel", "vorhersage", "vision", "prognose", "sehe", "log"],

@@ -244,3 +244,109 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
     walk(config.get("npcs", []), "npcs")
 
     return issues
+
+
+def validate_schedules(config: dict[str, Any]) -> list[str]:
+    """Check appointments for overlaps/reachability and rest_spots for overbooking."""
+    from engine.game_state import GameState
+
+    errors: list[str] = []
+    simulation = GameState(config, silent=True)
+
+    # 1. Überlappende Termine pro NPC + Erreichbarkeit im Raumgraphen
+    appointments = simulation.schedule.appointments
+    windows: list[tuple[dict[str, Any], int, int]] = []
+    for appt in appointments:
+        start_abs, end_abs = simulation.schedule.get_appointment_window(appt)
+        windows.append((appt, start_abs, end_abs))
+        target_room = appt.get("room")
+        for npc_id in appt.get("npcs", []):
+            npc = next((n for n in simulation.npcs if n.get("id") == npc_id), None)
+            if npc and npc.get("location") in simulation.rooms and isinstance(target_room, str):
+                path = simulation.pathfinder.find_path(
+                    npc.get("location"), target_room, respect_blockers=False
+                )
+                if path is None:
+                    errors.append(
+                        f"Termin '{appt.get('id')}': Zielraum '{target_room}' ist für NPC '{npc_id}' nicht erreichbar."
+                    )
+
+    for i, (appt_a, start_a, end_a) in enumerate(windows):
+        npcs_a = set(appt_a.get("npcs", []))
+        for appt_b, start_b, end_b in windows[i + 1 :]:
+            shared = npcs_a.intersection(appt_b.get("npcs", []))
+            if shared and start_a < end_b and start_b < end_a:
+                errors.append(
+                    f"Termine '{appt_a.get('id')}' und '{appt_b.get('id')}' überlappen sich für {sorted(shared)}."
+                )
+
+    # 2. Schlafplatz-Kapazitäten (rest_spot) gegen gleichzeitige Schlaf-Slots prüfen
+    spot_sleepers: dict[str, list[str]] = {}
+    for npc in simulation.npcs:
+        npc_id = str(npc.get("id", ""))
+        for entry in simulation.schedule.get_effective_schedule(npc):
+            if entry.get("activity") != "sleep":
+                continue
+            spot_ref = entry.get("spot")
+            if not isinstance(spot_ref, str) or not spot_ref:
+                continue
+            spot_id = simulation.schedule.resolve_home_ref(npc, spot_ref)
+            if spot_id in simulation.objects:
+                spot_sleepers.setdefault(spot_id, [])
+                if npc_id and npc_id not in spot_sleepers[spot_id]:
+                    spot_sleepers[spot_id].append(npc_id)
+
+    for spot_id, sleepers in spot_sleepers.items():
+        rest_cfg = simulation.objects[spot_id].get("rest_spot")
+        if not isinstance(rest_cfg, dict):
+            continue
+        cap = max(1, int(rest_cfg.get("capacity", 1)))
+        if len(sleepers) > cap:
+            errors.append(
+                f"Schlafplatz '{spot_id}' überbucht: {len(sleepers)} NPCs ({sleepers}) bei Kapazität {cap}."
+            )
+
+    return errors
+
+
+def simulate_timeline(
+    config: dict[str, Any],
+    *,
+    seed: int = 42,
+    minutes: int = 1440,
+    npc_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Simulate `minutes` and record NPC location/activity/resting transitions."""
+    from engine.game_state import GameState
+
+    sim = GameState(config, silent=True)
+    sim.rng.seed(seed)
+    tracked_npcs = [
+        n for n in sim.npcs if npc_id is None or n.get("id") == npc_id
+    ]
+    last_state: dict[str, tuple[Any, Any, Any]] = {}
+    timeline: list[dict[str, Any]] = []
+
+    def _record_changes() -> None:
+        for npc in tracked_npcs:
+            nid = str(npc.get("id", ""))
+            cur = (npc.get("location"), npc.get("current_activity"), npc.get("resting_in"))
+            if last_state.get(nid) != cur:
+                last_state[nid] = cur
+                timeline.append(
+                    {
+                        "time": sim.time,
+                        "day": sim.clock.day,
+                        "hhmm": sim.clock.hhmm,
+                        "npc_id": nid,
+                        "location": cur[0],
+                        "activity": cur[1],
+                        "resting_in": cur[2],
+                    }
+                )
+
+    _record_changes()
+    for _ in range(max(0, int(minutes))):
+        sim.tick(1)
+        _record_changes()
+    return timeline

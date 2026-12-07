@@ -348,7 +348,7 @@ class ExplorationHandler:
                                     game.effects.process(best_event["listen_effects"])
                                 if best_event.get("effects"):
                                     game.effects.process(best_event["effects"])
-                            game.tick(1)
+                            game.spend_time("glance")
                             return
                         elif best_vol > 0.0:
                             game.log(
@@ -447,4 +447,4 @@ class ExplorationHandler:
                 "info",
                 Texts.LISTEN_QUIET_STATION,
             )
-        game.tick(1)
+        game.spend_time("glance")

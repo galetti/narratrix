@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import difflib
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 try:
@@ -164,6 +165,17 @@ class SpacyParser:
             direct_verb = self._match_vocab_verb(single_words[0])
             if direct_verb:
                 ActionDispatcher.dispatch(self.game, direct_verb, [])
+                return
+
+        if single_words:
+            head_verb = self._match_vocab_verb(single_words[0].strip(".,!?;:"))
+            if head_verb in {"wait", "rest", "sleep"}:
+                rest_args = [
+                    re.sub(r"(?<!\d):(?!\d)", "", tok.strip(".,!?;"))
+                    for tok in cleaned_input.lower().split()[1:]
+                    if tok.strip(".,!?;")
+                ]
+                ActionDispatcher.dispatch(self.game, head_verb, rest_args)
                 return
 
         doc = self.nlp(cleaned_input)

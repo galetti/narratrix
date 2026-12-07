@@ -11,6 +11,7 @@ from engine.handlers.exploration import ExplorationHandler
 from engine.handlers.inventory import InventoryHandler
 from engine.handlers.mechanics import MechanicsHandler
 from engine.handlers.orders import OrderHandler
+from engine.handlers.rest import RestHandler
 
 # NEU: Wir müssen AmbiguityError importieren
 from engine.resolver import AmbiguityError
@@ -29,6 +30,9 @@ class ActionDispatcher:
     LOCK_FREE_HANDLERS: frozenset[HandlerFunc] = frozenset({
         DialogueHandler.talk,
         InventoryHandler.give,
+        RestHandler.wait,
+        RestHandler.rest,
+        RestHandler.sleep,
     })
 
     COMMAND_MAP: dict[str, HandlerFunc] = {
@@ -51,7 +55,9 @@ class ActionDispatcher:
         'close': MechanicsHandler.close,
         'break': MechanicsHandler.break_,
         'fix': MechanicsHandler.fix,
-        'wait': MechanicsHandler.wait, 'warte': MechanicsHandler.wait,
+        'wait': RestHandler.wait, 'warte': RestHandler.wait,
+        'rest': RestHandler.rest, 'ruhe': RestHandler.rest, 'ausruhen': RestHandler.rest,
+        'sleep': RestHandler.sleep, 'schlafe': RestHandler.sleep, 'schlaf': RestHandler.sleep, 'penne': RestHandler.sleep,
 
         # Movement
         'move': MovementHandler.handle, 'gehe': MovementHandler.handle, 'lauf': MovementHandler.handle,
@@ -157,7 +163,7 @@ class ActionDispatcher:
                 game.log('error', result.message)
             else: 
                 game.log('success', result.message)
-                game.tick(2)
+                game.spend_time('craft')
         game.pending_interaction = None
 
     @staticmethod

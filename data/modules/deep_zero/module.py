@@ -17,4 +17,23 @@ MODULE_CONFIG: dict[str, Any] = {
     "common_module": "data.modules.deep_zero.common.config",
     "asset_dir": "data/modules/deep_zero/assets/images",
     "minimap": {"enabled": True, "position": "left_of_graphic"},
+    "clock": {
+        "start": "continue",
+        "calendar": "shifts",
+        "shifts": [
+            {"id": "early", "start": "08:00", "end": "16:00"},
+            {"id": "late", "start": "16:00", "end": "00:00"},
+            {"id": "night", "start": "00:00", "end": "08:00"},
+        ],
+    },
+    "ranks": {
+        "captain": 100,
+        "chief_scientist": 80,
+        "officer": 60,
+        "lab_tech": 30,
+    },
+    "player": {
+        "rank": "chief_scientist",
+        "shift": "early",
+    },
 }

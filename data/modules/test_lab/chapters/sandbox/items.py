@@ -384,6 +384,15 @@ ITEMS: dict[str, ObjectData] = {
         "location": "dialogue_lab",
         "type": TYPE_FIXTURE,
     },
+    "crew_bunk": {
+        ATTR_ID: "crew_bunk",
+        ATTR_NAME: "Schicht-Koje",
+        ATTR_DESC: "Eine schmale, überraschend bequeme Schlafkoje für Pausen zwischen den Tests.",
+        ATTR_ALIASES: ["koje", "bett", "schichtkoje", "bunk"],
+        "location": "briefing_anteroom",
+        "type": TYPE_FIXTURE,
+        "rest_spot": {"capacity": 1, "quality": 1.0, "posture": "liegt"},
+    },
 }
 
 COMBINATIONS: list[RecipeData] = [

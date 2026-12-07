@@ -125,6 +125,11 @@ class EffectProcessor:
                 target_npc.update(safe_updates)  # type: ignore[typeddict-item]
             elif target_obj is not None:
                 target_obj.update(safe_updates)  # type: ignore[typeddict-item]
+                if any(
+                    k in safe_updates
+                    for k in ("is_open", "is_locked", "jammed", "state", "linked_exit", "access", "key_id")
+                ):
+                    self.game.bump_topology_rev()
             return
 
         if effect_type == "damage_stability":
@@ -160,6 +165,11 @@ class EffectProcessor:
             old_gravity = self.game.get_room_gravity(room_id)
             self.game.rooms[room_id]["gravity"] = new_gravity
             CommonHandler.handle_gravity_change(self.game, room_id, old_gravity, new_gravity)
+            return
+
+        if effect_type == "set_player_rank":
+            val = effect.get("value")
+            self.game.player_rank = str(val) if isinstance(val, str) and val else None
             return
 
         if effect_type == "game_over":

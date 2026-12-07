@@ -89,6 +89,8 @@ class SystemHandler:
     @staticmethod
     def save(game: GameState, args: list[str]) -> None:
         """Speichert den aktuellen Spielstand."""
+        if getattr(game, "is_resting", False):
+            return game.log("error", Texts.SAVE_BLOCKED_RESTING)
         try:
             filename = SystemHandler._save_filename(args)
         except ValueError as exc:
@@ -176,9 +178,14 @@ class SystemHandler:
             game.log('info', Texts.ORACLE_NO_ACTIVE_QUESTS)
 
         pending_count = 0
+        elapsed = game.time - game.chapter_started_at
         if hasattr(game, 'events'):
             for e in game.events.events:
-                if not e.get('triggered', False) and e.get('trigger') == 'time' and e.get('trigger_time', 0) > game.time:
+                if e.get('triggered', False) and not e.get('repeat', False):
+                    continue
+                if e.get('trigger') == 'time' and e.get('trigger_time', 0) > elapsed:
+                    pending_count += 1
+                elif e.get('trigger') in {'clock', 'shift_change'}:
                     pending_count += 1
         
         game.log('info', Texts.ORACLE_PENDING_EVENTS.format(count=pending_count))

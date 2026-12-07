@@ -16,6 +16,7 @@ CHAPTER_CONFIG: GameConfigData = {
         "version": "2.0",
     },
     "theme": "deep_zero",
+    "clock": {"start": "Tag 1 08:00"},
     "common_module": "data.modules.deep_zero.common.config",
     "asset_dir": "data/modules/deep_zero/assets/images",
     "rooms": ROOMS,
