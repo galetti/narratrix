@@ -435,3 +435,5 @@ class Texts:
     REST_UNKNOWN_NPC: str = "Auf wen möchtest du warten?"
     REST_ALREADY_HERE: str = "{npc} ist bereits hier."
     SAVE_BLOCKED_RESTING: str = "Speichern während einer laufenden Rast ist nicht möglich."
+    SHOW_MISSING_ARGS: str = "Was möchtest du wem zeigen?"
+    SHOW_ITEM_ACTION: str = "Du zeigst {npc} {item}."

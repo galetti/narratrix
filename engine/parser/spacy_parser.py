@@ -177,6 +177,17 @@ class SpacyParser:
                 ]
                 ActionDispatcher.dispatch(self.game, head_verb, rest_args)
                 return
+            if head_verb in {"talk", "show"}:
+                raw_args = [
+                    tok.strip(".,!?;:")
+                    for tok in cleaned_input.lower().split()[1:]
+                    if tok.strip(".,!?;:")
+                ]
+                if head_verb == "show" or any(
+                    tok in {"nach", "über", "ueber", "about", "wegen"} for tok in raw_args
+                ):
+                    ActionDispatcher.dispatch(self.game, head_verb, raw_args)
+                    return
 
         doc = self.nlp(cleaned_input)
 

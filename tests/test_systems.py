@@ -4096,6 +4096,78 @@ class Phase6AnalysisGuiAndLlmTests(unittest.TestCase):
             finally:
                 pygame.quit()
 
+    def test_direct_ask_about_topic_and_show_item_in_both_parsers(self) -> None:
+        from engine.parser.spacy_parser import SpacyParser
+
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "Ask/Show Test", "start_room": "hub", "module": "ask_show_test"},
+                "rooms": {"hub": {"id": "hub", "name": "Hub", "desc": "Zentrale.", "exits": {}}},
+                "objects": {
+                    "keycard": {
+                        "id": "keycard",
+                        "name": "Keycard",
+                        "aliases": ["karte", "schlüsselkarte"],
+                        "type": "item",
+                        "location": "inventory",
+                        "weight": 0.1,
+                    }
+                },
+                "npcs": [
+                    {
+                        "id": "mara",
+                        "name": "Mara",
+                        "desc": "Laborantin.",
+                        "location": "hub",
+                        "initial_state": "normal",
+                        "states": {
+                            "normal": {
+                                "dialogue": {
+                                    "begruessung": "Hallo!",
+                                    "key_hint": {
+                                        "label": "Schlüssel",
+                                        "hidden": True,
+                                        "keywords": ["schlüssel", "key", "keycard"],
+                                        "text": "Der Schlüssel liegt im Tresor.",
+                                        "effects": [{"type": "learn", "fact": "asked_about_key"}],
+                                    },
+                                    "show_keycard": {
+                                        "label": "Keycard",
+                                        "hidden": True,
+                                        "text": "Das ist die blaue Reaktorkarte!",
+                                        "effects": [{"type": "learn", "fact": "showed_keycard"}],
+                                    },
+                                }
+                            }
+                        },
+                    }
+                ],
+                "events": [],
+                "narrative_matrix": [],
+                "combinations": [],
+                "quests": {},
+            }
+        )
+
+        # 1. RuleBasedParser: "frage mara nach schlüssel"
+        game1 = GameState(cfg, silent=False)
+        rb = RuleBasedParser(game1)
+        rb.parse("frage mara nach schlüssel")
+        self.assertTrue(game1.dialogue_active)
+        self.assertIn("asked_about_key", game1.knowledge)
+        self.assertTrue(any("Tresor" in log["text"] for log in game1.logs))
+
+        # 2. SpacyParser: "ask mara about schlüssel" + "zeige keycard an mara"
+        game2 = GameState(cfg, silent=False)
+        sp = SpacyParser(game2)
+        sp.parse("ask mara about schlüssel")
+        self.assertIn("asked_about_key", game2.knowledge)
+
+        game2.dialogue_system.end_dialogue()
+        sp.parse("zeige keycard an mara")
+        self.assertIn("showed_keycard", game2.knowledge)
+        self.assertEqual(game2.objects["keycard"]["location"], "inventory")
+
 
 if __name__ == "__main__":
     unittest.main()

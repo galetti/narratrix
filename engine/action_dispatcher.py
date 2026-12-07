@@ -29,6 +29,7 @@ HandlerFunc = Callable[["GameState", list[str]], None]
 class ActionDispatcher:
     LOCK_FREE_HANDLERS: frozenset[HandlerFunc] = frozenset({
         DialogueHandler.talk,
+        DialogueHandler.show,
         InventoryHandler.give,
         RestHandler.wait,
         RestHandler.rest,
@@ -66,6 +67,8 @@ class ActionDispatcher:
 
         # Dialogue
         'talk': DialogueHandler.talk, 'rede': DialogueHandler.talk, 'sprich': DialogueHandler.talk,
+        'frage': DialogueHandler.talk, 'ask': DialogueHandler.talk,
+        'show': DialogueHandler.show, 'zeige': DialogueHandler.show, 'zeig': DialogueHandler.show,
 
         # Orders
         'order': OrderHandler.handle, 'befiehl': OrderHandler.handle, 'kommandiere': OrderHandler.handle,
