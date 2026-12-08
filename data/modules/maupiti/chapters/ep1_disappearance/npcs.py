@@ -6,6 +6,7 @@ NPCS: list[NPCData] = [
     {
         "id": "maguy",
         "name": "Maguy",
+        "img": "face_maguy",
         "aliases": ["maguy", "wirtin", "chefin"],
         "desc": "Die fromme, resolut auftretende Besitzerin des Gästehauses auf Maupiti.",
         "location": "saloon",
@@ -54,6 +55,7 @@ NPCS: list[NPCData] = [
     {
         "id": "sue",
         "name": "Sue",
+        "img": "face_sue",
         "aliases": ["sue"],
         "desc": "Eine junge Bewohnerin bei Maguy mit einem nervösen, fast überdrehten Lachen.",
         "location": "in_front_of_maguys",
@@ -88,6 +90,7 @@ NPCS: list[NPCData] = [
     {
         "id": "bob",
         "name": "Bob",
+        "img": "face_bob",
         "aliases": ["bob", "kapitaen bob", "kapitän bob"],
         "desc": "Kapitän der Jacht Brisban und Maries Geliebter. Er wirkt aufgewühlt und angespannt.",
         "location": "saloon",
@@ -168,6 +171,7 @@ NPCS: list[NPCData] = [
     {
         "id": "roy",
         "name": "Roy",
+        "img": "face_roy",
         "aliases": ["roy"],
         "desc": "Seemann auf der Bamboo. Er beobachtet die Umgebung mit kühler, berechnender Ruhe.",
         "location": "roy_cabin",

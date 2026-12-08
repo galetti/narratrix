@@ -6,6 +6,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "pier": {
         "id": "pier",
         "name": "Anlegestelle (Pier)",
+        "img": "maupiti_pier",
         "desc": (
             "Verwitterte Holzplanken ächzen unter der Dünung von Zyklon Harry. "
             "Südlich liegt die Jacht Brisban vor Anker, westlich schaukelt der Fischkutter Bamboo. "
@@ -27,6 +28,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "corridor": {
         "id": "corridor",
         "name": "Korridor der Brisban",
+        "img": "maupiti_corridor",
         "desc": (
             "Ein schmaler, nach Teakholz und Salzwasser riechender Gang unter Deck der Brisban. "
             "Unter der Sitzbank liegt das Schiffszubehör. Türen führen in die Kabinen von Jérôme, Bob und Anton."
@@ -47,6 +49,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "jerome_cabin": {
         "id": "jerome_cabin",
         "name": "Jérômes Kabine",
+        "img": "maupiti_jerome_cabin",
         "desc": (
             "Deine bescheidene Passagierkabine auf der Brisban. "
             "Neben der Koje stehen eine {jerome_dresser} und ein kleiner {jerome_cupboard}."
@@ -122,6 +125,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "in_front_of_maguys": {
         "id": "in_front_of_maguys",
         "name": "Vor Maguys Haus",
+        "img": "maupiti_in_front_of_maguys",
         "desc": (
             "Ein weiß getünchtes Kolonialhaus mit weitläufiger Veranda, umgeben von raschelnden Palmen. "
             "Im Norden liegt der Eingang zum Salon, östlich der Garten, westlich der Weg zu Justes Hütte und im Nordwesten der Gezeitenteich."
@@ -142,6 +146,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "saloon": {
         "id": "saloon",
         "name": "Salon bei Maguy",
+        "img": "maupiti_saloon",
         "desc": (
             "Das Herz des Gästehauses: polierte Holzdielen, ein altes {saloon_piano} mit einem Wandnetz, "
             "und eine große {saloon_plant} in der Ecke. Türen führen in die Küche sowie in die Zimmer von "
@@ -169,6 +174,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "kitchen": {
         "id": "kitchen",
         "name": "Küche",
+        "img": "maupiti_kitchen",
         "desc": (
             "Es duftet nach Gewürzen und starkem Kaffee. Auf dem Küchentisch steht ein {kitchen_ashtray}, "
             "ein {kitchen_cupboard} birgt Geschirr und Hausmittel, und vor dem Fenster hängt ein langer {kitchen_curtain}."
@@ -189,6 +195,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "marie_room": {
         "id": "marie_room",
         "name": "Maries Zimmer",
+        "img": "maupiti_marie_room",
         "desc": (
             "Maries Zimmer wirkt still und geheimnisvoll. Neben dem {marie_bed} stehen eine Kommode mit einer {marie_teacup}, "
             "ein großes {marie_aquarium}, ein {marie_bookshelf} und das {marie_window}. Eine Diele unter dem Bett wirkt {marie_floorboard}."
@@ -199,6 +206,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "anita_room": {
         "id": "anita_room",
         "name": "Anitas Zimmer",
+        "img": "maupiti_anita_room",
         "desc": (
             "Politische Plakate hängen über dem {anita_bed}. Eine Kommode und eine Vase auf dem Schrank stehen an der Wand. "
             "Durch {anita_door} geht es zurück in den Salon."
@@ -238,6 +246,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "north_beach": {
         "id": "north_beach",
         "name": "Nordstrand",
+        "img": "maupiti_north_beach",
         "desc": (
             "Weißer Korallensand und schroffe Felsen, an denen die Brandung schäumt. "
             "Im flachen Wasser liegen Justes ausgelegte Fischernetze."
