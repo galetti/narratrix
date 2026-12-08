@@ -985,12 +985,12 @@ class NarratrixEngineTests(unittest.TestCase):
                 gui.draw_scene_area(rect, bg_only_snap, True)  # type: ignore[arg-type]
                 bg_bytes = pygame.image.tobytes(screen, "RGBA")
 
-                # 2) Raumhintergrund + anwesender NPC im Raum
+                # 2) Außerhalb eines Dialogs wird KEIN NPC-Portrait eingeblendet (nur Raumhintergrund)
                 npc_snap = dict(snap)
                 npc_snap["dialogue_active"] = False
                 gui.draw_scene_area(rect, npc_snap, True)  # type: ignore[arg-type]
                 npc_bytes = pygame.image.tobytes(screen, "RGBA")
-                self.assertNotEqual(bg_bytes, npc_bytes)
+                self.assertEqual(bg_bytes, npc_bytes)
 
                 # 3) Raumhintergrund + aktives Dialog-Portrait davor
                 dlg_snap = dict(snap)
@@ -999,7 +999,7 @@ class NarratrixEngineTests(unittest.TestCase):
                 dlg_snap["dialogue_img"] = "face_aris_calm"
                 gui.draw_scene_area(rect, dlg_snap, True)  # type: ignore[arg-type]
                 dlg_bytes = pygame.image.tobytes(screen, "RGBA")
-                self.assertNotEqual(npc_bytes, dlg_bytes)
+                self.assertNotEqual(bg_bytes, dlg_bytes)
             finally:
                 pygame.quit()
 

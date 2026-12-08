@@ -529,12 +529,8 @@ class GameGUI:
             and snapshot.get("dialogue_img")
             and self.assets.get_image(snapshot["dialogue_img"])
         )
-        has_present_npc_img = any(
-            self.assets.get_image(img_id)
-            for img_id in snapshot.get("present_npc_imgs", [])
-        )
         show_minimap = bool(snapshot.get("minimap_enabled", False))
-        has_image = has_room_img or has_dialogue_img or has_present_npc_img
+        has_image = has_room_img or has_dialogue_img
 
         if has_image or show_minimap:
             scene_height = max(170, int(h * theme.SCENE_HEIGHT_RATIO))
@@ -832,16 +828,8 @@ class GameGUI:
                 if snap.get("dialogue_active")
                 else None
             )
-            npc_surfs: list[pygame.Surface] = []
-            if dialogue_img is None:
-                for img_id in snap.get("present_npc_imgs", []):
-                    surf = self.assets.get_image(img_id)
-                    if surf is not None:
-                        npc_surfs.append(surf)
-                    if len(npc_surfs) >= 3:
-                        break
 
-            base_surf = room_img or dialogue_img or (npc_surfs[0] if npc_surfs else None)
+            base_surf = room_img or dialogue_img
             if base_surf:
                 o_w, o_h = base_surf.get_size()
                 aspect = o_w / max(1, o_h)
@@ -866,19 +854,6 @@ class GameGUI:
                     self._blit_portrait_in_rect(
                         dialogue_img, img_rect, height_ratio=0.90, center_x=img_rect.centerx
                     )
-                elif npc_surfs:
-                    count = len(npc_surfs)
-                    height_ratio = 0.78 if count == 1 else 0.68
-                    slot_w = max(1, (img_rect.width - 8) // count)
-                    for idx, npc_surf in enumerate(npc_surfs):
-                        slot_center_x = img_rect.left + 4 + int((idx + 0.5) * slot_w)
-                        self._blit_portrait_in_rect(
-                            npc_surf,
-                            img_rect,
-                            height_ratio=height_ratio,
-                            center_x=slot_center_x,
-                            max_w_limit=slot_w,
-                        )
 
                 border_col = (
                     theme.COLOR_DIALOGUE_BORDER
