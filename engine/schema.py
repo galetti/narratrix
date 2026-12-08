@@ -127,6 +127,7 @@ class ObjectData(TypedDict, total=False):
     floating: bool
     break_drops: list[str]
     break_noise: float
+    hiding_spot: bool
     _orig_desc: str
 
 
@@ -309,6 +310,7 @@ class LogEntry(TypedDict):
 
 class GameSnapshot(TypedDict, total=False):
     time: int
+    time_display: str
     stability: float
     game_over: bool
     pending_chapter_load: str | None
@@ -396,6 +398,7 @@ SUPPORTED_CONDITIONS: set[str] = {
     "gravity",
     "event_triggered",
     "inventory",
+    "hidden",
     "all",
     "any",
     "complex",
@@ -658,6 +661,13 @@ def _validate_condition(
             item_ref in known_entity_ids,
             f"{context}: Bedingung 'inventory' verweist auf unbekanntes Item '{item_ref}'.",
         )
+    elif condition_type == "hidden":
+        item_ref = condition.get("value") or condition.get("item")
+        if item_ref is not None:
+            _require(
+                isinstance(item_ref, str) and item_ref in object_ids,
+                f"{context}: Bedingung 'hidden' verweist auf unbekanntes Objekt '{item_ref}'.",
+            )
     elif condition_type == "stability" and "op" in condition:
         _require(
             condition.get("op") in {"<", "<=", ">", ">=", "==", "!="},
@@ -811,6 +821,11 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             _require(
                 isinstance(noise, (int, float)) and not isinstance(noise, bool) and noise >= 0,
                 f"Objekt '{object_id}': break_noise muss eine Zahl >= 0 sein.",
+            )
+        if "hiding_spot" in obj:
+            _require(
+                isinstance(obj["hiding_spot"], bool),
+                f"Objekt '{object_id}': hiding_spot muss ein Boolean sein.",
             )
     for npc in npcs:
         _require(
@@ -1029,6 +1044,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             _validate_effect(effect, f"{context} Effekt #{effect_index}")
 
     meta = config.setdefault("meta", {})
+    if "clock_start_minutes" in meta and meta["clock_start_minutes"] is not None:
+        clock_start = meta["clock_start_minutes"]
+        _require(
+            isinstance(clock_start, int) and not isinstance(clock_start, bool) and clock_start >= 0,
+            "meta.clock_start_minutes muss eine ganze Zahl >= 0 sein.",
+        )
     start_room = meta.get("start_room")
     _require(start_room in room_ids, f"Start-Raum '{start_room}' fehlt.")
 

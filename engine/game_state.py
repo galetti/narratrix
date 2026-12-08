@@ -350,6 +350,7 @@ class GameState:
 
             return {
                 "time": self.time,
+                "time_display": self.format_time_display(),
                 "stability": self.stability,
                 "game_over": self.game_over,
                 "pending_chapter_load": self.pending_chapter_load,
@@ -373,6 +374,15 @@ class GameState:
                 "minimap_position": minimap_position,
                 "minimap_data": minimap_data,
             }
+
+    def format_time_display(self) -> str:
+        """Return formatted clock time (HH:MM) when meta.clock_start_minutes is set, else T+<min>m."""
+        with self.lock:
+            start_min = self.config.get("meta", {}).get("clock_start_minutes")
+            if isinstance(start_min, int) and not isinstance(start_min, bool) and start_min >= 0:
+                total = (start_min + self.time) % (24 * 60)
+                return f"{total // 60:02d}:{total % 60:02d}"
+            return f"T+{self.time}m"
 
     def get_room(self, room_id: str) -> RoomData | None:
         with self.lock:

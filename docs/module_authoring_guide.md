@@ -72,6 +72,7 @@ CHAPTER_CONFIG: dict[str, Any] = {
         "start_room": "airlock",
         "intro": "You wake up to a blinking warning light...",
         "language": "de",  # Default NPC/LLM target language ("de" or "en")
+        # "clock_start_minutes": 600,  # Optional start clock (e.g. 600 = 10:00) for HH:MM HUD display
     },
     "settings": {
         "language": "de",
@@ -204,6 +205,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `break_drops` | `list[str]` | Object IDs in `LOC_VOID` spawned into the room when the object breaks. |
 | `break_noise` | `float` | Acoustic alert volume emitted via `AcousticsSystem` to nearby `guard` NPCs (default `0.9` with tool / `0.5` bare-handed). |
 | `usable` / `movable` | `bool` | Overrides usability or takeability (`movable: True` allows taking scales/surfaces). |
+| `hiding_spot` | `bool` | Allows `verstecke` / `hide` behind/under this object even if it is a `fixture` or under 100 kg (disabled when `STATE_BROKEN`). |
 
 - Breaking a container unlocks/opens it and spills its contents into the room (liquids spill to `LOC_VOID` in `>0g` or float in `0g`).
 - `fix` restores the original description (`_orig_desc`) alongside `state = "normal"`.
@@ -402,6 +404,7 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"location"` | `value: str` | Player is in `room_id`. |
 | `"item_location"` | `item: str`, `location: str` | Object is at `location`. |
 | `"inventory"` | `item: str` | Shorthand for `item` in `"inventory"`. |
+| `"hidden"` | Optional `value` or `item` (`object_id`) | True if player is hidden (or hidden in that specific object). |
 | `"object_state"` | `item` (or `id`), optional `state`, `is_open`, `is_locked` | Matches object properties. |
 | `"scale_weight"` | `item` / `id` / `target` / `container`, `value: float`, optional `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares measured weight (`mass * room.gravity`) on an operational non-zero-G scale against `value` (default `op="=="`, `tolerance=0.001` kg). |
 | `"gravity"` | `value: float`, optional `room: str`, `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares room gravity (default current room) against `value`. |

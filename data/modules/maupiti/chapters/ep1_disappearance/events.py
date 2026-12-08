@@ -1,0 +1,212 @@
+from __future__ import annotations
+
+from engine.schema import EventData, QuestDefinitionData
+
+QUESTS: dict[str, QuestDefinitionData] = {
+    "ep1_investigation": {
+        "title": "Das Verschwinden von Marie",
+        "desc": "Untersuche Maries Zimmer, decke erste Widersprüche auf und sichere das Geheimnis im Bücherschrank.",
+        "start_stage": 1,
+        "stages": {
+            1: "Untersuche Maries Zimmer (Teetasse & Aquarium)",
+            2: "Befrage die Zeugen und konfrontiere Bob mit seinem Widerspruch",
+            3: "Reagiere auf Roys Einbruch in Maries Zimmer und sichere das Piratenbuch",
+            4: "Berichte Maguy im Salon von deinen Erkenntnissen",
+        },
+        "transitions": {1: [2], 2: [3], 3: [4]},
+        "outcomes": {
+            "stealth_witness": "Du hast Roy heimlich aus dem Versteck beobachtet und das Piratenbuch gesichert.",
+            "evidence_only": "Du hast das Piratenbuch nach dem Einbruch gesichert.",
+        },
+        "exclusive_with": [],
+    }
+}
+
+EVENTS: list[EventData] = [
+    {
+        "id": "ep1_start_investigation",
+        "trigger": "location",
+        "location": "jerome_cabin",
+        "effects": [
+            {"type": "learn", "fact": "ep1_started"},
+            {"type": "quest_start", "id": "ep1_investigation"},
+        ],
+    },
+    {
+        "id": "ep1_found_teacup",
+        "trigger": "condition",
+        "condition": {"type": "inventory", "item": "marie_teacup"},
+        "message": (
+            "Hinweis gesichert: Die Teetasse riecht stechend nach Kampfer und Ammoniak – "
+            "Marie wurde offenbar betäubt!"
+        ),
+        "effects": [{"type": "learn", "fact": "ep1_clue_drugged_tea"}],
+    },
+    {
+        "id": "ep1_found_jewel_box",
+        "trigger": "condition",
+        "condition": {"type": "inventory", "item": "jewel_box"},
+        "message": (
+            "Hinweis gesichert: Hinter dem Aquarium war ein verschlossenes Schmuckkästchen verborgen."
+        ),
+        "effects": [{"type": "learn", "fact": "ep1_clue_jewel_box"}],
+    },
+    {
+        "id": "ep1_advance_stage_2",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "quest_state", "quest": "ep1_investigation", "stage": 1},
+                {"type": "knowledge", "value": "ep1_clue_drugged_tea"},
+                {"type": "knowledge", "value": "ep1_clue_jewel_box"},
+            ],
+        },
+        "message": "Du hast genug Indizien aus Maries Zimmer. Zeit, Maguy, Sue und Bob zu befragen.",
+        "effects": [{"type": "quest_update", "id": "ep1_investigation", "stage": 2}],
+    },
+    {
+        "id": "ep1_anita_room_whisper",
+        "trigger": "manual",
+        "condition": {"type": "knowledge", "value": "ep1_started"},
+        "origin_id": "anita_room",
+        "volume": 0.75,
+        "sound_msg": "Jemand flüstert hektisch: 'Die alte Münze öffnet das Klavierfach – der erste Code liegt bald darin!'",
+        "muffled_msg": "Aus Anitas Zimmer dringen gedämpfte Stimmen.",
+        "listen_effects": [{"type": "learn", "fact": "ep1_overheard_piano_hint"}],
+    },
+    {
+        "id": "ep1_piano_code_spawns",
+        "trigger": "condition",
+        "condition": {"type": "knowledge", "value": "ep1_piano_opened"},
+        "message": "Im geöffneten Resonanzfach des Klaviers liegt ein verschlüsselter Zettel!",
+        "effects": [{"type": "spawn_item", "item": "code_sheet_1", "location": "saloon_piano"}],
+    },
+    {
+        "id": "ep1_roy_approaching_event",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "quest_state", "quest": "ep1_investigation", "stage": 2},
+                {"type": "knowledge", "value": "ep1_bob_contradicted"},
+            ],
+        },
+        "origin_id": "marie_room",
+        "volume": 0.9,
+        "sound_msg": "Schwere Schritte nähern sich Maries Zimmer – jemand macht sich am Bücherschrank zu schaffen!",
+        "muffled_msg": "Aus dem Obergeschoss des Salons dringen verdächtige Geräusche.",
+        "message": (
+            "Achtung: Du hörst, wie Roy Richtung Maries Zimmer schleicht! "
+            "Wenn du ihn heimlich beobachten willst, verstecke dich dort rechtzeitig (z. B. unter Maries Bett)."
+        ),
+        "effects": [
+            {"type": "learn", "fact": "ep1_roy_approaching"},
+            {"type": "quest_update", "id": "ep1_investigation", "stage": 3},
+        ],
+    },
+    {
+        "id": "ep1_roy_breakin_stealth",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "ep1_roy_approaching"},
+                {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                {"type": "location", "value": "marie_room"},
+                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+                {"type": "hidden", "item": "marie_bed"},
+            ],
+        },
+        "message": (
+            "Aus deinem Versteck unter dem Bett beobachtest du, wie Roy das Zimmer betritt, "
+            "die Glasscheibe des Bücherschranks einschlägt, etwas an sich nimmt und hastig verschwindet. "
+            "Ein Buch ('Die Piraten') fällt dabei auf den Boden!"
+        ),
+        "effects": [
+            {"type": "learn", "fact": "ep1_saw_roy_breakin"},
+            {"type": "learn", "fact": "ep1_roy_breakin_done"},
+            {
+                "type": "update_object",
+                "target": "marie_bookshelf",
+                "updates": {"state": "broken", "is_open": True, "is_locked": False},
+            },
+            {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
+            {"type": "teleport_npc", "npc": "roy", "room": "pier"},
+        ],
+    },
+    {
+        "id": "ep1_roy_breakin_caught",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "ep1_roy_approaching"},
+                {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                {"type": "location", "value": "marie_room"},
+                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+                {"type": "hidden", "not": True},
+            ],
+        },
+        "message": (
+            "Roy steht plötzlich vor dir am zerschlagenen Bücherschrank! "
+            "Bevor du reagieren kannst, stößt er dich nieder und flieht aus dem Zimmer!"
+        ),
+        "effects": [
+            {"type": "learn", "fact": "ep1_roy_breakin_done"},
+            {"type": "damage_stability", "value": 25},
+            {
+                "type": "update_object",
+                "target": "marie_bookshelf",
+                "updates": {"state": "broken", "is_open": True, "is_locked": False},
+            },
+            {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
+            {"type": "teleport_npc", "npc": "roy", "room": "pier"},
+            {"type": "teleport_player", "room": "saloon"},
+        ],
+    },
+    {
+        "id": "ep1_found_pirates_book",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "quest_state", "quest": "ep1_investigation", "stage": 3},
+                {"type": "inventory", "item": "pirates_book"},
+            ],
+        },
+        "message": "Du hast das Piratenbuch gesichert! Berichte Maguy im Salon von deinen Erkenntnissen.",
+        "effects": [
+            {"type": "learn", "fact": "ep1_found_pirates_book"},
+            {"type": "quest_update", "id": "ep1_investigation", "stage": 4},
+        ],
+    },
+    {
+        "id": "ep1_complete_stealth",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "quest_state", "quest": "ep1_investigation", "stage": 4},
+                {"type": "knowledge", "value": "ep1_reported_to_maguy"},
+                {"type": "knowledge", "value": "ep1_saw_roy_breakin"},
+            ],
+        },
+        "message": "Episode 1 abgeschlossen: Du hast Roy unbemerkt überführt und wichtige Beweise gesichert!",
+        "effects": [{"type": "quest_complete", "id": "ep1_investigation", "outcome": "stealth_witness"}],
+    },
+    {
+        "id": "ep1_complete_evidence",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "quest_state", "quest": "ep1_investigation", "stage": 4},
+                {"type": "knowledge", "value": "ep1_reported_to_maguy"},
+                {"type": "knowledge", "value": "ep1_saw_roy_breakin", "not": True},
+            ],
+        },
+        "message": "Episode 1 abgeschlossen: Das Piratenbuch ist in deinem Besitz, auch wenn Roy entkommen ist.",
+        "effects": [{"type": "quest_complete", "id": "ep1_investigation", "outcome": "evidence_only"}],
+    },
+]

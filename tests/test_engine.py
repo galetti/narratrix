@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from engine.action_dispatcher import ActionDispatcher
-from engine.analysis import generate_future_matrix
+from engine.analysis import generate_future_matrix, validate_quest_state_graph
 from engine.constants import LOC_VOID
 from engine.game_state import GameState
 from engine.handlers.dialogue import DialogueHandler
@@ -18,6 +18,7 @@ from engine.handlers.inventory import InventoryHandler
 from engine.handlers.mechanics import MechanicsHandler
 from engine.handlers.movement import MovementHandler
 from engine.handlers.system import SystemHandler
+from engine.parser.rule_based import RuleBasedParser
 from engine.parser.spacy_parser import SpacyParser
 from engine.schema import ConfigurationError, validate_game_config
 from engine.story_loader import StoryLoader
@@ -29,6 +30,7 @@ EP0_ARRIVAL: str = "data.modules.deep_zero.chapters.ep0_arrival.config"
 EP1: str = "data.modules.deep_zero.chapters.ep1_deep_zero.config"
 EP2: str = "data.modules.deep_zero.chapters.ep2_habitat_sector.config"
 EP3: str = "data.modules.deep_zero.chapters.ep3_reactor_core.config"
+MAUPITI_EP1: str = "data.modules.maupiti.chapters.ep1_disappearance.config"
 
 
 class NarratrixEngineTests(unittest.TestCase):
@@ -37,6 +39,7 @@ class NarratrixEngineTests(unittest.TestCase):
     ep1: dict[str, Any]
     ep2: dict[str, Any]
     ep3: dict[str, Any]
+    maupiti_ep1: dict[str, Any]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -45,18 +48,21 @@ class NarratrixEngineTests(unittest.TestCase):
         ep1 = StoryLoader.load_chapter(EP1, raise_on_error=True)
         ep2 = StoryLoader.load_chapter(EP2, raise_on_error=True)
         ep3 = StoryLoader.load_chapter(EP3, raise_on_error=True)
+        maupiti_ep1 = StoryLoader.load_chapter(MAUPITI_EP1, raise_on_error=True)
         assert (
             ep0 is not None
             and ep0_arrival is not None
             and ep1 is not None
             and ep2 is not None
             and ep3 is not None
+            and maupiti_ep1 is not None
         )
         cls.ep0 = ep0
         cls.ep0_arrival = ep0_arrival
         cls.ep1 = ep1
         cls.ep2 = ep2
         cls.ep3 = ep3
+        cls.maupiti_ep1 = maupiti_ep1
 
     def test_chapters_validate_and_intro_is_loaded(self) -> None:
         validate_game_config(copy.deepcopy(self.ep0))
@@ -64,6 +70,8 @@ class NarratrixEngineTests(unittest.TestCase):
         validate_game_config(copy.deepcopy(self.ep1))
         validate_game_config(copy.deepcopy(self.ep2))
         validate_game_config(copy.deepcopy(self.ep3))
+        validate_game_config(copy.deepcopy(self.maupiti_ep1))
+        self.assertEqual(validate_quest_state_graph(self.maupiti_ep1), [])
         game = GameState(self.ep1)
         texts = [entry["text"] for entry in game.logs]
         self.assertTrue(any("Andockklammern" in text for text in texts))
@@ -1093,6 +1101,125 @@ class NarratrixEngineTests(unittest.TestCase):
                 self.assertGreater(gui.input_scroll_line, 0)
             finally:
                 pygame.quit()
+
+    def test_maupiti_ep1_end_to_end_playthrough(self) -> None:
+        game = GameState(self.maupiti_ep1, silent=False)
+        parser = RuleBasedParser(game)
+
+        self.assertEqual(game.location, "jerome_cabin")
+        self.assertEqual(game.format_time_display(), "10:00")
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 1)
+
+        # 1. Geld & Brief in Jérômes Kabine nehmen, dann zu Maguys Haus gehen
+        parser.parse("nimm dollarnoten")
+        parser.parse("nimm brief")
+        self.assertEqual(game.objects["dollars"]["location"], "inventory")
+        self.assertEqual(game.objects["jerome_letter"]["location"], "inventory")
+
+        parser.parse("o")
+        parser.parse("n")
+        parser.parse("n")
+        parser.parse("n")
+        self.assertEqual(game.location, "saloon")
+
+        # 2. Trinkglas aus der Küche holen und an Anitas Tür lauschen
+        parser.parse("w")
+        self.assertEqual(game.location, "kitchen")
+        parser.parse("nimm trinkglas")
+        self.assertEqual(game.objects["listening_glass"]["location"], "inventory")
+        parser.parse("o")
+
+        start_idx = len(game.logs)
+        parser.parse("lausche an anitas zimmertür mit trinkglas")
+        listen_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertTrue(
+            any("Klavierfach" in msg for msg in listen_logs),
+            f"Erwartete Akustik-Meldung nicht gefunden: {listen_logs}",
+        )
+        self.assertIn("ep1_overheard_piano_hint", game.knowledge)
+
+        # 3. Maries Zimmer untersuchen: Teetasse, Aquarium -> Schmuckkästchen, Diele -> Alte Münze
+        parser.parse("no")
+        self.assertEqual(game.location, "marie_room")
+        parser.parse("nimm teetasse")
+        parser.parse("öffne aquarium")
+        parser.parse("nimm schmuckkaestchen")
+        parser.parse("öffne bodenplanke")
+        parser.parse("nimm alte muenze")
+        self.assertIn("ep1_clue_drugged_tea", game.knowledge)
+        self.assertIn("ep1_clue_jewel_box", game.knowledge)
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 2)
+
+        # 4. Klavier im Salon mit der alten Münze öffnen
+        parser.parse("sw")
+        self.assertEqual(game.location, "saloon")
+        parser.parse("benutze alte muenze mit klavier")
+        self.assertTrue(game.objects["saloon_piano"]["is_open"])
+        self.assertEqual(game.objects["code_sheet_1"]["location"], "saloon_piano")
+
+        # 5. Sue befragen und Bob mit dem Widerspruch konfrontieren
+        sue = next(n for n in game.npcs if n["id"] == "sue")
+        sue["location"] = "saloon"
+        parser.parse("rede mit sue")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "1")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_sue_bob_argument", game.knowledge)
+
+        bob = next(n for n in game.npcs if n["id"] == "bob")
+        bob["location"] = "saloon"
+        parser.parse("rede mit bob")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "1")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_bob_contradicted", game.knowledge)
+
+        # Bobs freigeschaltetes Order-System prüfen
+        parser.parse("bob, folge mir")
+        self.assertEqual(bob.get("active_order"), {"type": "follow", "target": "player"})
+        parser.parse("bob, bleib hier")
+
+        # 6. In Maries Zimmer unter das Bett kriechen und warten, bis Roy eintrifft
+        parser.parse("no")
+        self.assertEqual(game.location, "marie_room")
+        self.assertIn("ep1_roy_approaching", game.knowledge)
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 3)
+        parser.parse("verstecke maries bett")
+        self.assertEqual(game.hidden_in, "marie_bed")
+        for _ in range(8):
+            if "ep1_saw_roy_breakin" in game.knowledge:
+                break
+            parser.parse("warte")
+        self.assertIn("ep1_saw_roy_breakin", game.knowledge)
+        self.assertEqual(game.stability, 100)
+        self.assertEqual(game.objects["marie_bookshelf"]["state"], "broken")
+
+        parser.parse("raus")
+        self.assertIsNone(game.hidden_in)
+        parser.parse("nimm buch")
+        self.assertEqual(game.objects["pirates_book"]["location"], "inventory")
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 4)
+
+        # 7. Maguy im Salon berichten -> Quest abgeschlossen mit stealth_witness
+        parser.parse("sw")
+        maguy = next(n for n in game.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        parser.parse("rede mit maguy")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "3")
+        DialogueHandler.step(game, "tschüss")
+        parser.parse("warte")
+        self.assertEqual(game.quests.states["ep1_investigation"]["status"], "completed")
+        self.assertEqual(game.quests.states["ep1_investigation"]["outcome"], "stealth_witness")
+
+    def test_parse_cli_args_module_shorthand_flags(self) -> None:
+        from main_gui import parse_cli_args
+
+        self.assertEqual(parse_cli_args(["--maupiti"]).module, "maupiti")
+        self.assertEqual(parse_cli_args(["--deepzero"]).module, "deep_zero")
+        self.assertEqual(parse_cli_args(["--deep-zero"]).module, "deep_zero")
+        self.assertEqual(parse_cli_args(["--testlab"]).module, "test_lab")
+        self.assertEqual(parse_cli_args(["--module", "maupiti"]).module, "maupiti")
 
 
 if __name__ == "__main__":

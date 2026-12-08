@@ -47,20 +47,31 @@ class ExplorationHandler:
             target = Resolver.resolve_target(game, clean_args, location_filter=FILTER_ROOM, verb='hide')
             
             if target:
-                if target.get('type') != TYPE_CONTAINER or target.get('linked_exit'):
+                if target.get('linked_exit'):
+                    return game.log('error', Texts.HIDE_ERROR_TYPE)
+                if target.get('state') == STATE_BROKEN:
+                    return game.log('error', Texts.HIDE_ERROR_BROKEN.format(target=target[ATTR_NAME]))
+                is_hiding_spot = target.get('hiding_spot') is True
+                if not is_hiding_spot and target.get('type') != TYPE_CONTAINER:
                     return game.log('error', Texts.HIDE_ERROR_TYPE)
                 if not is_directly_reachable(game, target):
                     return game.log('error', reach_error(game, target))
-                
-                # Check Size via Weight heuristic (Objekte unter 100kg sind meist zu klein zum Verstecken)
-                if target.get(ATTR_WEIGHT, 0) < 100 and target.get(ATTR_WEIGHT, 0) != float('inf'):
-                     return game.log('error', Texts.HIDE_ERROR_SIZE)
-                
-                if not CommonHandler.is_container_open(target):
+
+                if not is_hiding_spot:
+                    # Check Size via Weight heuristic (Objekte unter 100kg sind meist zu klein zum Verstecken)
+                    if target.get(ATTR_WEIGHT, 0) < 100 and target.get(ATTR_WEIGHT, 0) != float('inf'):
+                        return game.log('error', Texts.HIDE_ERROR_SIZE)
+
+                if target.get('type') == TYPE_CONTAINER and not CommonHandler.is_container_open(target):
                     return game.log('error', Texts.HIDE_ERROR_CLOSED)
 
                 game.hidden_in = target[ATTR_ID]
-                game.log('success', Texts.HIDE_SUCCESS.format(target=target[ATTR_NAME]))
+                msg = (
+                    Texts.HIDE_SPOT_SUCCESS.format(target=target[ATTR_NAME])
+                    if is_hiding_spot
+                    else Texts.HIDE_SUCCESS.format(target=target[ATTR_NAME])
+                )
+                game.log('success', msg)
                 
         except ResolutionError as e: game.log('error', str(e))
 

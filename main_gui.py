@@ -937,7 +937,8 @@ class GameGUI:
         # Zeit & Stabilität Badge
         stab_val = int(snap.get("stability", 100))
         stab_col = (255, 100, 100) if stab_val < 50 else (100, 220, 150)
-        time_text = f"T+{snap.get('time', 0)}m | 🛡 {stab_val}%"
+        time_label = snap.get("time_display") or f"T+{snap.get('time', 0)}m"
+        time_text = f"{time_label} | 🛡 {stab_val}%"
         time_surf = self.font_badge.render(time_text, True, stab_col)
         time_rect = pygame.Rect(badge_x, badge_y, time_surf.get_width() + 10, 22)
         pygame.draw.rect(self.screen, (25, 30, 40), time_rect, border_radius=4)
@@ -1841,6 +1842,26 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Alle verfügbaren Spielmodule auflisten und beenden",
     )
+    reserved_flags = {"--module", "--chapter", "--list-modules", "--help", "-h"}
+    for mod_id, cfg in StoryLoader.discover_modules().items():
+        candidates = [
+            f"--{mod_id}",
+            f"--{mod_id.replace('_', '-')}",
+            f"--{mod_id.replace('_', '')}",
+        ]
+        flags: list[str] = []
+        for flag in candidates:
+            if flag not in reserved_flags and flag not in flags:
+                flags.append(flag)
+                reserved_flags.add(flag)
+        if flags:
+            parser.add_argument(
+                *flags,
+                dest="module",
+                action="store_const",
+                const=mod_id,
+                help=f"Modul '{cfg.get('title', mod_id)}' starten",
+            )
     return parser.parse_args(argv)
 
 

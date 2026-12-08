@@ -260,6 +260,12 @@ class EventManager:
             item_id = condition.get("item")
             item = self.game.objects.get(item_id) if isinstance(item_id, str) else None
             result = bool(item and CommonHandler.is_held_by_player(self.game, item))
+        elif condition_type == "hidden":
+            target_id = condition.get("value") or condition.get("item")
+            if isinstance(target_id, str) and target_id:
+                result = self.game.hidden_in == target_id
+            else:
+                result = bool(self.game.hidden_in)
         else:
             return False
 

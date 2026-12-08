@@ -2977,5 +2977,100 @@ class NPCOrderSystemTests(unittest.TestCase):
         self.assertEqual(rusty.get("active_order"), {"type": "follow", "target": "player"})
 
 
+class HidingSpotAndClockTests(unittest.TestCase):
+    def _build_config(self, clock_start_minutes: int | None = 600) -> dict[str, Any]:
+        meta: dict[str, Any] = {"start_room": "room_a", "title": "Test"}
+        if clock_start_minutes is not None:
+            meta["clock_start_minutes"] = clock_start_minutes
+        return {
+            "meta": meta,
+            "rooms": {
+                "room_a": {
+                    "id": "room_a",
+                    "name": "Raum A",
+                    "desc": "Ein Schlafzimmer.",
+                    "exits": {},
+                }
+            },
+            "objects": {
+                "curtain": {
+                    "id": "curtain",
+                    "name": "Vorhang",
+                    "aliases": ["vorhang"],
+                    "location": "room_a",
+                    "type": "fixture",
+                    "hiding_spot": True,
+                    "desc": "Ein langer Vorhang.",
+                },
+                "broken_bed": {
+                    "id": "broken_bed",
+                    "name": "Kaputtes Bett",
+                    "aliases": ["kaputtes bett"],
+                    "location": "room_a",
+                    "type": "fixture",
+                    "hiding_spot": True,
+                    "state": "broken",
+                    "desc": "Ein eingestürztes Bett.",
+                },
+            },
+            "npcs": [],
+            "combinations": [],
+            "narrative_matrix": [],
+            "events": [],
+            "quests": {},
+        }
+
+    def test_hiding_spot_fixture_and_broken_state(self) -> None:
+        from engine.handlers.exploration import ExplorationHandler
+        from engine.handlers.movement import MovementHandler
+
+        game = GameState(self._build_config(), silent=True)
+        ExplorationHandler.hide(game, ["vorhang"])
+        self.assertEqual(game.hidden_in, "curtain")
+
+        MovementHandler.handle(game, ["raus"])
+        self.assertIsNone(game.hidden_in)
+
+        ExplorationHandler.hide(game, ["kaputtes", "bett"])
+        self.assertIsNone(game.hidden_in)
+
+    def test_hidden_condition_variants_and_schema_validation(self) -> None:
+        cfg = self._build_config()
+        game = GameState(cfg, silent=True)
+
+        self.assertFalse(game.events.evaluate_condition({"type": "hidden"}))
+        self.assertTrue(game.events.evaluate_condition({"type": "hidden", "not": True}))
+
+        game.hidden_in = "curtain"
+        self.assertTrue(game.events.evaluate_condition({"type": "hidden"}))
+        self.assertTrue(game.events.evaluate_condition({"type": "hidden", "item": "curtain"}))
+        self.assertFalse(game.events.evaluate_condition({"type": "hidden", "item": "broken_bed"}))
+
+        bad_cfg = copy.deepcopy(cfg)
+        bad_cfg["events"] = [
+            {"id": "bad_hidden", "trigger": "condition", "condition": {"type": "hidden", "item": "missing_obj"}}
+        ]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_cfg)
+
+    def test_clock_start_minutes_formatting_and_midnight_wrap(self) -> None:
+        game = GameState(self._build_config(clock_start_minutes=600), silent=True)
+        self.assertEqual(game.format_time_display(), "10:00")
+        self.assertEqual(game.get_snapshot()["time_display"], "10:00")
+
+        game.tick(15)
+        self.assertEqual(game.format_time_display(), "10:15")
+        self.assertEqual(game.get_snapshot()["time_display"], "10:15")
+
+        late_game = GameState(self._build_config(clock_start_minutes=23 * 60 + 55), silent=True)
+        late_game.tick(10)
+        self.assertEqual(late_game.format_time_display(), "00:05")
+
+        relative_game = GameState(self._build_config(clock_start_minutes=None), silent=True)
+        relative_game.tick(15)
+        self.assertEqual(relative_game.format_time_display(), "T+15m")
+        self.assertEqual(relative_game.get_snapshot()["time_display"], "T+15m")
+
+
 if __name__ == "__main__":
     unittest.main()
