@@ -128,7 +128,7 @@ Dictionary keys **must** match `room["id"]`. Every exit target must exist in `ro
 | `img` | `str` | Optional scene image key. |
 
 > [!IMPORTANT]
-> Every concrete object, fixture, or environmental detail mentioned in a room's `desc` (ladders, vents, consoles, doors, tables, beds, rocks) **must** exist as a real entry in `objects` (`items.py`) with intuitive `aliases` so players can at least inspect it with `schaue`. Use `TYPE_SCENERY` (`"scenery"`) for purely atmospheric details (hidden from the ground item list, but inspectable) and `"fixture"` / `"container"` / `"surface"` for interactive elements.
+> Every concrete object, fixture, or environmental detail mentioned in a room's `desc` (ladders, vents, consoles, doors, tables, beds, rocks) **must** exist as a real entry in `objects` (`items.py`) with intuitive `aliases` so players can at least inspect it with `schaue`. Use `TYPE_SCENERY` (`"scenery"`) for purely atmospheric details (hidden from the ground item list, but inspectable) and `"fixture"` / `"container"` / `"surface"` for interactive elements. Likewise, an object's own `desc` must **not** introduce unmodeled takeable sub-items (e.g. tools, candles, coffee pots) or statically claim movable items are permanently sitting on/in it.
 
 ---
 

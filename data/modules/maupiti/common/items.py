@@ -28,16 +28,16 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["bamboo", "fischkutter", "kutter", "boot"],
         "location": "pier",
         "type": TYPE_SCENERY,
-        "desc": "Ein verwitterter hölzerner Fischkutter unter dem Kommando von Kapitän Bruce. An der Reling hängen dicke, feuchte Taue.",
+        "desc": "Ein verwitterter hölzerner Fischkutter unter dem Kommando von Kapitän Bruce, der träge gegen die Pierplanken schlägt.",
     },
     # --- Korridor & Kabinen der Brisban ---
     "corridor_bench": {
         "id": "corridor_bench",
         "name": "Sitzbank",
-        "aliases": ["sitzbank", "bank", "schiffszubehoer", "schiffszubehör", "zubehoer"],
+        "aliases": ["sitzbank", "bank", "schiffszubehoer", "schiffszubehör", "zubehoer", "zubehör"],
         "location": "corridor",
         "type": TYPE_SCENERY,
-        "desc": "Eine fest verschraubte Teakholzbank. Darunter liegen aufgerollte Leinen, Schwimmwesten und Werkzeug für die Überfahrt.",
+        "desc": "Eine fest verschraubte Teakholzbank. Unter der Bank ist schweres Schiffszubehör seefest verzurrt – nichts davon ist für deine Ermittlungen brauchbar.",
     },
     # --- Jérômes Kabine ---
     "jerome_bunk": {
@@ -134,7 +134,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["schreibtisch", "tisch"],
         "location": "anton_cabin",
         "type": TYPE_SURFACE,
-        "desc": "Ein schmaler Klapptisch an der Bordwand, auf dem ein Wachbuch liegt.",
+        "desc": "Ein schmaler, blank gewischter Klapptisch an der Bordwand.",
     },
     "anton_cupboard": {
         "id": "anton_cupboard",
@@ -178,7 +178,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["buecherregal", "bücherregal", "regal"],
         "location": "roy_cabin",
         "type": TYPE_SCENERY,
-        "desc": "Ein schmales Regal mit alten Seefahrer-Almanachen und zerlesenen Taschenbüchern.",
+        "desc": "Ein schmales, fest verschraubtes Regal mit dicht gedrängten, verblichenen Buchrücken.",
     },
     "roy_drawer": {
         "id": "roy_drawer",
@@ -203,7 +203,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["regale", "regal"],
         "location": "chris_cabin",
         "type": TYPE_SCENERY,
-        "desc": "Sauber sortierte Holzregale mit Tabakdosen, Ersatzleinen und Seekarten.",
+        "desc": "Sauber sortierte Holzregale mit ordentlich verstautem, verzurrtem Bordkram.",
     },
     "chris_cupboard": {
         "id": "chris_cupboard",
@@ -237,7 +237,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["veranda", "terrasse", "kolonialhaus", "haus"],
         "location": "in_front_of_maguys",
         "type": TYPE_SCENERY,
-        "desc": "Eine schattige Holzveranda mit Korbstühlen, die das weiß getünchte Kolonialhaus umgibt.",
+        "desc": "Eine schattige, weiß gestrichene Holzveranda, die das Kolonialhaus umgibt.",
     },
     "maguy_palms": {
         "id": "maguy_palms",
@@ -367,7 +367,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["wandnetz", "netz", "fischernetz"],
         "location": "saloon",
         "type": TYPE_SCENERY,
-        "desc": "Ein dekoratives Fischernetz über dem Klavier, geschmückt mit getrockneten Muscheln und Korkschwimmern.",
+        "desc": "Ein dekoratives, fest an der Wand verankertes Fischernetz über dem Klavier.",
     },
     "saloon_floorboards": {
         "id": "saloon_floorboards",
@@ -383,7 +383,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["kuechentisch", "küchentisch", "tisch"],
         "location": "kitchen",
         "type": TYPE_SURFACE,
-        "desc": "Ein robuster Holztisch mit Messerspuren und einer angebrochenen Kaffeekanne.",
+        "desc": "Ein robuster, abgenutzter Holztisch mit alten Messerspuren und schwachem Kaffeegeruch.",
     },
     "kitchen_window": {
         "id": "kitchen_window",
@@ -408,7 +408,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "location": "kitchen",
         "type": TYPE_CONTAINER,
         "is_open": True,
-        "desc": "Ein hoher Küchenschrank mit Gläsern, Tee und Hausmitteln.",
+        "desc": "Ein hoher Küchenschrank mit einfachen Holzregalen für das Geschirr des Hauses.",
     },
     "kitchen_curtain": {
         "id": "kitchen_curtain",
@@ -452,7 +452,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["nachttisch", "tisch"],
         "location": "maguy_room",
         "type": TYPE_SURFACE,
-        "desc": "Ein kleiner Nachttisch mit einem Rosenkranz und einer Kerze.",
+        "desc": "Ein schlichter, makellos polierter Nachttisch aus dunklem Holz neben dem Himmelbett.",
     },
     "anita_bed": {
         "id": "anita_bed",
@@ -529,7 +529,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "location": "sue_room",
         "type": TYPE_CONTAINER,
         "is_open": False,
-        "desc": "Eine weiße Kommode, auf der Parfümflakons stehen.",
+        "desc": "Eine weiße Kommode mit feinem Blütenduft.",
     },
     "lucie_bed": {
         "id": "lucie_bed",
@@ -545,7 +545,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["kommode", "konsole"],
         "location": "marie_room",
         "type": TYPE_SURFACE,
-        "desc": "Eine zierliche Kommode aus hellem Holz, auf der noch Maries Teetasse steht.",
+        "desc": "Eine zierliche Kommode aus hellem Holz neben Maries Bett.",
     },
     "marie_bed": {
         "id": "marie_bed",
@@ -626,7 +626,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["fischernetze", "netze", "netz"],
         "location": "north_beach",
         "type": TYPE_SCENERY,
-        "desc": "Grob geknüpfte Nylonnetze, in denen sich noch Tang und kleine Muscheln verfangen haben.",
+        "desc": "Grob geknüpfte, feuchte Nylonnetze, schwer vom Salzwasser.",
     },
     "north_beach_rocks": {
         "id": "north_beach_rocks",
