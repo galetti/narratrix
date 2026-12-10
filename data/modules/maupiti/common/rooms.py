@@ -60,6 +60,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "bob_cabin": {
         "id": "bob_cabin",
         "name": "Bobs Kabine",
+        "img": "maupiti_bob_cabin",
         "desc": (
             "Die Kapitänskabine von Bob. Seekarten bedecken den Tisch, daneben stehen ein Schrank, eine Kommode und eine schwere Truhe."
         ),
@@ -78,6 +79,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "bruce_cabin": {
         "id": "bruce_cabin",
         "name": "Kabine der Bamboo (Bruce)",
+        "img": "maupiti_bruce_cabin",
         "desc": (
             "Die verrauchte Kajüte von Kapitän Bruce. Auf dem Schreibtisch stapeln sich Papiere, "
             "im Westen und Südwesten liegen die Kojen von Roy und Chris. Eine steile Leiter führt hinab in den Laderaum."
@@ -237,6 +239,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "garden": {
         "id": "garden",
         "name": "Garten",
+        "img": "maupiti_garden",
         "desc": (
             "Üppige tropische Pflanzen säumen einen gepflasterten Weg mit einer losen Steinplatte und einem großen Blumentopf. "
             "Im Westen liegt der Pier, im Nordwesten Maguys Veranda, während Küstenpfade nach Nordosten zum Nordstrand und nach Osten zum Südstrand führen."

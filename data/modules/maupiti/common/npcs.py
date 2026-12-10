@@ -60,6 +60,7 @@ COMMON_NPCS: list[NPCData] = [
     {
         "id": "anita",
         "name": "Anita",
+        "img": "face_anita",
         "aliases": ["anita"],
         "desc": "Eine scharfzüngige, politisch engagierte Bewohnerin von Maguys Haus.",
         "location": "anita_room",
@@ -113,6 +114,7 @@ COMMON_NPCS: list[NPCData] = [
     {
         "id": "anton",
         "name": "Anton",
+        "img": "face_anton",
         "aliases": ["anton"],
         "desc": "Erster Offizier der Brisban, ruhig und verschlossen.",
         "location": "anton_cabin",
@@ -139,6 +141,7 @@ COMMON_NPCS: list[NPCData] = [
     {
         "id": "bruce",
         "name": "Bruce",
+        "img": "face_bruce",
         "aliases": ["bruce", "kapitaen bruce", "kapitän bruce"],
         "desc": "Kapitän des Fischkutters Bamboo. Er hat tiefe Augenringe und wirkt extrem nervös.",
         "location": "pier",
@@ -192,6 +195,7 @@ COMMON_NPCS: list[NPCData] = [
     {
         "id": "chris",
         "name": "Chris",
+        "img": "face_chris",
         "aliases": ["chris"],
         "desc": "Ein ruhiger, kettenrauchender Seemann der Bamboo mit wachsamen Augen.",
         "location": "chris_cabin",
@@ -218,6 +222,7 @@ COMMON_NPCS: list[NPCData] = [
     {
         "id": "juste",
         "name": "Juste",
+        "img": "face_juste",
         "aliases": ["juste", "fischer"],
         "desc": "Ein alter, abergläubischer Fischer von Maupiti, der das Meer besser kennt als jeder andere.",
         "location": "north_beach",
