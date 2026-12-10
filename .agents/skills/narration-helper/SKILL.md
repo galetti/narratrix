@@ -35,6 +35,8 @@ All narrative text—whether room descriptions, `schaue` object examinations, ev
 4. **State-Aware Writing:**
    - Flag when a description implies a stateful change (e.g., a door being unlocked, a machine repaired, or stability dropping) and suggest how it maps to `update_object`, `set_npc_state`, or conditional event triggers from `./README.md`.
    - Respect physical constraints mentioned in the engine docs (height, reachability, closed doors, inventory requirements) so narrative text never contradicts simulation state.
+5. **Spoiler-Free Exposition & Pacing:**
+   - Never reveal mysteries, victim names, or investigative goals in chapter `intro` texts or initial quest stages before the player has organically encountered the inciting incident (e.g., via an introductory `stage 0` and an NPC briefing or discovery).
 
 ## 4. Workflow in a Session
 

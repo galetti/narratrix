@@ -107,7 +107,7 @@ CHAPTER_CONFIG: dict[str, Any] = {
 
 - **Theme presets** (`engine/theme.py`): `"default"`, `"lab"`, `"deep_zero"`, `"habitat"`, `"reactor"`.
 - **Custom themes**: Pass a dict with partial overrides (RGB tuples `(r, g, b)` or hex strings `"#112233"`) for keys such as `color_bg`, `color_panel`, `color_ui_border`, `color_text`, `color_text_dim`, `color_accent`, `color_accent_dim`, `color_alert`, `color_dialogue_border`, `color_selection`.
-- **Images**: Place images in `asset_dir` and reference them by filename stem (without extension) or relative name in `room["img"]` and `npc["img"]`. Missing images are handled gracefully—the ambiance header shrinks dynamically.
+- **Images**: Place images in `asset_dir` and reference them by filename stem (without extension) or relative name in `room["img"]` and `npc["img"]`. Missing images are handled gracefully—the ambiance header shrinks dynamically. Character/NPC portraits (`npc["img"]`) **must** always be created as PNGs with a transparent background (RGBA alpha channel) so they composite cleanly over room illustrations.
 
 ---
 
@@ -233,7 +233,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `overrides` | `list[dict]` | Condition-triggered mandatory overrides (`condition`, `target`, `priority`) that take precedence over schedules and reactive AI. |
 | `remote_comms` | `bool` | If `True` (with `location: LOC_VOID`), NPC is reachable via `talk` from anywhere without appearing in physical room NPC lists. |
 | `personality` | `str` | English character description for LLM dialogue grounding. For onboard AIs/robots, phrase as a telemetry/operations interface (avoid phrasing that triggers `"As an AI..."` refusals). |
-| `img` | `str` | Portrait image key. |
+| `img` | `str` | Portrait image key (must be a PNG with transparent background). |
 
 ### Weighted Schedules & Situation Overrides
 
