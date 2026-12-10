@@ -93,7 +93,13 @@ class EffectProcessor:
             if not fact:
                 raise EffectProcessingError("learn benötigt 'fact'.")
             was_new = self.game.add_knowledge(fact)
-            if was_new and not fact.startswith("task_"):
+            show_knowledge = bool(
+                self.game.config.get(
+                    "show_knowledge_notifications",
+                    self.game.config.get("settings", {}).get("show_knowledge_notifications", False),
+                )
+            )
+            if was_new and show_knowledge and not fact.startswith("task_"):
                 self.game.log("success", Texts.EFFECT_KNOWLEDGE_GAINED.format(fact=fact))
             return
 

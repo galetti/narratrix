@@ -7,29 +7,27 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "pier",
         "name": "Anlegestelle (Pier)",
         "img": "maupiti_pier",
-        "img": "maupiti_pier",
         "desc": (
             "Verwitterte Holzplanken ächzen unter der Dünung von Zyklon Harry. "
             "Südlich liegt die Jacht Brisban vor Anker, westlich schaukelt der Fischkutter Bamboo. "
-            "Im Norden führt ein sandiger Pfad zu Maguys Haus, während Küstenwege nach Osten und Südwesten abzweigen."
+            "Im Norden führt ein sandiger Pfad zu Maguys Haus, im Osten zweigt ein Weg in Maguys Garten ab."
         ),
         "exits": {
             "north": "in_front_of_maguys",
             "south": "corridor",
             "west": "bruce_cabin",
-            "east": "north_beach",
-            "southwest": "south_beach",
+            "east": "garden",
         },
         "acoustics": {
             "in_front_of_maguys": 0.25,
             "corridor": 0.3,
             "bruce_cabin": 0.3,
+            "garden": 0.25,
         },
     },
     "corridor": {
         "id": "corridor",
         "name": "Korridor der Brisban",
-        "img": "maupiti_corridor",
         "img": "maupiti_corridor",
         "desc": (
             "Ein schmaler, nach Teakholz und Salzwasser riechender Gang unter Deck der Brisban. "
@@ -51,7 +49,6 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "jerome_cabin": {
         "id": "jerome_cabin",
         "name": "Jérômes Kabine",
-        "img": "maupiti_jerome_cabin",
         "img": "maupiti_jerome_cabin",
         "desc": (
             "Deine bescheidene Passagierkabine auf der Brisban. "
@@ -83,12 +80,12 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Kabine der Bamboo (Bruce)",
         "desc": (
             "Die verrauchte Kajüte von Kapitän Bruce. Auf dem Schreibtisch stapeln sich Papiere, "
-            "im Norden und Süden liegen die Kojen von Roy und Chris. Eine steile Leiter führt hinab in den Laderaum."
+            "im Westen und Südwesten liegen die Kojen von Roy und Chris. Eine steile Leiter führt hinab in den Laderaum."
         ),
         "exits": {
             "east": "pier",
-            "north": "roy_cabin",
-            "south": "chris_cabin",
+            "west": "roy_cabin",
+            "southwest": "chris_cabin",
             "down": "bamboo_hold",
         },
         "acoustics": {
@@ -104,7 +101,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "desc": (
             "Eine aufgeräumte Matrosenkoje auf der Bamboo. Ein kleines Bücherregal, eine Schublade und ein altes Radiogerät stehen bereit."
         ),
-        "exits": {"south": "bruce_cabin"},
+        "exits": {"east": "bruce_cabin"},
         "acoustics": {"bruce_cabin": 0.45},
     },
     "chris_cabin": {
@@ -113,7 +110,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "desc": (
             "Die Kabine von Chris riecht nach kaltem Tabak. In den Regalen und im kleinen Schrank herrscht penible Ordnung."
         ),
-        "exits": {"north": "bruce_cabin"},
+        "exits": {"northeast": "bruce_cabin"},
         "acoustics": {"bruce_cabin": 0.45},
     },
     "bamboo_hold": {
@@ -129,28 +126,26 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "in_front_of_maguys",
         "name": "Vor Maguys Haus",
         "img": "maupiti_in_front_of_maguys",
-        "img": "maupiti_in_front_of_maguys",
         "desc": (
             "Ein weiß getünchtes Kolonialhaus mit weitläufiger Veranda, umgeben von raschelnden Palmen. "
-            "Im Norden liegt der Eingang zum Salon, östlich der Garten, westlich der Weg zu Justes Hütte und im Nordwesten der Gezeitenteich."
+            "Im Norden liegt der Eingang zum Salon, südöstlich der Garten und westlich der Weg zu Justes Hütte."
         ),
         "exits": {
             "south": "pier",
             "north": "saloon",
-            "east": "garden",
+            "southeast": "garden",
             "west": "in_front_of_justes",
-            "northwest": "pond",
         },
         "acoustics": {
             "saloon": 0.3,
             "garden": 0.3,
             "pier": 0.25,
+            "in_front_of_justes": 0.25,
         },
     },
     "saloon": {
         "id": "saloon",
         "name": "Salon bei Maguy",
-        "img": "maupiti_saloon",
         "img": "maupiti_saloon",
         "desc": (
             "Das Herz des Gästehauses: polierte Holzdielen, ein altes {saloon_piano} mit einem Wandnetz, "
@@ -180,7 +175,6 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "kitchen",
         "name": "Küche",
         "img": "maupiti_kitchen",
-        "img": "maupiti_kitchen",
         "desc": (
             "Es duftet nach Gewürzen und starkem Kaffee. Auf dem Küchentisch steht ein {kitchen_ashtray}, "
             "ein {kitchen_cupboard} birgt Geschirr und Hausmittel, und vor dem Fenster hängt ein langer {kitchen_curtain}."
@@ -202,7 +196,6 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "marie_room",
         "name": "Maries Zimmer",
         "img": "maupiti_marie_room",
-        "img": "maupiti_marie_room",
         "desc": (
             "Maries Zimmer wirkt still und geheimnisvoll. Neben dem {marie_bed} stehen eine Kommode mit einer {marie_teacup}, "
             "ein großes {marie_aquarium}, ein {marie_bookshelf} und das {marie_window}. Eine Diele unter dem Bett wirkt {marie_floorboard}."
@@ -213,7 +206,6 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "anita_room": {
         "id": "anita_room",
         "name": "Anitas Zimmer",
-        "img": "maupiti_anita_room",
         "img": "maupiti_anita_room",
         "desc": (
             "Politische Plakate hängen über dem {anita_bed}. Eine Kommode und eine Vase auf dem Schrank stehen an der Wand. "
@@ -246,52 +238,62 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "garden",
         "name": "Garten",
         "desc": (
-            "Üppige tropische Pflanzen säumen einen gepflasterten Weg mit einer losen Steinplatte und einem großen Blumentopf."
+            "Üppige tropische Pflanzen säumen einen gepflasterten Weg mit einer losen Steinplatte und einem großen Blumentopf. "
+            "Im Westen liegt der Pier, im Nordwesten Maguys Veranda, während Küstenpfade nach Nordosten zum Nordstrand und nach Osten zum Südstrand führen."
         ),
-        "exits": {"west": "in_front_of_maguys"},
-        "acoustics": {"in_front_of_maguys": 0.3},
+        "exits": {
+            "west": "pier",
+            "northwest": "in_front_of_maguys",
+            "northeast": "north_beach",
+            "east": "south_beach",
+        },
+        "acoustics": {
+            "pier": 0.25,
+            "in_front_of_maguys": 0.3,
+            "north_beach": 0.2,
+            "south_beach": 0.2,
+        },
     },
     "north_beach": {
         "id": "north_beach",
         "name": "Nordstrand",
         "img": "maupiti_north_beach",
-        "img": "maupiti_north_beach",
         "desc": (
             "Weißer Korallensand und schroffe Felsen, an denen die Brandung schäumt. "
-            "Im flachen Wasser liegen Justes ausgelegte Fischernetze."
+            "Im flachen Wasser liegen Justes ausgelegte Fischernetze. Nach Südwesten geht es in Maguys Garten, nach Süden zum Südstrand."
         ),
         "exits": {
-            "west": "pier",
-            "south": "in_front_of_justes",
+            "southwest": "garden",
+            "south": "south_beach",
         },
-        "acoustics": {"pier": 0.2, "in_front_of_justes": 0.25},
+        "acoustics": {"garden": 0.2, "south_beach": 0.25},
     },
     "south_beach": {
         "id": "south_beach",
         "name": "Südstrand",
         "desc": (
-            "Ein einsamer Küstenabschnitt voller Treibholz und alter Palmstümpfe. Der Wind heult über die Dünen."
+            "Ein einsamer Küstenabschnitt voller Treibholz und alter Palmstümpfe. Der Wind heult über die Dünen. "
+            "Im Westen liegt Maguys Garten, im Norden der Nordstrand."
         ),
         "exits": {
-            "northeast": "pier",
-            "west": "well",
+            "west": "garden",
+            "north": "north_beach",
         },
-        "acoustics": {"well": 0.2},
+        "acoustics": {"garden": 0.2, "north_beach": 0.25},
     },
     "in_front_of_justes": {
         "id": "in_front_of_justes",
         "name": "Vor Justes Hütte",
         "desc": (
             "Eine schlichte Fischerhütte aus Palmwedeln und Treibholz. Neben dem Eingang steht eine alte Holzkiste. "
-            "Nach Norden geht es zum Nordstrand, nach Süden zum Brunnen."
+            "Im Osten liegt Maguys Haus, im Nordwesten schimmert der Gezeitenteich."
         ),
         "exits": {
-            "north": "north_beach",
             "east": "in_front_of_maguys",
             "west": "juste_hut",
-            "south": "well",
+            "northwest": "pond",
         },
-        "acoustics": {"juste_hut": 0.5, "north_beach": 0.25, "well": 0.25},
+        "acoustics": {"juste_hut": 0.5, "in_front_of_maguys": 0.25, "pond": 0.25},
     },
     "juste_hut": {
         "id": "juste_hut",
@@ -307,27 +309,27 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "pond",
         "name": "Gezeitenteich",
         "desc": (
-            "Eine felsige Lagune zwischen den Mangroven. Das Wasser ({pond_water}) steigt und fällt im Takt der Gezeiten."
+            "Eine felsige Lagune zwischen den Mangroven. Das Wasser ({pond_water}) steigt und fällt im Takt der Gezeiten. "
+            "Südöstlich liegt Justes Hütte, westlich führt ein Pfad zum alten Brunnen."
         ),
         "exits": {
-            "southeast": "in_front_of_maguys",
+            "southeast": "in_front_of_justes",
             "west": "well",
         },
-        "acoustics": {"well": 0.25},
+        "acoustics": {"in_front_of_justes": 0.25, "well": 0.25},
     },
     "well": {
         "id": "well",
         "name": "Alter Brunnen",
         "desc": (
-            "Ein moosbewachsener Steinbrunnen auf einer Lichtung. Ein dunkler {well_shaft} führt tief in den Fels hinab."
+            "Ein moosbewachsener Steinbrunnen auf einer Lichtung. Ein dunkler {well_shaft} führt tief in den Fels hinab. "
+            "Im Osten glitzert der Gezeitenteich."
         ),
         "exits": {
-            "north": "in_front_of_justes",
             "east": "pond",
-            "southeast": "south_beach",
             "down": "in_the_well",
         },
-        "acoustics": {"in_front_of_justes": 0.25, "in_the_well": 0.4},
+        "acoustics": {"pond": 0.25, "in_the_well": 0.4},
     },
     "in_the_well": {
         "id": "in_the_well",

@@ -7,7 +7,6 @@ NPCS: list[NPCData] = [
         "id": "maguy",
         "name": "Maguy",
         "img": "face_maguy",
-        "img": "face_maguy",
         "aliases": ["maguy", "wirtin", "chefin"],
         "desc": "Die fromme, resolut auftretende Besitzerin des Gästehauses auf Maupiti.",
         "location": "saloon",
@@ -26,10 +25,25 @@ NPCS: list[NPCData] = [
         ],
         "dialogue": {
             "default": {
-                "greeting": "Monsieur Lange! Maries Zimmer ist offen – bitte sehen Sie sich dort genau um.",
-                "default": "Ich habe gestern Abend ihren Tee zubereitet. Als ich kurz hinausging, stand die Tasse plötzlich woanders.",
+                "greeting": (
+                    "Guten Morgen, Monsieur Lange. Kapitän Bob hat mir erzählt, dass ein Privatdetektiv "
+                    "an Bord der Brisban ist. Bitte – ich brauche Ihre Hilfe."
+                ),
+                "default": "Ich bete für Marie, aber diese ganze Geschichte macht mir Angst.",
+                "briefing": {
+                    "label": "Was ist hier geschehen – und wer ist Marie?",
+                    "condition": {"type": "knowledge", "value": "ep1_maguy_briefed", "not": True},
+                    "text": (
+                        "Marie ist eine junge Frau, die seit Wochen bei mir wohnt. Gestern Abend war sie "
+                        "plötzlich spurlos verschwunden – ihr Fenster ist zersplittert! Und seit heute Morgen "
+                        "dringt aus Anitas Zimmer immer wieder seltsames Flüstern. "
+                        "Ich habe Maries Zimmer für Sie aufgeschlossen – bitte sehen Sie sich dort genau um!"
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_maguy_briefed"},
+                },
                 "tea": {
                     "label": "Nach Maries Tee fragen",
+                    "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
                     "text": (
                         "Ich habe ihr den Tee gemacht, musste aber kurz in die Küche. "
                         "Als ich zurückkam, war die Tasse verschoben – jemand muss etwas hineingetan haben!"
@@ -38,6 +52,7 @@ NPCS: list[NPCData] = [
                 },
                 "lucie": {
                     "label": "Nach dem verschlossenen Zimmer fragen",
+                    "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
                     "text": "Das war Lucies Zimmer. Sie ist vor einigen Tagen abgereist, seitdem halte ich es verschlossen.",
                     "effect": {"type": "learn", "fact": "ep1_knows_lucie_left"},
                 },
@@ -57,7 +72,6 @@ NPCS: list[NPCData] = [
         "id": "sue",
         "name": "Sue",
         "img": "face_sue",
-        "img": "face_sue",
         "aliases": ["sue"],
         "desc": "Eine junge Bewohnerin bei Maguy mit einem nervösen, fast überdrehten Lachen.",
         "location": "in_front_of_maguys",
@@ -76,7 +90,7 @@ NPCS: list[NPCData] = [
         ],
         "dialogue": {
             "default": {
-                "greeting": "Oh, Monsieur Lange! Sie ermitteln wirklich?",
+                "greeting": "Oh, Sie sind Monsieur Lange von der Brisban, richtig? Alle im Haus sind völlig aus dem Häuschen wegen Marie!",
                 "default": "Hier auf Maupiti redet jeder über jeden, aber niemand sagt die Wahrheit.",
                 "marie_yesterday": {
                     "label": "Was ist gestern zwischen Bob und Marie passiert?",
@@ -93,10 +107,9 @@ NPCS: list[NPCData] = [
         "id": "bob",
         "name": "Bob",
         "img": "face_bob",
-        "img": "face_bob",
         "aliases": ["bob", "kapitaen bob", "kapitän bob"],
         "desc": "Kapitän der Jacht Brisban und Maries Geliebter. Er wirkt aufgewühlt und angespannt.",
-        "location": "saloon",
+        "location": "pier",
         "behavior_id": "routine",
         "speed": 1.0,
         "personality": (
@@ -119,8 +132,22 @@ NPCS: list[NPCData] = [
         ],
         "dialogue": {
             "default": {
-                "greeting": "Jérôme! Marie schien gestern völlig ruhig – sie hatte sicher keine Angst.",
+                "greeting": (
+                    "Jérôme! Gut, dass Sie an Deck sind. Auf der Insel herrscht Aufruhr – "
+                    "Marie ist seit gestern Abend verschwunden! Sie sind doch Privatdetektiv – "
+                    "bitte gehen Sie zu Maguy ins Gästehaus!"
+                ),
                 "default": "Wir müssen die Entführer finden, bevor das Unwetter wieder losbricht.",
+                "who_is_marie": {
+                    "label": "Wer ist Marie, und was ist passiert?",
+                    "condition": {"type": "knowledge", "value": "ep1_bob_told_disappearance", "not": True},
+                    "text": (
+                        "Marie ist meine Geliebte – sie wohnt bei Maguy im Gästehaus. "
+                        "Gestern Abend habe ich einen Erpresserbrief bekommen, und heute Morgen ist ihr Zimmer leer! "
+                        "Gehen Sie in den Salon zu Maguy, sie kann Ihnen alles zeigen."
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_bob_told_disappearance"},
+                },
                 "contradict_argument": {
                     "label": "Konfrontieren: Sue hat Ihren Streit mit Marie beobachtet!",
                     "condition": {
@@ -174,7 +201,6 @@ NPCS: list[NPCData] = [
     {
         "id": "roy",
         "name": "Roy",
-        "img": "face_roy",
         "img": "face_roy",
         "aliases": ["roy"],
         "desc": "Seemann auf der Bamboo. Er beobachtet die Umgebung mit kühler, berechnender Ruhe.",

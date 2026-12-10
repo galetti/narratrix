@@ -5,15 +5,16 @@ from engine.schema import EventData, QuestDefinitionData
 QUESTS: dict[str, QuestDefinitionData] = {
     "ep1_investigation": {
         "title": "Das Verschwinden von Marie",
-        "desc": "Untersuche Maries Zimmer, decke erste Widersprüche auf und sichere das Geheimnis im Bücherschrank.",
-        "start_stage": 1,
+        "desc": "Erfahre auf der Insel, was geschehen ist, untersuche Maries Zimmer und sichere das Geheimnis im Bücherschrank.",
+        "start_stage": 0,
         "stages": {
-            1: "Untersuche Maries Zimmer (Teetasse & Aquarium)",
-            2: "Befrage die Zeugen und konfrontiere Bob mit seinem Widerspruch",
+            0: "Gehe an Land und erfahre, was auf der Insel vorgefallen ist (sprich mit Bob oder Maguy)",
+            1: "Untersuche Maries Zimmer nach Spuren ihres Verschwindens",
+            2: "Befrage die Bewohner und konfrontiere Bob mit seinem Widerspruch",
             3: "Reagiere auf Roys Einbruch in Maries Zimmer und sichere das Piratenbuch",
             4: "Berichte Maguy im Salon von deinen Erkenntnissen",
         },
-        "transitions": {1: [2], 2: [3], 3: [4]},
+        "transitions": {0: [1], 1: [2], 2: [3], 3: [4]},
         "outcomes": {
             "stealth_witness": "Du hast Roy heimlich aus dem Versteck beobachtet und das Piratenbuch gesichert.",
             "evidence_only": "Du hast das Piratenbuch nach dem Einbruch gesichert.",
@@ -30,6 +31,22 @@ EVENTS: list[EventData] = [
         "effects": [
             {"type": "learn", "fact": "ep1_started"},
             {"type": "quest_start", "id": "ep1_investigation"},
+        ],
+    },
+    {
+        "id": "ep1_briefed_advance_stage_1",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "quest_state", "quest": "ep1_investigation", "stage": 0},
+                {"type": "knowledge", "value": "ep1_maguy_briefed"},
+            ],
+        },
+        "message": "Maguy hat dir die Lage geschildert und Maries Zimmer für deine Ermittlungen geöffnet. Sieh dich dort genau um.",
+        "effects": [
+            {"type": "quest_update", "id": "ep1_investigation", "stage": 1},
+            {"type": "update_object", "target": "marie_door", "updates": {"is_locked": False, "is_open": True}},
         ],
     },
     {

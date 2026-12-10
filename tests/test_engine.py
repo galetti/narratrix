@@ -1108,9 +1108,17 @@ class NarratrixEngineTests(unittest.TestCase):
 
         self.assertEqual(game.location, "jerome_cabin")
         self.assertEqual(game.format_time_display(), "10:00")
-        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 1)
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 0)
 
-        # 1. Geld & Brief in Jérômes Kabine nehmen, dann zu Maguys Haus gehen
+        # 1. Kabinen-Szenerie prüfen, Geld & Brief nehmen, dann am Pier mit Bob und im Salon mit Maguy sprechen
+        start_idx = len(game.logs)
+        parser.parse("schaue koje")
+        look_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertTrue(
+            any("Schiffskoje" in msg for msg in look_logs),
+            f"Erwartete Koje-Beschreibung nicht gefunden: {look_logs}",
+        )
+
         parser.parse("nimm dollarnoten")
         parser.parse("nimm brief")
         self.assertEqual(game.objects["dollars"]["location"], "inventory")
@@ -1118,9 +1126,36 @@ class NarratrixEngineTests(unittest.TestCase):
 
         parser.parse("o")
         parser.parse("n")
+        self.assertEqual(game.location, "pier")
+
+        bob = next(n for n in game.npcs if n["id"] == "bob")
+        bob["location"] = "pier"
+        parser.parse("rede mit bob")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "1")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_bob_told_disappearance", game.knowledge)
+
         parser.parse("n")
         parser.parse("n")
         self.assertEqual(game.location, "saloon")
+
+        # Negativer Vorbedingungstest: Maries Zimmer ist vor Maguys Briefing noch verschlossen
+        parser.parse("no")
+        self.assertEqual(game.location, "saloon")
+        self.assertTrue(game.objects["marie_door"]["is_locked"])
+
+        maguy = next(n for n in game.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        parser.parse("rede mit maguy")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "1")
+        DialogueHandler.step(game, "tschüss")
+        game.tick(1)
+        self.assertIn("ep1_maguy_briefed", game.knowledge)
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 1)
+        self.assertFalse(game.objects["marie_door"]["is_locked"])
+        self.assertTrue(game.objects["marie_door"]["is_open"])
 
         # 2. Trinkglas aus der Küche holen und an Anitas Tür lauschen
         parser.parse("w")
@@ -1220,6 +1255,117 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertEqual(parse_cli_args(["--deep-zero"]).module, "deep_zero")
         self.assertEqual(parse_cli_args(["--testlab"]).module, "test_lab")
         self.assertEqual(parse_cli_args(["--module", "maupiti"]).module, "maupiti")
+
+    def test_maupiti_room_graph_is_symmetric_and_collision_free(self) -> None:
+        rooms = self.maupiti_ep1["rooms"]
+        opposite = {
+            "north": "south",
+            "south": "north",
+            "east": "west",
+            "west": "east",
+            "northeast": "southwest",
+            "southwest": "northeast",
+            "northwest": "southeast",
+            "southeast": "northwest",
+            "up": "down",
+            "down": "up",
+        }
+        deltas = {
+            "north": (0, -1, 0),
+            "south": (0, 1, 0),
+            "east": (1, 0, 0),
+            "west": (-1, 0, 0),
+            "northeast": (1, -1, 0),
+            "southwest": (-1, 1, 0),
+            "northwest": (-1, -1, 0),
+            "southeast": (1, 1, 0),
+            "up": (0, 0, 1),
+            "down": (0, 0, -1),
+        }
+
+        for r_id, room in rooms.items():
+            for direction, target_id in room.get("exits", {}).items():
+                rev = opposite[direction]
+                self.assertEqual(
+                    rooms[target_id].get("exits", {}).get(rev),
+                    r_id,
+                    f"Asymmetrischer Ausgang: {r_id} --{direction}--> {target_id}",
+                )
+
+        coords: dict[str, tuple[int, int, int]] = {"pier": (0, 0, 0)}
+        queue: list[str] = ["pier"]
+        while queue:
+            cur = queue.pop(0)
+            cx, cy, cz = coords[cur]
+            for direction, nxt in rooms[cur].get("exits", {}).items():
+                dx, dy, dz = deltas[direction]
+                cand = (cx + dx, cy + dy, cz + dz)
+                if nxt not in coords:
+                    coords[nxt] = cand
+                    queue.append(nxt)
+                else:
+                    self.assertEqual(
+                        coords[nxt],
+                        cand,
+                        f"Zyklus-Konflikt: {cur} --{direction}--> {nxt}",
+                    )
+
+        self.assertEqual(len(coords), len(rooms))
+        self.assertEqual(len(set(coords.values())), len(rooms))
+
+    def test_minimap_hover_tracks_node_rects_and_renders_tooltip(self) -> None:
+        import os
+        import pygame
+        from unittest.mock import patch
+        from main_gui import GameGUI
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            try:
+                gui = GameGUI(show_start_menu=False)
+                gui.game = GameState(self.maupiti_ep1, silent=True)
+                snap = gui.game.get_snapshot()
+                map_rect = pygame.Rect(10, 10, 180, 180)
+                gui._draw_minimap(map_rect, snap)
+                self.assertIn("jerome_cabin", gui._minimap_node_rects)
+
+                target_rect = gui._minimap_node_rects["jerome_cabin"]
+                with patch("pygame.mouse.get_pos", return_value=target_rect.center):
+                    gui._draw_minimap(map_rect, snap)
+            finally:
+                pygame.quit()
+
+    def test_scene_area_layout_respects_minimap_bounds_and_quest_hud_toggle(self) -> None:
+        import os
+        import pygame
+        from unittest.mock import patch
+        from main_gui import GameGUI
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            try:
+                gui = GameGUI(show_start_menu=False)
+                gui.game = GameState(self.maupiti_ep1, silent=True)
+                snap = gui.game.get_snapshot()
+
+                self.assertFalse(gui.show_quest_hud)
+                scene_rect = pygame.Rect(0, 0, 1024, 210)
+                gui.draw_scene_area(scene_rect, snap, has_image=True)
+
+                minimap_left = min(r.left for r in gui._minimap_node_rects.values())
+                self.assertLessEqual(gui.copy_btn_rect.right, minimap_left)
+
+                # Sehr schmaler Bereich + aktiviertes Quest-HUD darf nicht überlaufen
+                gui.show_quest_hud = True
+                gui.draw_scene_area(pygame.Rect(0, 0, 520, 180), snap, has_image=True)
+
+                truncated = gui._truncate_to_width(
+                    gui.font_sensor,
+                    "Sehr langer Text über das Verschwinden von Marie und den geheimen Brunnen",
+                    90,
+                )
+                self.assertTrue(truncated.endswith("…"))
+                self.assertLessEqual(gui.font_sensor.size(truncated)[0], 90)
+            finally:
+                pygame.quit()
 
 
 if __name__ == "__main__":

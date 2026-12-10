@@ -15,9 +15,9 @@ CHAPTER_CONFIG: dict[str, Any] = {
         "language": "de",
         "intro": (
             "31. Januar, 10:00 Uhr. Auf der Überfahrt nach Japan zwingt Zyklon Harry eure Jacht Brisban, "
-            "in der geschützten Bucht von Maupiti Island Anker zu werfen. Schon am ersten Morgen "
-            "erschüttert eine Nachricht die kleine Inselgemeinschaft: Die junge Marie ist spurlos verschwunden. "
-            "Als Privatdetektiv Jérôme Lange übernimmst du die Ermittlungen."
+            "in der geschützten Bucht von Maupiti Island Anker zu werfen. Als Privatdetektiv Jérôme Lange "
+            "wolltest du eigentlich nur einen ruhigen Auftrag in Tokio antreten – doch nach einer "
+            "stürmischen Nacht erwachst du in deiner Kabine in der Stille eines ungewöhnlichen Morgens."
         ),
     },
     "settings": {

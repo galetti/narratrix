@@ -1,9 +1,22 @@
 from __future__ import annotations
 
-from engine.constants import LOC_VOID, TYPE_CONTAINER, TYPE_ITEM
+from engine.constants import LOC_VOID, TYPE_CONTAINER, TYPE_FIXTURE, TYPE_ITEM
 from engine.schema import ObjectData, RecipeData
 
 ITEMS: dict[str, ObjectData] = {
+    "marie_door": {
+        "id": "marie_door",
+        "name": "Maries Zimmertür",
+        "aliases": ["tuer marie", "maries tuer", "tür zu marie", "maries zimmertür"],
+        "location": "saloon",
+        "linked_exit": "northeast",
+        "type": TYPE_FIXTURE,
+        "is_open": False,
+        "is_locked": True,
+        "locked_msg": "Maguy lässt niemanden unangekündigt in Maries Zimmer. Sprich zuerst mit ihr im Salon.",
+        "acoustic_damping": 0.2,
+        "desc": "Die schwere Holztür zu Maries Zimmer.",
+    },
     "dollars": {
         "id": "dollars",
         "name": "Dollarnoten",
@@ -23,7 +36,10 @@ ITEMS: dict[str, ObjectData] = {
         "location": "jerome_dresser",
         "type": TYPE_ITEM,
         "weight": 0.05,
-        "desc": "Ein zerknitterter Brief, der dich nach Japan führen sollte – bevor Zyklon Harry die Brisban nach Maupiti zwang.",
+        "desc": (
+            "Ein zerknittertes Empfehlungsschreiben an 'Jérôme Lange, Privatdetektiv'. "
+            "Es sollte dich zu einem Fall nach Japan führen – bevor Zyklon Harry die Brisban nach Maupiti zwang."
+        ),
     },
     "listening_glass": {
         "id": "listening_glass",

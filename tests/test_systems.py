@@ -3071,6 +3071,31 @@ class HidingSpotAndClockTests(unittest.TestCase):
         self.assertEqual(relative_game.format_time_display(), "T+15m")
         self.assertEqual(relative_game.get_snapshot()["time_display"], "T+15m")
 
+    def test_learn_effect_respects_show_knowledge_notifications_config(self) -> None:
+        game = GameState(self._build_config(), silent=False)
+
+        start_idx = len(game.logs)
+        game.effects.process({"type": "learn", "fact": "secret_clue"})
+        self.assertIn("secret_clue", game.knowledge)
+        self.assertFalse(
+            any("Wissen erhalten" in e["text"] or "secret_clue" in e["text"] for e in game.logs[start_idx:])
+        )
+
+        game.config["show_knowledge_notifications"] = True
+        start_idx = len(game.logs)
+        game.effects.process({"type": "learn", "fact": "another_clue"})
+        self.assertIn("another_clue", game.knowledge)
+        self.assertTrue(
+            any("(Wissen erhalten: another_clue)" in e["text"] for e in game.logs[start_idx:])
+        )
+
+        start_idx = len(game.logs)
+        game.effects.process({"type": "learn", "fact": "task_internal"})
+        self.assertIn("task_internal", game.knowledge)
+        self.assertFalse(
+            any("Wissen erhalten" in e["text"] for e in game.logs[start_idx:])
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

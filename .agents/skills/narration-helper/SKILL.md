@@ -27,6 +27,7 @@ All narrative text—whether room descriptions, `schaue` object examinations, ev
 
 1. **Perspective & Tense:** Always write in **2nd-person singular present tense** (*Du-Form im Präsens*, e.g., *"Du stehst vor einer schweren Stahltür."* / *"Der Rost blättert unter deinen Fingern ab."*).
 2. **Parser-Friendly Clarity & Affordances:**
+   - Every concrete noun/object mentioned in a room description (furniture, doors, machines, natural features) **must** exist as a real object in `items.py` with intuitive `aliases` and at least a `schaue` description (`TYPE_SCENERY` for atmospheric details hidden from the ground list, or `TYPE_FIXTURE`/`TYPE_CONTAINER`/`TYPE_SURFACE` for interactive elements).
    - Clearly distinguish interactable objects (`items`, stations, exits, NPCs) from pure scenery so the player knows what nouns they can use with commands like `schaue`, `nimm`, `öffne`, or `benutze`.
    - Avoid "wall of text" room descriptions. Keep initial room texts crisp, scannable, and atmospheric, offloading deeper lore or technical clues into `schaue [objekt]` descriptions or `learn` effects.
 3. **Preserve Player Agency:**

@@ -373,6 +373,7 @@ class GameConfigData(TypedDict, total=False):
     quests: dict[str, QuestDefinitionData]
     links: list[dict[str, str]]
     language: str
+    show_knowledge_notifications: bool
     use_llm_dialogue: bool
     llm_url: str | None
     llm_model: str | None

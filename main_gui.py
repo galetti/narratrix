@@ -105,6 +105,8 @@ class GameGUI:
         self._last_minimap_levels: list[int] = [0]
         self.minimap_minus_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self.minimap_plus_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self._minimap_node_rects: dict[str, pygame.Rect] = {}
+        self.show_quest_hud: bool = bool(SYS_CONFIG["system"].get("show_quest_hud", False))
         self.input_scroll_line: int = 0
         self._last_input_height: int = theme.INPUT_HEIGHT
 
@@ -196,6 +198,12 @@ class GameGUI:
         )
         new_config["use_llm_dialogue"] = use_llm
         new_config["language"] = str(SYS_CONFIG["game"].get("language", "de"))
+        new_config["show_knowledge_notifications"] = bool(
+            SYS_CONFIG["system"].get(
+                "show_knowledge_notifications",
+                SYS_CONFIG["game"].get("show_knowledge_notifications", False),
+            )
+        )
         new_config["llm_url"] = SYS_CONFIG["system"].get("llm_url")
         new_config["llm_model"] = (
             self.llm_model_override
@@ -693,6 +701,7 @@ class GameGUI:
         map_rect = pygame.Rect(
             rect.x + 4, rect.y + header_h + 2, max(1, rect.width - 8), max(1, rect.height - header_h - 6)
         )
+        self._minimap_node_rects = {}
         nodes: dict[str, dict[str, Any]] = layout.get("nodes", {})
         visible_nodes = {
             rid: nd
@@ -764,11 +773,21 @@ class GameGUI:
 
             # Raum-Kästchen zeichnen
             player_level = int(layout.get("player_level", 0))
+            mouse_pos = pygame.mouse.get_pos()
+            map_hovered = map_rect.collidepoint(mouse_pos)
+            hovered_name: str | None = None
+            hovered_is_current = False
+
             for rid, nd in visible_nodes.items():
                 px, py = _to_px(nd["x"], nd["y"])
                 n_rect = pygame.Rect(px - node_w // 2, py - node_h // 2, node_w, node_h)
+                self._minimap_node_rects[rid] = n_rect
                 is_current = rid == cur_loc and cur_level == player_level
                 is_same_room_other_lvl = rid == cur_loc and cur_level != player_level
+                is_hovered = map_hovered and n_rect.inflate(4, 4).collidepoint(mouse_pos)
+                if is_hovered and (hovered_name is None or (is_current and not hovered_is_current)):
+                    hovered_name = str(nd.get("name", rid))
+                    hovered_is_current = is_current
 
                 fill_col = (
                     theme.COLOR_ACCENT
@@ -776,9 +795,13 @@ class GameGUI:
                     else ((45, 75, 95) if is_same_room_other_lvl else (32, 42, 56))
                 )
                 edge_col = (
-                    (255, 255, 255)
-                    if is_current
-                    else (theme.COLOR_ACCENT_DIM if is_same_room_other_lvl else (95, 115, 140))
+                    (220, 235, 255)
+                    if is_hovered
+                    else (
+                        (255, 255, 255)
+                        if is_current
+                        else (theme.COLOR_ACCENT_DIM if is_same_room_other_lvl else (95, 115, 140))
+                    )
                 )
                 pygame.draw.rect(self.screen, fill_col, n_rect, border_radius=2)
                 pygame.draw.rect(self.screen, edge_col, n_rect, 1, border_radius=2)
@@ -799,8 +822,59 @@ class GameGUI:
                         (240, 210, 90),
                         [(n_rect.left + 2, n_rect.bottom - 4), (n_rect.left + 5, n_rect.bottom - 4), (n_rect.left + 3, n_rect.bottom - 1)],
                     )
+
+            # Dezenter Nord-Indikator (N + Pfeil) oben rechts in der Karte
+            n_surf = self.font_sensor.render("N", True, theme.COLOR_TEXT_DIM)
+            n_x = map_rect.right - n_surf.get_width() - 4
+            n_y = map_rect.top + 8
+            pygame.draw.polygon(
+                self.screen,
+                theme.COLOR_TEXT_DIM,
+                [(n_x + n_surf.get_width() // 2, map_rect.top + 2), (n_x + n_surf.get_width() // 2 - 3, map_rect.top + 7), (n_x + n_surf.get_width() // 2 + 3, map_rect.top + 7)],
+            )
+            self.screen.blit(n_surf, (n_x, n_y))
+
+            # Hover-Tooltip mit Raumnamen am unteren Rand
+            if hovered_name and map_rect.width > 20 and map_rect.height > 20:
+                label = hovered_name
+                max_lbl_w = map_rect.width - 12
+                while len(label) > 3 and self.font_sensor.size(label)[0] > max_lbl_w:
+                    label = label[:-2] + "…"
+                tip_surf = self.font_sensor.render(label, True, theme.COLOR_TEXT)
+                tip_h = tip_surf.get_height() + 4
+                tip_w = min(map_rect.width - 4, tip_surf.get_width() + 10)
+                tip_rect = pygame.Rect(
+                    map_rect.centerx - tip_w // 2,
+                    map_rect.bottom - tip_h - 2,
+                    tip_w,
+                    tip_h,
+                )
+                pygame.draw.rect(self.screen, (18, 26, 38), tip_rect, border_radius=3)
+                pygame.draw.rect(self.screen, theme.COLOR_ACCENT_DIM, tip_rect, 1, border_radius=3)
+                self.screen.blit(
+                    tip_surf,
+                    (
+                        tip_rect.centerx - tip_surf.get_width() // 2,
+                        tip_rect.centery - tip_surf.get_height() // 2,
+                    ),
+                )
         finally:
             self.screen.set_clip(prev_clip)
+
+    @staticmethod
+    def _truncate_to_width(font: pygame.font.Font, text: str, max_width: int) -> str:
+        """Kürzt einen String pixelgenau mit '…', damit er in max_width passt."""
+        if max_width <= 0 or not text:
+            return ""
+        if font.size(text)[0] <= max_width:
+            return text
+        ellipsis = "…"
+        if font.size(ellipsis)[0] > max_width:
+            return ""
+        trimmed = text
+        while trimmed and font.size(trimmed + ellipsis)[0] > max_width:
+            trimmed = trimmed[:-1]
+        return trimmed + ellipsis
 
     def draw_scene_area(self, rect: pygame.Rect, snap: GameSnapshot, has_image: bool) -> None:
         # 1. Panel-Hintergrund
@@ -810,17 +884,16 @@ class GameGUI:
         pygame.draw.rect(self.screen, bg_color, rect)
 
         # 2. Rechter Bereich: Bild/Portrait + optionale Mini-Map links daneben
-        available_text_width = rect.width - 40
         show_minimap = bool(snap.get("minimap_enabled", False))
         minimap_pos = str(snap.get("minimap_position", "left_of_graphic"))
         img_rect: pygame.Rect | None = None
+        minimap_rect: pygame.Rect | None = None
 
         if has_image:
             max_img_h = rect.height - 24
             img_ratio = 0.30 if show_minimap else 0.35
             max_img_w = min(int(rect.width * img_ratio), int(max_img_h * 1.5))
             area_x = rect.width - max_img_w - 20
-            available_text_width = area_x - 30
 
             room_img = self.assets.get_image(snap.get("room_img"))
             dialogue_img = (
@@ -872,119 +945,171 @@ class GameGUI:
             )
             minimap_rect = pygame.Rect(mm_x, rect.y + 12, mm_w, mm_h)
             self._draw_minimap(minimap_rect, snap)
-            available_text_width = max(180, minimap_rect.left - 30)
         elif not show_minimap:
             self.minimap_minus_rect = pygame.Rect(0, 0, 0, 0)
             self.minimap_plus_rect = pygame.Rect(0, 0, 0, 0)
 
-        # 3. Linker/Zentraler Bereich: Atmosphäre, Raumstatus, Umgebungsgeräusche & Stimmungen
+        # 3. Linker/Zentraler Bereich: exakt bis links von Minimap/Bild begrenzen
         cur_x = rect.x + 20
         cur_y = rect.y + 14
+        if minimap_rect is not None:
+            text_right_limit = minimap_rect.left - 12
+        elif img_rect is not None:
+            text_right_limit = img_rect.left - 12
+        else:
+            text_right_limit = rect.right - 20
+        available_text_width = max(120, text_right_limit - cur_x)
 
-        # --- ZEILE 1: Raumtitel & Status-Badges ---
-        header_text = (
-            snap.get("dialogue_header")
-            if snap.get("dialogue_active")
-            else snap.get("room_name", "Unbekannt").upper()
-        )
-        header_col = (
-            theme.COLOR_DIALOGUE_BORDER
-            if snap.get("dialogue_active")
-            else theme.COLOR_ACCENT
-        )
-        text_room = self.font_header.render(header_text, True, header_col)
-        self.screen.blit(text_room, (cur_x, cur_y))
+        btn_w, btn_h = 135, 26
+        btn_x = max(cur_x, text_right_limit - btn_w)
+        btn_y = rect.y + 12
+        self.copy_btn_rect = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
 
-        # Status-Pills rechts neben dem Raumnamen
-        badge_x = cur_x + text_room.get_width() + 15
-        badge_y = cur_y + 4
+        text_clip_rect = pygame.Rect(cur_x, rect.y + 4, available_text_width, max(20, rect.height - 8))
+        prev_clip = self.screen.get_clip()
+        self.screen.set_clip(text_clip_rect)
+        try:
+            # --- ZEILE 1: Raumtitel & Status-Badges ---
+            raw_header = (
+                snap.get("dialogue_header")
+                if snap.get("dialogue_active")
+                else snap.get("room_name", "Unbekannt").upper()
+            ) or "Unbekannt"
+            header_col = (
+                theme.COLOR_DIALOGUE_BORDER
+                if snap.get("dialogue_active")
+                else theme.COLOR_ACCENT
+            )
+            max_title_w = max(80, btn_x - cur_x - 10)
+            header_text = self._truncate_to_width(self.font_header, str(raw_header), max_title_w)
+            text_room = self.font_header.render(header_text, True, header_col)
+            self.screen.blit(text_room, (cur_x, cur_y))
 
-        # Höhen-Ebene Badge
-        elevation = snap.get("elevation", 0)
-        if elevation > 0:
-            ele_surf = self.font_badge.render(f"▲ EBENE {elevation}", True, (255, 230, 100))
-            ele_rect = pygame.Rect(badge_x, badge_y, ele_surf.get_width() + 10, 22)
-            pygame.draw.rect(self.screen, (50, 45, 20), ele_rect, border_radius=4)
-            pygame.draw.rect(self.screen, (160, 140, 50), ele_rect, 1, border_radius=4)
-            self.screen.blit(ele_surf, (badge_x + 5, badge_y + 4))
-            badge_x += ele_rect.width + 8
+            # Status-Pills rechts neben dem Raumnamen (oder bei Platzmangel sauber darunter)
+            badge_x = cur_x + text_room.get_width() + 15
+            badge_y = cur_y + 4
+            elevation = snap.get("elevation", 0)
+            stab_val = int(snap.get("stability", 100))
+            stab_col = (255, 100, 100) if stab_val < 50 else (100, 220, 150)
+            time_label = snap.get("time_display") or f"T+{snap.get('time', 0)}m"
+            time_text = f"{time_label} | 🛡 {stab_val}%"
+            time_surf = self.font_badge.render(time_text, True, stab_col)
+            time_w = time_surf.get_width() + 10
 
-        # Zeit & Stabilität Badge
-        stab_val = int(snap.get("stability", 100))
-        stab_col = (255, 100, 100) if stab_val < 50 else (100, 220, 150)
-        time_label = snap.get("time_display") or f"T+{snap.get('time', 0)}m"
-        time_text = f"{time_label} | 🛡 {stab_val}%"
-        time_surf = self.font_badge.render(time_text, True, stab_col)
-        time_rect = pygame.Rect(badge_x, badge_y, time_surf.get_width() + 10, 22)
-        pygame.draw.rect(self.screen, (25, 30, 40), time_rect, border_radius=4)
-        pygame.draw.rect(self.screen, theme.COLOR_UI_BORDER, time_rect, 1, border_radius=4)
-        self.screen.blit(time_surf, (badge_x + 5, badge_y + 4))
+            ele_surf = (
+                self.font_badge.render(f"▲ EBENE {elevation}", True, (255, 230, 100))
+                if elevation > 0
+                else None
+            )
+            ele_w = (ele_surf.get_width() + 18) if ele_surf is not None else 0
 
-        cur_y += text_room.get_height() + 8
+            if badge_x + ele_w + time_w > btn_x - 8:
+                badge_x = cur_x
+                badge_y = cur_y + text_room.get_height() + 4
+                cur_y = badge_y + 24
+            else:
+                cur_y += text_room.get_height() + 8
 
-        # --- ZEILE 2: Ausgänge & Orientierung ---
-        exits = snap.get("exits", [])
-        if exits:
-            dir_short = {"north": "N", "east": "O", "south": "S", "west": "W", "up": "OBEN", "down": "UNTEN"}
-            exit_lbl = self.font_sensor.render("WEGE: ", True, theme.COLOR_TEXT_DIM)
-            self.screen.blit(exit_lbl, (cur_x, cur_y))
-            e_x = cur_x + exit_lbl.get_width()
-            for d in exits:
-                label = dir_short.get(d, d.upper())
-                p_surf = self.font_badge.render(f"[{label}]", True, theme.COLOR_ACCENT)
-                self.screen.blit(p_surf, (e_x, cur_y))
-                e_x += p_surf.get_width() + 6
+            if ele_surf is not None:
+                ele_rect = pygame.Rect(badge_x, badge_y, ele_surf.get_width() + 10, 22)
+                pygame.draw.rect(self.screen, (50, 45, 20), ele_rect, border_radius=4)
+                pygame.draw.rect(self.screen, (160, 140, 50), ele_rect, 1, border_radius=4)
+                self.screen.blit(ele_surf, (badge_x + 5, badge_y + 4))
+                badge_x += ele_rect.width + 8
+
+            time_rect = pygame.Rect(badge_x, badge_y, time_w, 22)
+            pygame.draw.rect(self.screen, (25, 30, 40), time_rect, border_radius=4)
+            pygame.draw.rect(self.screen, theme.COLOR_UI_BORDER, time_rect, 1, border_radius=4)
+            self.screen.blit(time_surf, (badge_x + 5, badge_y + 4))
+
+            # --- ZEILE 2: Ausgänge & Orientierung ---
+            exits = snap.get("exits", [])
+            if exits:
+                dir_short = {
+                    "north": "N",
+                    "east": "O",
+                    "south": "S",
+                    "west": "W",
+                    "northeast": "NO",
+                    "northwest": "NW",
+                    "southeast": "SO",
+                    "southwest": "SW",
+                    "up": "OBEN",
+                    "down": "UNTEN",
+                }
+                exit_lbl = self.font_sensor.render("WEGE: ", True, theme.COLOR_TEXT_DIM)
+                self.screen.blit(exit_lbl, (cur_x, cur_y))
+                e_x = cur_x + exit_lbl.get_width()
+                for d in exits:
+                    label = dir_short.get(d, d.upper())
+                    p_surf = self.font_badge.render(f"[{label}]", True, theme.COLOR_ACCENT)
+                    if e_x + p_surf.get_width() > text_right_limit:
+                        cur_y += 18
+                        e_x = cur_x + exit_lbl.get_width()
+                    self.screen.blit(p_surf, (e_x, cur_y))
+                    e_x += p_surf.get_width() + 6
+                cur_y += 22
+
+            # --- ZEILE 3: Akustik- & Umgebungssensor (Stimmungen / Geräusche) ---
+            sound_event: str | None = None
+            for entry in reversed(snap.get("logs", [])):
+                if entry.get("type") == "event":
+                    t = entry.get("text", "")
+                    if any(k in t.lower() for k in ("hörst", "geräusch", "wummern", "pulsieren", "schall", "lärm", "stimmen")):
+                        sound_event = t
+                        break
+
+            if sound_event:
+                sound_icon = self.font_sensor.render("🔊 AKUSTIK: ", True, (255, 205, 75))
+                max_s_w = max(40, text_right_limit - (cur_x + sound_icon.get_width()))
+                sound_txt = self.font_sensor.render(
+                    self._truncate_to_width(self.font_sensor, sound_event, max_s_w),
+                    True,
+                    (240, 230, 180),
+                )
+                self.screen.blit(sound_icon, (cur_x, cur_y))
+                self.screen.blit(sound_txt, (cur_x + sound_icon.get_width(), cur_y))
+            else:
+                ambient_icon = self.font_sensor.render("🤫 UMGEBUNG: ", True, theme.COLOR_TEXT_DIM)
+                max_a_w = max(40, text_right_limit - (cur_x + ambient_icon.get_width()))
+                ambient_txt = self.font_sensor.render(
+                    self._truncate_to_width(
+                        self.font_sensor, "Ruhig (keine auffälligen Schallemissionen)", max_a_w
+                    ),
+                    True,
+                    (130, 140, 150),
+                )
+                self.screen.blit(ambient_icon, (cur_x, cur_y))
+                self.screen.blit(ambient_txt, (cur_x + ambient_icon.get_width(), cur_y))
+
             cur_y += 22
 
-        # --- ZEILE 3: Akustik- & Umgebungssensor (Stimmungen / Geräusche) ---
-        sound_event: str | None = None
-        for entry in reversed(snap.get("logs", [])):
-            if entry.get("type") == "event":
-                t = entry.get("text", "")
-                if any(k in t.lower() for k in ("hörst", "geräusch", "wummern", "pulsieren", "schall", "lärm", "stimmen")):
-                    sound_event = t
-                    break
+            # --- ZEILE 4: Anwesende Personen oder optionales Quest-HUD ---
+            present_npcs = snap.get("present_npcs", [])
+            if present_npcs:
+                char_lbl = self.font_sensor.render("👤 ANWESEND: ", True, (120, 200, 255))
+                max_c_w = max(40, text_right_limit - (cur_x + char_lbl.get_width()))
+                char_names = self.font_sensor.render(
+                    self._truncate_to_width(self.font_sensor, ", ".join(present_npcs), max_c_w),
+                    True,
+                    (180, 225, 255),
+                )
+                self.screen.blit(char_lbl, (cur_x, cur_y))
+                self.screen.blit(char_names, (cur_x + char_lbl.get_width(), cur_y))
+            elif getattr(self, "show_quest_hud", False) and snap.get("active_quest_info"):
+                quest_lbl = self.font_sensor.render("🎯 ZIEL: ", True, (255, 180, 100))
+                max_q_w = max(40, text_right_limit - (cur_x + quest_lbl.get_width()))
+                quest_txt = self.font_sensor.render(
+                    self._truncate_to_width(self.font_sensor, str(snap["active_quest_info"]), max_q_w),
+                    True,
+                    (240, 210, 170),
+                )
+                self.screen.blit(quest_lbl, (cur_x, cur_y))
+                self.screen.blit(quest_txt, (cur_x + quest_lbl.get_width(), cur_y))
+        finally:
+            self.screen.set_clip(prev_clip)
 
-        if sound_event:
-            # Akustik-Signal erkannt
-            if len(sound_event) > 75:
-                sound_event = sound_event[:72] + "..."
-            sound_icon = self.font_sensor.render("🔊 AKUSTIK: ", True, (255, 205, 75))
-            sound_txt = self.font_sensor.render(sound_event, True, (240, 230, 180))
-            self.screen.blit(sound_icon, (cur_x, cur_y))
-            self.screen.blit(sound_txt, (cur_x + sound_icon.get_width(), cur_y))
-        else:
-            ambient_icon = self.font_sensor.render("🤫 UMGEBUNG: ", True, theme.COLOR_TEXT_DIM)
-            ambient_txt = self.font_sensor.render("Ruhig (keine auffälligen Schallemissionen)", True, (130, 140, 150))
-            self.screen.blit(ambient_icon, (cur_x, cur_y))
-            self.screen.blit(ambient_txt, (cur_x + ambient_icon.get_width(), cur_y))
-
-        cur_y += 22
-
-        # --- ZEILE 4: Anwesende Personen oder Aktive Aufgabe ---
-        present_npcs = snap.get("present_npcs", [])
-        if present_npcs:
-            char_lbl = self.font_sensor.render("👤 ANWESEND: ", True, (120, 200, 255))
-            char_names = self.font_sensor.render(", ".join(present_npcs), True, (180, 225, 255))
-            self.screen.blit(char_lbl, (cur_x, cur_y))
-            self.screen.blit(char_names, (cur_x + char_lbl.get_width(), cur_y))
-        elif snap.get("active_quest_info"):
-            q_info = snap["active_quest_info"]
-            if len(q_info) > 80:
-                q_info = q_info[:77] + "..."
-            quest_lbl = self.font_sensor.render("🎯 ZIEL: ", True, (255, 180, 100))
-            quest_txt = self.font_sensor.render(q_info, True, (240, 210, 170))
-            self.screen.blit(quest_lbl, (cur_x, cur_y))
-            self.screen.blit(quest_txt, (cur_x + quest_lbl.get_width(), cur_y))
-
-        # 4. Kopieren-Button (Oben Rechts im Header)
-        btn_w, btn_h = 135, 26
-        btn_x = rect.right - btn_w - 20
-        btn_y = rect.y + 12
-        if has_image:
-            btn_x = rect.x + cur_x + max(250, available_text_width - btn_w - 10)
-
-        self.copy_btn_rect = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
+        # 4. Kopieren-Button (links von Minimap/Bild im Header)
         mouse_pos = pygame.mouse.get_pos()
         is_hover = self.copy_btn_rect.collidepoint(mouse_pos)
 

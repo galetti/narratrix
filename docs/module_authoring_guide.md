@@ -128,7 +128,7 @@ Dictionary keys **must** match `room["id"]`. Every exit target must exist in `ro
 | `img` | `str` | Optional scene image key. |
 
 > [!IMPORTANT]
-> Every interactive element mentioned in a room's `desc` (ladders, vents, consoles, doors) **must** exist as a real entry in `objects` (`items.py`) with intuitive `aliases`.
+> Every concrete object, fixture, or environmental detail mentioned in a room's `desc` (ladders, vents, consoles, doors, tables, beds, rocks) **must** exist as a real entry in `objects` (`items.py`) with intuitive `aliases` so players can at least inspect it with `schaue`. Use `TYPE_SCENERY` (`"scenery"`) for purely atmospheric details (hidden from the ground item list, but inspectable) and `"fixture"` / `"container"` / `"surface"` for interactive elements.
 
 ---
 
@@ -424,7 +424,7 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"move_npc"` / `"teleport_npc"` | `npc`, `room` (or `target`) | Pathfinds (`move_npc`) or moves instantly (`teleport_npc`). |
 | `"move_player"` / `"teleport_player"` | `room` (or `target`) | Moves player to room and logs room description. |
 | `"set_state"` / `"set_npc_state"` | `npc`, `value` | Transitions NPC to `states[value]`. |
-| `"learn"` | `fact` | Adds `fact` to `game.knowledge`. |
+| `"learn"` | `fact` | Adds `fact` to `game.knowledge` (logs `(Wissen erhalten: ...)` only if `show_knowledge_notifications` is `True` in `data/config.json` -> `system` or chapter `settings`, default `False`). |
 | `"spawn_item"` / `"receive_item"` | `item` (or `item_id`), optional `location` (default `"inventory"`) | Moves existing item to `location`. |
 | `"update_object"` | `target`, `updates: dict` | Merges `updates` into an object or NPC dict. |
 | `"damage_stability"` | `value: float` | Subtracts from `game.stability`. |
