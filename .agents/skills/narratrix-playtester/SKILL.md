@@ -14,6 +14,7 @@ Spiele ein Zielkapitel (oder eine Episodenfolge) konsequent aus Spielersicht dur
 
 1. **Ohne Vorwissen starten & Blaupause abgleichen**
    - Lade das Kapitel über `GameState` und prüfe Intro + Start-Raum (`schaue`): Weiß der Spieler organisch, was als Nächstes zu tun ist, ohne dass Geheimnisse gespoilert werden?
+   - **Wissensstand-Konsistenz (Premature Knowledge / Meta-Spoiler):** Prüfe beim chronologischen Durchspielen für jeden Text (Intro, Quest-Titel und -Ziele, Raum- und Item-`desc`s bei `schaue`/`x`, Event-Meldungen), ob er Wissen voraussetzt oder verrät, das die Spielfigur zu diesem Zeitpunkt noch gar nicht haben kann. Beispiel: Formulierungen wie *„für deine Ermittlungen“*, *„falls jemand auf der Insel für Informationen bezahlt werden will“* oder ein Quest-Titel *„Das Verschwinden von …“*, obwohl im Spiel noch niemand von einem Verbrechen, einem Verschwinden oder einem Auftrag vor Ort gehört hat.
    - **Blaupause (`.xlsx`):** Prüfe, ob im Zielmodul eine `.xlsx`-Designdatei liegt (z. B. `data/modules/maupiti/Maupiti_Island_2017.xlsx`) und lies sie per Python (`openpyxl` / `pandas`) als Referenz für geplante Mechaniken, Rätsel und Quest-Ziele ein. Gleiche ab, ob alle vorgesehenen Rätselketten tatsächlich spielbar sind (erst nach dem ersten blinden Spieler-Check, damit die Spoiler-Freiheit separat bewertet bleibt).
 
 2. **Nur reguläre Spieler-Kommandos nutzen**
@@ -26,5 +27,5 @@ Spiele ein Zielkapitel (oder eine Episodenfolge) konsequent aus Spielersicht dur
    - Prüfe auf Softlocks: Kann ein benötigtes Werkzeug zerstört (`fragile`/`break_`), eine Flüssigkeit im Zero-G verloren oder ein Ausgang dauerhaft blockiert werden, ohne dass ein alternativer Weg existiert?
 
 4. **Ergebnis festhalten**
-   - Melde gefundene Lücken, Sackgassen oder fehlende Fehlermeldungen konkret mit Raum-/Objekt-IDs.
+   - Melde gefundene Lücken, Sackgassen, fehlende Fehlermeldungen oder Wissensstand-Verletzungen (Premature Knowledge / Meta-Spoiler) konkret mit Raum-/Objekt-/Quest-ID und dem aktuellen Wissensstand zum Zeitpunkt des Funds.
    - Ergänze bei Bedarf deterministische E2E-Tests in `tests/test_engine.py`.

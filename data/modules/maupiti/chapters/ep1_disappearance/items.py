@@ -27,7 +27,7 @@ ITEMS: dict[str, ObjectData] = {
         "resource_id": "dollars",
         "count": 35,
         "weight": 0.05,
-        "desc": "35 Dollar in abgegriffenen Scheinen – nützlich, falls jemand auf der Insel für Informationen bezahlt werden will.",
+        "desc": "35 Dollar in abgegriffenen Scheinen aus deiner Reisekasse.",
     },
     "jerome_letter": {
         "id": "jerome_letter",

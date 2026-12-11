@@ -37,7 +37,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["sitzbank", "bank", "schiffszubehoer", "schiffszubehör", "zubehoer", "zubehör"],
         "location": "corridor",
         "type": TYPE_SCENERY,
-        "desc": "Eine fest verschraubte Teakholzbank. Unter der Bank ist schweres Schiffszubehör seefest verzurrt – nichts davon ist für deine Ermittlungen brauchbar.",
+        "desc": "Eine fest verschraubte Teakholzbank. Unter der Bank ist schweres Schiffszubehör seefest verzurrt.",
     },
     # --- Jérômes Kabine ---
     "jerome_bunk": {
@@ -350,7 +350,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "location": "saloon",
         "type": TYPE_CONTAINER,
         "is_open": False,
-        "desc": "Ein altes, leicht verstimmtes Klavier mit einem verborgenen Resonanzfach hinter der Frontblende.",
+        "desc": "Ein altes, leicht verstimmtes Klavier mit poliertem Holzgehäuse.",
     },
     "saloon_plant": {
         "id": "saloon_plant",

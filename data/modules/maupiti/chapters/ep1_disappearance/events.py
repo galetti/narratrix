@@ -4,13 +4,13 @@ from engine.schema import EventData, QuestDefinitionData
 
 QUESTS: dict[str, QuestDefinitionData] = {
     "ep1_investigation": {
-        "title": "Das Verschwinden von Marie",
-        "desc": "Erfahre auf der Insel, was geschehen ist, untersuche Maries Zimmer und sichere das Geheimnis im Bücherschrank.",
+        "title": "Gestrandet auf Maupiti",
+        "desc": "Nach dem Zyklon liegt die Brisban in der Bucht von Maupiti. Sieh dich an Bord und an Land um.",
         "start_stage": 0,
         "stages": {
-            0: "Gehe an Land und erfahre, was auf der Insel vorgefallen ist (sprich mit Bob oder Maguy)",
+            0: "Gehe an Deck und an Land, um dich nach dem Sturm umzusehen (sprich mit Bob oder Maguy)",
             1: "Untersuche Maries Zimmer nach Spuren ihres Verschwindens",
-            2: "Befrage die Bewohner und konfrontiere Bob mit seinem Widerspruch",
+            2: "Befrage die Bewohner im Haus und am Pier nach den Geschehnissen des Vorabends",
             3: "Reagiere auf Roys Einbruch in Maries Zimmer und sichere das Piratenbuch",
             4: "Berichte Maguy im Salon von deinen Erkenntnissen",
         },

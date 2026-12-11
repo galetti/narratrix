@@ -89,7 +89,7 @@ COMMON_NPCS: list[NPCData] = [
         "name": "Bob",
         "img": "face_bob",
         "aliases": ["bob", "kapitaen bob", "kapitän bob"],
-        "desc": "Kapitän der Jacht Brisban und Maries Geliebter. Er wirkt aufgewühlt und angespannt.",
+        "desc": "Kapitän der Jacht Brisban. Er wirkt aufgewühlt und angespannt.",
         "location": "bob_cabin",
         "behavior_id": "routine",
         "speed": 1.0,
