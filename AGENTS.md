@@ -44,3 +44,9 @@ Detailregeln und Checklisten sind nach Domäne in Skills ausgelagert und werden 
 - `narratrix-playtester` (`.agents/skills/narratrix-playtester/SKILL.md`): Mini-Agent für End-to-End-Playtesting, Rätselketten & Softlock-Prüfung.
 - `narratrix-npc-audit` (`.agents/skills/narratrix-npc-audit/SKILL.md`): Mini-Agent für NPC-Personas, LLM-Grounding, Fallbacks, `orders` & `schedule`.
 - `narratrix-text-polish` (`.agents/skills/narratrix-text-polish/SKILL.md`): Mini-Agent für Du-Form/Präsens, Pacing, Lesbarkeit & Stil-Lektorat.
+
+### Proaktive Skill- & Subagenten-Empfehlungen
+Schlage dem Nutzer in passenden Situationen proaktiv den Einsatz der spezialisierten Audit-/Helfer-Skills (einzeln oder parallel als Subagenten) vor, ohne sie ungefragt zu starten:
+- **Nach neuen oder größeren Änderungen an Spielinhalten/Kapiteln:** `narratrix-object-audit`, `narratrix-map-audit`, `narratrix-npc-audit` und `narratrix-text-polish` zur Konsistenz- und Stilprüfung vorschlagen.
+- **Bei neuen Räumen/NPCs ohne Grafiken oder Theme-Änderungen:** `narratrix-art-and-design` anbieten.
+- **Vor größeren Commits oder Kapitel-Abnahmen:** `narratrix-playtester` (und bei umfangreichen Engine-Umbauten `narratrix-code-audit`) empfehlen.

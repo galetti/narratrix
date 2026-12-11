@@ -12,8 +12,9 @@ Spiele ein Zielkapitel (oder eine Episodenfolge) konsequent aus Spielersicht dur
 
 ## Workflow
 
-1. **Ohne Vorwissen starten**
+1. **Ohne Vorwissen starten & Blaupause abgleichen**
    - Lade das Kapitel über `GameState` und prüfe Intro + Start-Raum (`schaue`): Weiß der Spieler organisch, was als Nächstes zu tun ist, ohne dass Geheimnisse gespoilert werden?
+   - **Blaupause (`.xlsx`):** Prüfe, ob im Zielmodul eine `.xlsx`-Designdatei liegt (z. B. `data/modules/maupiti/Maupiti_Island_2017.xlsx`) und lies sie per Python (`openpyxl` / `pandas`) als Referenz für geplante Mechaniken, Rätsel und Quest-Ziele ein. Gleiche ab, ob alle vorgesehenen Rätselketten tatsächlich spielbar sind (erst nach dem ersten blinden Spieler-Check, damit die Spoiler-Freiheit separat bewertet bleibt).
 
 2. **Nur reguläre Spieler-Kommandos nutzen**
    - Teste den kompletten Durchlauf ausschließlich über echte Parser-Befehle (`ActionDispatcher.dispatch` / `Parser` + `Handler`), **nicht** über direkte State-Manipulationen oder Event-Shortcuts.

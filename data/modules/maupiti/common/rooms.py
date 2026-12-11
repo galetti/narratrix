@@ -70,6 +70,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "anton_cabin": {
         "id": "anton_cabin",
         "name": "Antons Kabine",
+        "img": "maupiti_anton_cabin",
         "desc": (
             "Die enge Koje des Ersten Offiziers Anton. Ein Seesack lehnt am Schreibtisch, darüber hängt ein einfacher Wandschrank."
         ),
@@ -100,6 +101,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "roy_cabin": {
         "id": "roy_cabin",
         "name": "Roys Kabine",
+        "img": "maupiti_roy_cabin",
         "desc": (
             "Eine aufgeräumte Matrosenkoje auf der Bamboo. Ein kleines Bücherregal, eine Schublade und ein altes Radiogerät stehen bereit."
         ),
@@ -118,6 +120,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "bamboo_hold": {
         "id": "bamboo_hold",
         "name": "Laderaum der Bamboo",
+        "img": "maupiti_bamboo_hold",
         "desc": (
             "Halbdunkel zwischen feuchten Holzkisten und Dieselgeruch. Der Rumpf der Bamboo hat im Sturm sichtlich gelitten."
         ),
@@ -187,6 +190,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "maguy_room": {
         "id": "maguy_room",
         "name": "Maguys Zimmer",
+        "img": "maupiti_maguy_room",
         "desc": (
             "Ein ordentliches Schlafzimmer mit schwerem {maguy_bed}, einem Ölgemälde an der Wand "
             "und einer Kommode neben dem Nachttisch. Durch {maguy_door} gelangt man in den Salon."
@@ -219,6 +223,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "sue_room": {
         "id": "sue_room",
         "name": "Sues Zimmer",
+        "img": "maupiti_sue_room",
         "desc": (
             "Ein helles Zimmer mit einem {sue_bed}, einem Blumentopf auf der Fensterbank und einer Kommode. "
             "Durch {sue_door} erreicht man den Salon."
@@ -229,6 +234,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "lucie_room": {
         "id": "lucie_room",
         "name": "Lucies Zimmer",
+        "img": "maupiti_lucie_room",
         "desc": (
             "Ein verlassenes, staubiges Gästezimmer. Das Bett ist gemacht, nur ein schwacher Tabakgeruch hängt in der Luft. "
             "Durch {lucie_door} gelangt man in den Salon."
@@ -274,6 +280,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "south_beach": {
         "id": "south_beach",
         "name": "Südstrand",
+        "img": "maupiti_south_beach",
         "desc": (
             "Ein einsamer Küstenabschnitt voller Treibholz und alter Palmstümpfe. Der Wind heult über die Dünen. "
             "Im Westen liegt Maguys Garten, im Norden der Nordstrand."
@@ -287,6 +294,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "in_front_of_justes": {
         "id": "in_front_of_justes",
         "name": "Vor Justes Hütte",
+        "img": "maupiti_in_front_of_justes",
         "desc": (
             "Eine schlichte Fischerhütte aus Palmwedeln und Treibholz. Neben dem Eingang steht eine alte Holzkiste. "
             "Im Osten liegt Maguys Haus, im Nordwesten schimmert der Gezeitenteich."
@@ -301,6 +309,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "juste_hut": {
         "id": "juste_hut",
         "name": "Justes Hütte",
+        "img": "maupiti_juste_hut",
         "desc": (
             "Im Inneren riecht es nach getrocknetem Fisch und Kerzenwachs. "
             "Ein einfaches Lager, ein Vorratsschrank und eine Kiste voller Flaschen stehen an der Wand."
@@ -311,6 +320,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "pond": {
         "id": "pond",
         "name": "Gezeitenteich",
+        "img": "maupiti_pond",
         "desc": (
             "Eine felsige Lagune zwischen den Mangroven. Das Wasser ({pond_water}) steigt und fällt im Takt der Gezeiten. "
             "Südöstlich liegt Justes Hütte, westlich führt ein Pfad zum alten Brunnen."
@@ -324,6 +334,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "well": {
         "id": "well",
         "name": "Alter Brunnen",
+        "img": "maupiti_well",
         "desc": (
             "Ein moosbewachsener Steinbrunnen auf einer Lichtung. Ein dunkler {well_shaft} führt tief in den Fels hinab. "
             "Im Osten glitzert der Gezeitenteich."
@@ -337,6 +348,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "in_the_well": {
         "id": "in_the_well",
         "name": "Im Brunnen",
+        "img": "maupiti_in_the_well",
         "desc": (
             "Feuchte Steinwände umschließen ein klares Wasserbecken am Fuß des Schachts. "
             "Im Norden führt ein versteinerter Durchgang ({pirate_cave_door}) weiter in die Tiefe."
@@ -350,6 +362,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "pirate_cave": {
         "id": "pirate_cave",
         "name": "Piratenhöhle",
+        "img": "maupiti_pirate_cave",
         "desc": (
             "Eine uralte Tropfsteinhöhle mit verwitterten Reliefs und einer riesigen {pirate_vase} in der Ecke."
         ),
