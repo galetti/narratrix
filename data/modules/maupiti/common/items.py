@@ -50,12 +50,12 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     },
     "jerome_dresser": {
         "id": "jerome_dresser",
-        "name": "Kabinen-Kommode",
-        "aliases": ["kommode", "schublade", "dresser"],
+        "name": "Kabinen-Sekretär",
+        "aliases": ["kommode", "kabinen-kommode", "sekretaer", "sekretär", "schublade", "dresser"],
         "location": "jerome_cabin",
         "type": TYPE_CONTAINER,
         "is_open": True,
-        "desc": "Eine kompakte Teakholz-Kommode für deine persönlichen Sachen.",
+        "desc": "Ein kompakter Teakholz-Sekretär für deine persönlichen Sachen.",
     },
     "jerome_cupboard": {
         "id": "jerome_cupboard",
@@ -721,8 +721,8 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     },
     "pirate_vase": {
         "id": "pirate_vase",
-        "name": "Große Tonvase",
-        "aliases": ["vase", "tonvase", "krug"],
+        "name": "Tonvase",
+        "aliases": ["vase", "tonvase", "große tonvase", "grosse tonvase", "krug"],
         "location": "pirate_cave",
         "type": TYPE_FIXTURE,
         "hiding_spot": True,

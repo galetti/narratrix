@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from engine.action_dispatcher import ActionDispatcher
 from engine.analysis import generate_future_matrix, validate_quest_state_graph
-from engine.constants import LOC_VOID
+from engine.constants import LOC_VOID, TYPE_FIXTURE
 from engine.game_state import GameState
 from engine.handlers.dialogue import DialogueHandler
 from engine.handlers.exploration import ExplorationHandler
@@ -1512,6 +1512,171 @@ class NarratrixEngineTests(unittest.TestCase):
                 )
             finally:
                 pygame.quit()
+
+    def test_meta_intro_logged_on_start(self) -> None:
+        cfg = {
+            "meta": {
+                "title": "Intro Test",
+                "start_room": "room_a",
+                "intro": "Willkommen auf der Insel.",
+            },
+            "rooms": {
+                "room_a": {"id": "room_a", "name": "Hafen", "desc": "Ein ruhiger Hafen.", "exits": {}}
+            },
+            "objects": {},
+            "npcs": [],
+            "events": [],
+        }
+        game_live = GameState(copy.deepcopy(cfg), silent=False)
+        self.assertTrue(
+            any(
+                entry["type"] == "story" and "Willkommen auf der Insel." in entry["text"]
+                for entry in game_live.logs
+            )
+        )
+
+        game_silent = GameState(copy.deepcopy(cfg), silent=True)
+        self.assertEqual(game_silent.logs, [])
+
+    def test_dialogue_post_step_and_end_trigger_events(self) -> None:
+        cfg = {
+            "meta": {"title": "Dialogue Trigger Test", "start_room": "salon"},
+            "rooms": {
+                "salon": {"id": "salon", "name": "Salon", "desc": "Ein Salon.", "exits": {"north": "room_b"}},
+                "room_b": {"id": "room_b", "name": "Zimmer", "desc": "Ein Zimmer.", "exits": {"south": "salon"}},
+            },
+            "objects": {
+                "door_b": {
+                    "id": "door_b",
+                    "name": "Zimmertür",
+                    "aliases": ["tür"],
+                    "location": "salon",
+                    "linked_exit": "north",
+                    "type": TYPE_FIXTURE,
+                    "is_open": False,
+                    "is_locked": True,
+                    "desc": "Eine Tür.",
+                }
+            },
+            "npcs": [
+                {
+                    "id": "guide",
+                    "name": "Guide",
+                    "location": "salon",
+                    "state": "default",
+                    "states": {
+                        "default": {
+                            "dialogue": {
+                                "greeting": "Hallo.",
+                                "erlaubnis": {
+                                    "label": "Darf ich rein?",
+                                    "text": "Ja, geh ruhig hinein.",
+                                    "effects": [{"type": "learn", "fact": "allowed_in"}],
+                                },
+                            }
+                        }
+                    },
+                }
+            ],
+            "events": [
+                {
+                    "id": "unlock_door_on_permission",
+                    "trigger": "condition",
+                    "condition": {"type": "knowledge", "value": "allowed_in"},
+                    "effects": [
+                        {
+                            "type": "update_object",
+                            "target": "door_b",
+                            "updates": {"is_locked": False, "is_open": True},
+                        }
+                    ],
+                },
+                {
+                    "id": "after_talk_event",
+                    "trigger": "condition",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "allowed_in"},
+                            {"type": "knowledge", "value": "allowed_in"},
+                        ],
+                    },
+                    "effects": [{"type": "learn", "fact": "post_dialogue_checked"}],
+                },
+            ],
+        }
+        game = GameState(cfg, silent=False)
+        DialogueHandler.talk(game, ["Guide"])
+        self.assertTrue(game.dialogue_active)
+        self.assertTrue(game.objects["door_b"]["is_locked"])
+
+        DialogueHandler.step(game, "1")
+        self.assertIn("allowed_in", game.knowledge)
+        self.assertFalse(game.objects["door_b"]["is_locked"])
+        self.assertTrue(game.objects["door_b"]["is_open"])
+
+        # Auch ein Event mit eigener Bedingung, das erst beim Dialog-Ende geprüft wird
+        game.events.events.append(
+            {
+                "id": "on_dialogue_end",
+                "trigger": "condition",
+                "condition": {"type": "knowledge", "value": "post_dialogue_checked"},
+                "triggered": False,
+                "effects": [{"type": "learn", "fact": "dialogue_end_fired"}],
+            }
+        )
+        DialogueHandler.step(game, "ende")
+        self.assertFalse(game.dialogue_active)
+        self.assertIn("dialogue_end_fired", game.knowledge)
+
+    def test_open_locked_door_fixture_shows_locked_msg(self) -> None:
+        cfg = {
+            "meta": {"title": "Door Open Test", "start_room": "hall"},
+            "rooms": {
+                "hall": {"id": "hall", "name": "Flur", "desc": "Ein Flur.", "exits": {"north": "study"}},
+                "study": {"id": "study", "name": "Büro", "desc": "Ein Büro.", "exits": {"south": "hall"}},
+            },
+            "objects": {
+                "study_door": {
+                    "id": "study_door",
+                    "name": "Bürotür",
+                    "aliases": ["tür", "bürotür"],
+                    "location": "hall",
+                    "linked_exit": "north",
+                    "type": TYPE_FIXTURE,
+                    "is_open": False,
+                    "is_locked": True,
+                    "key_id": "study_key",
+                    "locked_msg": "Die Bürotür ist abgeschlossen. Du brauchst den Schlüssel.",
+                    "desc": "Eine schwere Holztür.",
+                },
+                "study_key": {
+                    "id": "study_key",
+                    "name": "Büroschlüssel",
+                    "aliases": ["schlüssel"],
+                    "location": "hall",
+                    "type": "item",
+                    "desc": "Ein kleiner Messingschlüssel.",
+                },
+            },
+            "npcs": [],
+            "events": [],
+        }
+        game = GameState(cfg, silent=False)
+        start_idx = len(game.logs)
+        MechanicsHandler.open(game, ["Bürotür"])
+        new_logs = [entry["text"] for entry in game.logs[start_idx:]]
+        self.assertTrue(
+            any("Die Bürotür ist abgeschlossen. Du brauchst den Schlüssel." in text for text in new_logs)
+        )
+        self.assertFalse(game.objects["study_door"]["is_open"])
+        self.assertTrue(game.objects["study_door"]["is_locked"])
+
+        # Mit Schlüssel im Inventar lässt sich die Tür-Fixture aufschließen und öffnen
+        game.objects["study_key"]["location"] = "inventory"
+        MechanicsHandler.open(game, ["Bürotür"])
+        self.assertFalse(game.objects["study_door"]["is_locked"])
+        self.assertTrue(game.objects["study_door"]["is_open"])
 
 
 if __name__ == "__main__":

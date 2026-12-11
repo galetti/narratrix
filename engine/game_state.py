@@ -108,6 +108,9 @@ class GameState:
                     event["triggered"] = True
 
         if not self.silent:
+            intro = config.get("meta", {}).get("intro")
+            if isinstance(intro, str) and intro.strip():
+                self.log("story", intro.strip())
             self.events.update()
 
     def export_transfer_state(self) -> dict[str, Any]:

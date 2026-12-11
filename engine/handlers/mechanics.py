@@ -26,6 +26,7 @@ from engine.strings import Texts
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
+    from engine.schema import ObjectData
 
 
 class MechanicsHandler:
@@ -183,6 +184,16 @@ class MechanicsHandler:
             game.log("error", str(exc))
 
     @staticmethod
+    def _format_locked_msg(target: ObjectData) -> str:
+        locked_msg = target.get("locked_msg")
+        if isinstance(locked_msg, str) and locked_msg:
+            try:
+                return locked_msg.format(target=target[ATTR_NAME])
+            except KeyError:
+                return locked_msg
+        return Texts.OPEN_LOCKED.format(target=target[ATTR_NAME])
+
+    @staticmethod
     def open(game: GameState, args: list[str]) -> None:
         if game.hidden_in:
             return game.log("error", Texts.ERR_HIDDEN)
@@ -192,7 +203,10 @@ class MechanicsHandler:
             )
             if not target:
                 return
-            if target.get("type") != TYPE_CONTAINER:
+            is_door = bool(target.get("linked_exit"))
+            if target.get("type") != TYPE_CONTAINER and not is_door:
+                if target.get("is_locked", False):
+                    return game.log("error", MechanicsHandler._format_locked_msg(target))
                 return game.log("error", Texts.OPEN_NOT_CONTAINER)
             if not is_directly_reachable(game, target):
                 return game.log("error", reach_error(game, target))
@@ -205,15 +219,7 @@ class MechanicsHandler:
                 key_id = target.get("key_id")
                 key = game.objects.get(key_id) if isinstance(key_id, str) else None
                 if not key or not CommonHandler.is_held_by_player(game, key):
-                    locked_msg = target.get("locked_msg")
-                    if isinstance(locked_msg, str) and locked_msg:
-                        try:
-                            msg = locked_msg.format(target=target[ATTR_NAME])
-                        except KeyError:
-                            msg = locked_msg
-                    else:
-                        msg = Texts.OPEN_LOCKED.format(target=target[ATTR_NAME])
-                    return game.log("error", msg)
+                    return game.log("error", MechanicsHandler._format_locked_msg(target))
                 target["is_locked"] = False
                 game.log(
                     "info",
@@ -226,13 +232,14 @@ class MechanicsHandler:
             game.log("success", Texts.OPEN_SUCCESS.format(target=target[ATTR_NAME]))
             if CommonHandler.is_zero_gravity(game, target):
                 CommonHandler.release_liquids_from_container(game, target)
-            contents = [
-                obj[ATTR_NAME]
-                for obj in game.objects.values()
-                if obj.get("location") == target[ATTR_ID]
-            ]
-            if contents:
-                game.log("info", Texts.OPEN_CONTAINS.format(', '.join(contents)))
+            if target.get("type") == TYPE_CONTAINER:
+                contents = [
+                    obj[ATTR_NAME]
+                    for obj in game.objects.values()
+                    if obj.get("location") == target[ATTR_ID]
+                ]
+                if contents:
+                    game.log("info", Texts.OPEN_CONTAINS.format(', '.join(contents)))
             game.tick(1)
         except ResolutionError as exc:
             game.log("error", str(exc))
@@ -247,7 +254,7 @@ class MechanicsHandler:
             )
             if not target:
                 return
-            if target.get("type") != TYPE_CONTAINER:
+            if target.get("type") != TYPE_CONTAINER and not target.get("linked_exit"):
                 return game.log("error", Texts.CLOSE_NOT_CONTAINER)
             if not is_directly_reachable(game, target):
                 return game.log("error", reach_error(game, target))

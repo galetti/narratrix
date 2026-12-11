@@ -130,14 +130,14 @@ class Texts:
         "Doch dahinter herrscht absolute Stille – der Raum scheint schallundurchdringlich isoliert zu sein."
     )
     LISTEN_DOOR_MUFFLED_NO_TOOL: str = (
-        " Wenn du ein akustisches Verstärkerglas hättest, könntest du es verstehen!"
+        " Mit einem passenden Hilfsmittel (z. B. einem Glas) könntest du es verstehen!"
     )
     LISTEN_DOOR_MUFFLED_WITH_TOOL: str = (
         " Drücke dein {tool} an die Tür ('lausche an tür mit glas'), um es zu verstehen!"
     )
     LISTEN_DOOR_MURMURS: str = (
         "Du lauschst an {target}. Du nimmst gedämpftes Gemurmel und Stimmen wahr, "
-        "aber das Schott schluckt zu viel Schall.{hint}"
+        "aber die Tür schluckt zu viel Schall.{hint}"
     )
     LISTEN_DOOR_SILENCE: str = "Du lauschst an {target}. Dahinter ist es vollkommen still."
     LISTEN_DOOR_NOTHING: str = (
@@ -335,7 +335,7 @@ class Texts:
     EFFECT_NPC_CHANGED: str = "({name} wirkt verändert.)"
     EFFECT_KNOWLEDGE_GAINED: str = "(Wissen erhalten: {fact})"
     EFFECT_ITEM_RECEIVED: str = "Erhalten: {name}"
-    EFFECT_STABILITY_DROP: str = "WARNUNG: Hüllenintegrität gefallen (-{amount:g}%)"
+    EFFECT_STABILITY_DROP: str = "WARNUNG: Stabilität gefallen (-{amount:g}%)"
     EFFECT_LEFT_LOCATION: str = "Ort verlassen"
     EFFECT_PARTNER_LEFT: str = "Partner geht"
     STATE_HIDDEN_CONTAINER_FALLBACK: str = "einem Versteck"

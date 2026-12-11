@@ -183,6 +183,51 @@ EVENTS: list[EventData] = [
         ],
     },
     {
+        "id": "ep1_roy_breakin_missed",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "ep1_roy_at_bookshelf"},
+                {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                {"type": "location", "value": "marie_room", "not": True},
+                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+            ],
+        },
+        "message": (
+            "In Maries Zimmer wird es wieder still – der Einbrecher ist offenbar bereits geflohen."
+        ),
+        "effects": [
+            {"type": "learn", "fact": "ep1_roy_breakin_done"},
+            {
+                "type": "update_object",
+                "target": "marie_bookshelf",
+                "updates": {"state": "broken", "is_open": True, "is_locked": False},
+            },
+            {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
+            {"type": "teleport_npc", "npc": "roy", "room": "pier"},
+        ],
+    },
+    {
+        "id": "ep1_roy_at_bookshelf",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "ep1_roy_approaching"},
+                {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                {"type": "location", "value": "marie_room", "not": True},
+                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+            ],
+        },
+        "message": (
+            "Aus Maries Zimmer klirrt Glas – dort macht sich gerade jemand am Bücherschrank zu schaffen!"
+        ),
+        "effects": [
+            {"type": "learn", "fact": "ep1_roy_at_bookshelf"},
+        ],
+    },
+    {
         "id": "ep1_found_pirates_book",
         "trigger": "condition",
         "condition": {

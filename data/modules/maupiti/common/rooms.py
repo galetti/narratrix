@@ -52,7 +52,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "img": "maupiti_jerome_cabin",
         "desc": (
             "Deine bescheidene Passagierkabine auf der Brisban. "
-            "Neben der Koje stehen eine {jerome_dresser} und ein kleiner {jerome_cupboard}."
+            "Neben der Koje stehen ein {jerome_dresser} und ein kleiner {jerome_cupboard}."
         ),
         "exits": {"east": "corridor"},
         "acoustics": {"corridor": 0.4},
@@ -192,8 +192,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Maguys Zimmer",
         "img": "maupiti_maguy_room",
         "desc": (
-            "Ein ordentliches Schlafzimmer mit schwerem {maguy_bed}, einem Ölgemälde an der Wand "
-            "und einer Kommode neben dem Nachttisch. Durch {maguy_door} gelangt man in den Salon."
+            "Ein ordentliches Schlafzimmer: Dort stehen {maguy_bed}, ein Ölgemälde an der Wand "
+            "und eine Kommode neben dem Nachttisch. Durch {maguy_door} gelangt man in den Salon."
         ),
         "exits": {"south": "saloon"},
         "acoustics": {"saloon": 0.55},
@@ -203,8 +203,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Maries Zimmer",
         "img": "maupiti_marie_room",
         "desc": (
-            "Maries Zimmer wirkt still und geheimnisvoll. Neben dem {marie_bed} stehen eine Kommode mit einer {marie_teacup}, "
-            "ein großes {marie_aquarium}, ein {marie_bookshelf} und das {marie_window}. Eine Diele unter dem Bett wirkt {marie_floorboard}."
+            "Maries Zimmer wirkt still und geheimnisvoll. Neben {marie_bed} stehen eine Kommode mit einer {marie_teacup}, "
+            "ein großes {marie_aquarium}, ein {marie_bookshelf} und ein {marie_window}. Unter dem Bett fällt dir eine {marie_floorboard} auf."
         ),
         "exits": {"southwest": "saloon"},
         "acoustics": {"saloon": 0.55, "anita_room": 0.45},
@@ -214,7 +214,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Anitas Zimmer",
         "img": "maupiti_anita_room",
         "desc": (
-            "Politische Plakate hängen über dem {anita_bed}. Eine Kommode und eine Vase auf dem Schrank stehen an der Wand. "
+            "Politische Plakate hängen über {anita_bed}. Eine Kommode und eine Vase auf dem Schrank stehen an der Wand. "
             "Durch {anita_door} geht es zurück in den Salon."
         ),
         "exits": {"west": "saloon"},
@@ -225,7 +225,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Sues Zimmer",
         "img": "maupiti_sue_room",
         "desc": (
-            "Ein helles Zimmer mit einem {sue_bed}, einem Blumentopf auf der Fensterbank und einer Kommode. "
+            "Ein helles Zimmer mit {sue_bed}, einem Blumentopf auf der Fensterbank und einer Kommode. "
             "Durch {sue_door} erreicht man den Salon."
         ),
         "exits": {"northwest": "saloon"},
