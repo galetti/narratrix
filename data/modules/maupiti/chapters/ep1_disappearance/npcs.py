@@ -65,6 +65,184 @@ NPCS: list[NPCData] = [
                     ),
                     "effect": {"type": "learn", "fact": "ep1_reported_to_maguy"},
                 },
+                "hidden_bob": {
+                    "label": "Nach Kapitän Bob fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_bob_contradicted", "not": True},
+                    "keywords": ["bob", "kapitän bob", "kapitaen bob"],
+                    "text": (
+                        "Kapitän Bob hat Sie zu mir geschickt, Monsieur Lange. Er liebt Marie auf seine Art, "
+                        "aber er hat ein hitziges Gemüt, wenn es um sie geht."
+                    ),
+                },
+                "hidden_bob_after": {
+                    "label": "Nach Kapitän Bob fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_bob_contradicted"},
+                    "keywords": ["bob", "kapitän bob", "kapitaen bob"],
+                    "text": (
+                        "Gott sei Dank hat Bob seinen Streit mit Marie endlich zugegeben und hilft Ihnen jetzt. "
+                        "In seiner Verzweiflung ist er wenigstens ehrlich geworden."
+                    ),
+                },
+                "hidden_sue": {
+                    "label": "Nach Sue fragen",
+                    "hidden": True,
+                    "keywords": ["sue"],
+                    "text": (
+                        "Sue ist ein gutes Mädchen, aber viel zu nervös. Sie redet den ganzen Tag, "
+                        "wenn sie Angst hat – vielleicht hat sie gestern Abend etwas beobachtet."
+                    ),
+                },
+                "hidden_whispering": {
+                    "label": "Nach dem Flüstern in Anitas Zimmer fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {"type": "knowledge", "value": "ep1_overheard_piano_hint", "not": True},
+                        ],
+                    },
+                    "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer"],
+                    "text": (
+                        "Seit dem frühen Morgen höre ich gedämpfte Stimmen aus Anitas Zimmer, "
+                        "obwohl sie doch eigentlich allein sein müsste. Ich wollte nicht unhöflich hineinplatzen."
+                    ),
+                },
+                "hidden_whispering_after": {
+                    "label": "Maguy von dem belauschten Flüstern über das Klavier berichten",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_overheard_piano_hint"},
+                    "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer"],
+                    "text": (
+                        "Mein altes Klavier und eine Münze?! Was hat Anita nur mit all dem zu tun? "
+                        "Bitte gehen Sie der Sache nach, Monsieur Lange!"
+                    ),
+                },
+                "hidden_anita": {
+                    "label": "Nach Anita fragen",
+                    "hidden": True,
+                    "keywords": ["anita"],
+                    "text": (
+                        "Anita nimmt kein Blatt vor den Mund, besonders nicht über die Seeleute. "
+                        "Sie ist stur, aber im Grunde hat sie ein gutes Herz."
+                    ),
+                },
+                "hidden_bamboo_crew": {
+                    "label": "Nach der Besatzung der Bamboo fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
+                    "text": (
+                        "Diese Männer von der Bamboo sind mir unheimlich. Seit der Zyklon sie in die Bucht "
+                        "getrieben hat, schleichen sie um mein Haus, als würden sie etwas suchen."
+                    ),
+                },
+                "hidden_bamboo_crew_after": {
+                    "label": "Nach der Besatzung der Bamboo nach dem Einbruch fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
+                    "text": (
+                        "Dass Roy von der Bamboo es tatsächlich gewagt hat, in mein Haus einzubrechen! "
+                        "Diese ganze Mannschaft ist gemeingefährlich, Monsieur Lange."
+                    ),
+                },
+                "hidden_anton": {
+                    "label": "Nach Anton fragen",
+                    "hidden": True,
+                    "keywords": ["anton"],
+                    "text": (
+                        "Der Erste Offizier der Brisban? Ein ruhiger, verschlossener Mann. "
+                        "Er kommt kaum ins Gästehaus und bleibt lieber an Bord."
+                    ),
+                },
+                "hidden_juste": {
+                    "label": "Nach dem alten Fischer Juste fragen",
+                    "hidden": True,
+                    "keywords": ["juste", "fischer"],
+                    "text": (
+                        "Der alte Juste lebt schon ewig am Nordstrand. Er redet viel von bösen Omen, "
+                        "aber niemand kennt Maupiti und seine Gezeiten besser als er."
+                    ),
+                },
+                "hidden_brisban": {
+                    "label": "Nach der Jacht Brisban fragen",
+                    "hidden": True,
+                    "keywords": ["brisban", "jacht", "yacht"],
+                    "text": (
+                        "Die Brisban liegt unten am Pier. Ein stolzes Schiff – und eine Fügung Gottes, "
+                        "dass sie ausgerechnet einen Privatdetektiv an unsere Küste gebracht hat."
+                    ),
+                },
+                "hidden_guesthouse": {
+                    "label": "Nach dem Gästehaus und dem Salon fragen",
+                    "hidden": True,
+                    "keywords": ["gästehaus", "gaestehaus", "salon", "klavier", "pension"],
+                    "text": (
+                        "Dieses Haus ist mein Lebenswerk, Monsieur Lange. Ich halte streng auf Ordnung, "
+                        "aber seit gestern Nacht fühle ich mich selbst in meinem eigenen Salon nicht mehr sicher."
+                    ),
+                },
+                "hidden_cyclone": {
+                    "label": "Nach Zyklon Harry fragen",
+                    "hidden": True,
+                    "keywords": ["zyklon", "harry", "sturm", "unwetter"],
+                    "text": (
+                        "Zyklon Harry hat uns alle hier eingeschlossen. Die See ist noch immer unruhig, "
+                        "und ich fürchte, das Schlimmste liegt noch vor uns."
+                    ),
+                },
+                "hidden_jerome_japan": {
+                    "label": "Nach Jérômes eigentlicher Reise nach Japan fragen",
+                    "hidden": True,
+                    "keywords": ["jérôme", "jerome", "japan", "detektiv", "auftrag"],
+                    "text": (
+                        "Kapitän Bob sagte mir, Sie seien eigentlich auf dem Weg zu einem Fall nach Japan gewesen. "
+                        "Aber Gott hat Sie hierhergeführt – Marie braucht Ihre Hilfe jetzt mehr als jeder andere."
+                    ),
+                },
+                "hidden_bob_argument": {
+                    "label": "Nach dem Streit zwischen Bob und Marie fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_sue_bob_argument"},
+                    "keywords": ["streit", "krach", "eifersucht"],
+                    "text": (
+                        "Ja, ich habe gestern laute Stimmen gehört. Bob kann furchtbar eifersüchtig sein, "
+                        "aber ich glaube nicht, dass er Marie entführen würde."
+                    ),
+                },
+                "hidden_drugged_tea": {
+                    "label": "Nach dem betäubten Tee fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_clue_drugged_tea"},
+                    "keywords": ["kampfer", "ammoniak", "betäubt", "betaeubt", "gift", "schlafmittel"],
+                    "text": (
+                        "Barmherziger Gott – Kampfer und Ammoniak?! Ich habe ihr nur frischen Kräutertee "
+                        "aufgebrüht! Jemand im Haus muss etwas in die Tasse gemischt haben, als ich in der Küche war."
+                    ),
+                },
+                "hidden_pirates_legend": {
+                    "label": "Nach den alten Piratenlegenden von Maupiti fragen",
+                    "hidden": True,
+                    "keywords": ["piraten", "schatz", "brunnen", "höhle", "hoehle"],
+                    "text": (
+                        "Man erzählt sich auf der Insel alte Geschichten über Piraten, die am alten Brunnen "
+                        "und in den Küstenhöhlen Beute versteckt haben sollen. Aber das sind Legenden – "
+                        "fragen Sie Juste, wenn Sie mehr darüber wissen wollen."
+                    ),
+                },
+                "hidden_extortion_letter": {
+                    "label": "Nach Bobs Erpresserbrief fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_bob_told_disappearance"},
+                    "keywords": ["erpresserbrief", "erpressung", "lösegeld", "loesegeld"],
+                    "text": (
+                        "Ein Erpresserbrief?! Davon hat Bob mir nichts gesagt! "
+                        "Dann ist es kein Weglaufen – Marie wurde tatsächlich verschleppt!"
+                    ),
+                },
             }
         },
     },
@@ -99,6 +277,145 @@ NPCS: list[NPCData] = [
                         "Er konnte es nicht ertragen, wie andere Männer sie ansahen."
                     ),
                     "effect": {"type": "learn", "fact": "ep1_sue_bob_argument"},
+                },
+                "hidden_guesthouse": {
+                    "label": "Nach dem Gästehaus fragen",
+                    "hidden": True,
+                    "keywords": ["gästehaus", "gaestehaus", "salon", "maries zimmer"],
+                    "text": (
+                        "Normalerweise passiert hier auf Maupiti wochenlang gar nichts – "
+                        "und jetzt verschwindet Marie einfach aus ihrem Zimmer!"
+                    ),
+                },
+                "hidden_marie": {
+                    "label": "Nach Marie fragen",
+                    "hidden": True,
+                    "keywords": ["marie"],
+                    "text": (
+                        "Marie war immer sehr geheimnisvoll und hat viel Zeit allein in ihrem Zimmer verbracht. "
+                        "Alle Männer haben ihr nachgesehen – das hat Bob fast verrückt gemacht."
+                    ),
+                },
+                "hidden_bob": {
+                    "label": "Nach Kapitän Bob fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_bob_contradicted", "not": True},
+                    "keywords": ["bob", "kapitän bob", "kapitaen bob"],
+                    "text": (
+                        "Bob ist bis über beide Ohren in Marie verliebt, aber auch schrecklich besitzergreifend. "
+                        "Heute Morgen sieht er allerdings aus, als hätte er selbst kaum geschlafen."
+                    ),
+                },
+                "hidden_bob_after": {
+                    "label": "Nach Kapitän Bob fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_bob_contradicted"},
+                    "keywords": ["bob", "kapitän bob", "kapitaen bob"],
+                    "text": (
+                        "Na endlich hat Bob den Streit zugegeben! Wenn er jetzt mit Ihnen zusammenarbeitet, "
+                        "finden wir Marie hoffentlich bald."
+                    ),
+                },
+                "hidden_maguy": {
+                    "label": "Nach Maguy fragen",
+                    "hidden": True,
+                    "keywords": ["maguy", "wirtin", "chefin"],
+                    "text": (
+                        "Maguy passt auf uns auf wie eine strenge Klosterschwester. "
+                        "Wenn ihr etwas nicht passt, merkt man das sofort."
+                    ),
+                },
+                "hidden_anita": {
+                    "label": "Nach Anita fragen",
+                    "hidden": True,
+                    "keywords": ["anita"],
+                    "text": (
+                        "Anita ist meine beste Freundin! Sie regt sich ständig über Politik und reiche Männer auf, "
+                        "aber heute ist sie sogar für ihre Verhältnisse seltsam angespannt."
+                    ),
+                },
+                "hidden_lucie": {
+                    "label": "Nach Lucie fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_knows_lucie_left"},
+                    "keywords": ["lucie", "verschlossenes zimmer"],
+                    "text": (
+                        "Lucie hat vor ein paar Tagen ganz plötzlich ihre Sachen gepackt und ist abgereist. "
+                        "Ich fand das ziemlich seltsam, aber sie wollte niemandem sagen, wohin."
+                    ),
+                },
+                "hidden_bamboo_crew": {
+                    "label": "Nach der Besatzung der Bamboo fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute"],
+                    "text": (
+                        "Die Kerle von der Bamboo machen mir eine Gänsehaut! Besonders dieser Roy – "
+                        "er steht manchmal unten am Pier und starrt einfach nur zu unserem Haus herauf."
+                    ),
+                },
+                "hidden_bamboo_crew_after": {
+                    "label": "Nach der Besatzung der Bamboo nach dem Einbruch fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute"],
+                    "text": (
+                        "Ich habe es ja gewusst! Erst starrt dieser Roy nur zu uns herauf, und jetzt "
+                        "bricht er einfach in Maries Zimmer ein!"
+                    ),
+                },
+                "hidden_anton": {
+                    "label": "Nach Anton fragen",
+                    "hidden": True,
+                    "keywords": ["anton"],
+                    "text": (
+                        "Antons Namen habe ich kaum gehört. Er schleicht immer so still über den Pier, "
+                        "dass man ihn glatt übersieht."
+                    ),
+                },
+                "hidden_juste": {
+                    "label": "Nach Juste fragen",
+                    "hidden": True,
+                    "keywords": ["juste", "fischer"],
+                    "text": (
+                        "Der alte Fischer? Wenn man an seiner Hütte vorbeigeht, murmelt er immer irgendwas "
+                        "von Unglücksvögeln und Geistern."
+                    ),
+                },
+                "hidden_cyclone": {
+                    "label": "Nach Zyklon Harry fragen",
+                    "hidden": True,
+                    "keywords": ["zyklon", "harry", "sturm", "unwetter"],
+                    "text": (
+                        "Der Sturm war schrecklich! Die Fensterläden haben die ganze Nacht geklappert, "
+                        "ich habe kaum ein Auge zugetan."
+                    ),
+                },
+                "hidden_tea_clue": {
+                    "label": "Nach Maries Tee fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_tea_story"},
+                            {"type": "knowledge", "value": "ep1_clue_drugged_tea"},
+                        ],
+                    },
+                    "keywords": ["tee", "teetasse", "kampfer", "ammoniak", "betäubt", "betaeubt"],
+                    "text": (
+                        "Oh Gott! Jetzt wo Sie es sagen – gestern Abend habe ich jemanden kurz "
+                        "im Salon an der Theke herumstehen sehen, aber ich habe mir nichts dabei gedacht!"
+                    ),
+                },
+                "hidden_roy_breakin": {
+                    "label": "Nach dem Einbruch in Maries Zimmer fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
+                    "text": (
+                        "Jemand hat hier im Haus eine Scheibe eingeschlagen?! "
+                        "Ich habe es gewusst – diese fremden Seeleute bringen uns noch alle um!"
+                    ),
                 },
             }
         },
@@ -164,6 +481,158 @@ NPCS: list[NPCData] = [
                     ),
                     "effect": {"type": "learn", "fact": "ep1_bob_contradicted"},
                 },
+                "hidden_extortion_letter": {
+                    "label": "Nach dem Erpresserbrief fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_bob_told_disappearance"},
+                    "keywords": ["erpresserbrief", "erpressung", "brief", "lösegeld", "loesegeld"],
+                    "text": (
+                        "In dem Brief stand, ich solle stillhalten und zahlen, wenn ich Marie wiedersehen will. "
+                        "Jérôme, ich tue alles, was nötig ist – finden Sie sie einfach!"
+                    ),
+                },
+                "hidden_anton": {
+                    "label": "Nach Ihrem Ersten Offizier Anton fragen",
+                    "hidden": True,
+                    "keywords": ["anton", "offizier"],
+                    "text": (
+                        "Anton ist mein treuester Mann an Bord der Brisban. Wortkarg, aber zuverlässig – "
+                        "er hält das Schiff klar, während ich nach Marie suche."
+                    ),
+                },
+                "hidden_brisban": {
+                    "label": "Nach der Brisban fragen",
+                    "hidden": True,
+                    "keywords": ["brisban", "jacht", "yacht", "kajüte", "kajuete"],
+                    "text": (
+                        "Die Brisban ist mein ganzer Stolz. Eigentlich wollten wir Sie längst nach Japan bringen, "
+                        "bis uns Zyklon Harry in diese verdammte Bucht gezwungen hat."
+                    ),
+                },
+                "hidden_maguy": {
+                    "label": "Nach Maguy fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_reported_to_maguy", "not": True},
+                    "keywords": ["maguy", "wirtin"],
+                    "text": (
+                        "Maguy hat sich gut um Marie gekümmert, während ich auf See war. "
+                        "Ich vertraue ihr blind – sprechen Sie mit ihr im Salon."
+                    ),
+                },
+                "hidden_maguy_after": {
+                    "label": "Nach Maguy fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_reported_to_maguy"},
+                    "keywords": ["maguy", "wirtin"],
+                    "text": (
+                        "Gut, dass Sie Maguy über das Piratenbuch informiert haben, Jérôme. "
+                        "Sie hält im Salon die Stellung, während wir Roy im Auge behalten."
+                    ),
+                },
+                "hidden_sue": {
+                    "label": "Nach Sue fragen",
+                    "hidden": True,
+                    "keywords": ["sue"],
+                    "text": (
+                        "Sue ist eine nervöse Klatschbase, die aus jeder Mücke einen Elefanten macht. "
+                        "Nehmen Sie nicht alles für bare Münze, was sie erzählt."
+                    ),
+                },
+                "hidden_anita": {
+                    "label": "Nach Anita fragen",
+                    "hidden": True,
+                    "keywords": ["anita"],
+                    "text": (
+                        "Anita hat eine spitze Zunge und hasst jeden, der eine eigene Jacht besitzt. "
+                        "Mit ihr ist kein vernünftiges Wort zu reden."
+                    ),
+                },
+                "hidden_bamboo_bruce": {
+                    "label": "Nach Bruce und der Bamboo fragen",
+                    "hidden": True,
+                    "keywords": ["bamboo", "bruce", "kutter", "fischkutter"],
+                    "text": (
+                        "Dieser Bruce ist mir höchst verdächtig! Ein verrotteter Fischkutter taucht mitten "
+                        "im Sturm auf, und sein Kapitän verkriecht sich wie ein geschlagener Hund in seiner Kajüte."
+                    ),
+                },
+                "hidden_roy_chris": {
+                    "label": "Nach Roy und Chris fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "keywords": ["roy", "chris"],
+                    "text": (
+                        "Die Decksmänner der Bamboo? Chris wirkt nur verängstigt, aber diesen Roy "
+                        "habe ich schon öfter beobachtet, wie er vom Pier aus zu Maguys Haus hinüberspäht."
+                    ),
+                },
+                "hidden_roy_chris_after": {
+                    "label": "Nach Roy und Chris nach dem Einbruch fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "keywords": ["roy", "chris"],
+                    "text": (
+                        "Dieser verdammte Roy hat meine schlimmsten Befürchtungen bestätigt! "
+                        "Und Chris wusste bestimmt mehr, als er zugibt."
+                    ),
+                },
+                "hidden_juste": {
+                    "label": "Nach dem alten Fischer Juste fragen",
+                    "hidden": True,
+                    "keywords": ["juste", "fischer"],
+                    "text": (
+                        "Ein abergläubischer alter Mann am Strand. Ich habe jetzt wirklich keinen Kopf "
+                        "für seine Geistergeschichten."
+                    ),
+                },
+                "hidden_cyclone": {
+                    "label": "Nach Zyklon Harry fragen",
+                    "hidden": True,
+                    "keywords": ["zyklon", "harry", "sturm", "unwetter"],
+                    "text": (
+                        "Zyklon Harry hat unseren Kurs zerstört und uns auf diesem Felsen festgenagelt. "
+                        "Und als wäre das nicht genug, verschwindet ausgerechnet jetzt meine Marie!"
+                    ),
+                },
+                "hidden_jerome_payment": {
+                    "label": "Nach der Weiterfahrt nach Japan und der Bezahlung fragen",
+                    "hidden": True,
+                    "keywords": ["jérôme", "jerome", "japan", "auftrag", "bezahlung", "geld"],
+                    "text": (
+                        "Japan muss warten, Jérôme! Retten Sie Marie, und ich sorge dafür, "
+                        "dass sich Ihre Mühe fürstlich auszahlt."
+                    ),
+                },
+                "hidden_drugged_tea": {
+                    "label": "Bob vom betäubten Tee erzählen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_clue_drugged_tea"},
+                    "keywords": ["tee", "teetasse", "kampfer", "ammoniak", "betäubt", "betaeubt"],
+                    "text": (
+                        "Betäubt?! Verflucht noch mal! Jemand hat sie direkt unter Maguys Dach "
+                        "außer Gefecht gesetzt – wir dürfen keine Sekunde mehr verlieren!"
+                    ),
+                },
+                "hidden_jewel_box": {
+                    "label": "Bob nach dem Schmuckkästchen hinter dem Aquarium fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_clue_jewel_box"},
+                    "keywords": ["schmuckkästchen", "schmuckkaestchen", "kästchen", "kaestchen", "aquarium"],
+                    "text": (
+                        "Ein verstecktes Kästchen hinter dem Aquarium? Ich wusste, dass Marie Schmuck besaß, "
+                        "aber warum sollte sie es dort verbergen?"
+                    ),
+                },
+                "hidden_roy_breakin": {
+                    "label": "Bob von Roys Einbruch erzählen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
+                    "text": (
+                        "Dieser Bastard Roy ist in Maries Zimmer eingebrochen?! "
+                        "Wenn ich den Kerl in die Finger bekomme, lernt er mich kennen!"
+                    ),
+                },
             }
         },
     },
@@ -195,6 +664,119 @@ NPCS: list[NPCData] = [
                     "label": "Nach Bruce und der Bamboo fragen",
                     "text": "Unser Laderaum ist beschädigt, und Bruce ist völlig am Ende. Irgendetwas stimmt hier nicht.",
                     "effect": {"type": "learn", "fact": "ep1_chris_bruce_nervous"},
+                },
+                "hidden_roy": {
+                    "label": "Nach Roy fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "keywords": ["roy"],
+                    "text": (
+                        "Reden Sie nicht zu laut über Roy. Der Kerl ist kein normaler Seemann – "
+                        "eiskalte Augen, und er starrt ständig zu Maguys Gästehaus hinüber."
+                    ),
+                },
+                "hidden_roy_after": {
+                    "label": "Nach Roy nach dem Einbruch fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "keywords": ["roy"],
+                    "text": (
+                        "Jetzt sehen Sie selbst, wozu Roy fähig ist. Halten Sie Abstand von ihm, "
+                        "Monsieur Lange – der Mann schreckt vor nichts zurück."
+                    ),
+                },
+                "hidden_bamboo": {
+                    "label": "Nach der Bamboo und dem Laderaum fragen",
+                    "hidden": True,
+                    "keywords": ["bamboo", "laderaum", "fracht", "fischkutter"],
+                    "text": (
+                        "Angeblich ist der Laderaum durch den Sturm beschädigt, aber Bruce lässt keinen "
+                        "von uns in die Nähe der Luke. Irgendetwas verheimlicht er dort unten."
+                    ),
+                },
+                "hidden_bob_brisban": {
+                    "label": "Nach Kapitän Bob, Anton und der Brisban fragen",
+                    "hidden": True,
+                    "keywords": ["bob", "brisban", "jacht", "yacht", "anton"],
+                    "text": (
+                        "Die feinen Herren von der Jacht nebenan. Kapitän Bob läuft seit dem Morgen "
+                        "wie ein eingesperrter Tiger über den Pier."
+                    ),
+                },
+                "hidden_marie": {
+                    "label": "Nach Marie und ihrem Verschwinden fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_clue_drugged_tea", "not": True},
+                    "keywords": ["marie", "verschwinden"],
+                    "text": (
+                        "Ich habe sie nur von Weitem gesehen. Aber mir ist aufgefallen, dass Roy "
+                        "gestern ziemlich neugierige Fragen über die Gäste bei Maguy gestellt hat."
+                    ),
+                },
+                "hidden_marie_after": {
+                    "label": "Nach Marie und dem Betäubungsmittel fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_clue_drugged_tea"},
+                    "keywords": ["marie", "verschwinden"],
+                    "text": (
+                        "Man hat ihr etwas in den Tee gemischt? Verdammt... das trägt genau "
+                        "Roys Handschrift: lautlos, kaltblütig und ohne Skrupel."
+                    ),
+                },
+                "hidden_maguy_house": {
+                    "label": "Nach Maguys Haus fragen",
+                    "hidden": True,
+                    "keywords": ["maguy", "gästehaus", "gaestehaus", "salon", "geräusche", "geraeusche"],
+                    "text": (
+                        "Ich halte mich von den Häusern fern, aber letzte Nacht habe ich in der Nähe "
+                        "von Maguys Grundstück seltsame Geräusche gehört. Wollte keinen Ärger."
+                    ),
+                },
+                "hidden_pier": {
+                    "label": "Nach dem Pier fragen",
+                    "hidden": True,
+                    "keywords": ["pier", "anlegestelle", "hafen", "bucht"],
+                    "text": (
+                        "Hier am Pier sieht man alles, was in der Bucht passiert. "
+                        "Nach Einbruch der Dunkelheit sollte man hier allerdings die Augen offen halten."
+                    ),
+                },
+                "hidden_juste": {
+                    "label": "Nach dem Fischer Juste fragen",
+                    "hidden": True,
+                    "keywords": ["juste", "fischer", "strand"],
+                    "text": (
+                        "Der alte Fischer vom Nordstrand? Er macht einen weiten Bogen um die Bamboo, "
+                        "als würde auf unserem Schiff ein Fluch liegen."
+                    ),
+                },
+                "hidden_cyclone": {
+                    "label": "Nach Zyklon Harry fragen",
+                    "hidden": True,
+                    "keywords": ["zyklon", "harry", "sturm", "unwetter"],
+                    "text": (
+                        "Selbst als der Zyklon am schlimmsten tobte, ist Bruce keinen Schritt aus seiner "
+                        "Kajüte gekommen. Ein Kapitän, der sein Schiff im Sturm meidet – das ist nicht normal."
+                    ),
+                },
+                "hidden_smoking": {
+                    "label": "Nach Zigaretten und Feuer fragen",
+                    "hidden": True,
+                    "keywords": ["feuer", "zigarette", "rauchen", "tabak"],
+                    "text": (
+                        "Auf diesem Kahn braucht man starke Nerven – und reichlich Tabak. "
+                        "Schade, dass meine Streichhölzer langsam feucht werden."
+                    ),
+                },
+                "hidden_roy_breakin": {
+                    "label": "Nach Roys Einbruch bei Maguy fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
+                    "text": (
+                        "Ich wusste, dass Roy etwas ausheckt! Wenn er jetzt sogar Scheiben einschlägt, "
+                        "ist ihm jedes Mittel recht."
+                    ),
                 },
             }
         },
@@ -236,6 +818,132 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Monsieur Lange. Genießen Sie die Insel?",
                 "default": "Ich kümmere mich um meine eigenen Angelegenheiten.",
+                "hidden_marie": {
+                    "label": "Nach Marie fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_saw_roy_breakin", "not": True},
+                    "keywords": ["marie", "verschwinden", "maries zimmer"],
+                    "text": (
+                        "Eine bedauerliche Geschichte, wie man hört. Aber ich kenne die Dame nicht – "
+                        "auf so einer kleinen Insel verbreitet sich Klatsch eben schneller als der Wind."
+                    ),
+                },
+                "hidden_marie_after": {
+                    "label": "Roy nach Maries Zimmer fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_saw_roy_breakin"},
+                    "keywords": ["marie", "verschwinden", "maries zimmer"],
+                    "text": (
+                        "Sie stellen zu viele Fragen über diese Frau, Monsieur Lange. "
+                        "Kümmern Sie sich um Ihre Rückfahrt, solange Sie noch können."
+                    ),
+                },
+                "hidden_bruce": {
+                    "label": "Nach Kapitän Bruce fragen",
+                    "hidden": True,
+                    "keywords": ["bruce", "kapitän bruce", "kapitaen bruce"],
+                    "text": (
+                        "Bruce ist überarbeitet und hat schlechte Nerven. Ein paar Tage Ruhe in der Bucht "
+                        "werden ihm guttun."
+                    ),
+                },
+                "hidden_chris": {
+                    "label": "Nach Chris fragen",
+                    "hidden": True,
+                    "keywords": ["chris"],
+                    "text": (
+                        "Chris raucht zu viel und sieht überall Gespenster. "
+                        "Glauben Sie nicht alles, was er vor sich hin brummt."
+                    ),
+                },
+                "hidden_bamboo": {
+                    "label": "Nach der Bamboo und dem Laderaum fragen",
+                    "hidden": True,
+                    "keywords": ["bamboo", "laderaum", "fischkutter"],
+                    "text": (
+                        "Wir sind nur ein bescheidener Fischkutter mit Sturmschäden. "
+                        "Sobald der Rumpf geflickt ist, stechen wir wieder in See."
+                    ),
+                },
+                "hidden_bob_brisban": {
+                    "label": "Nach Bob, Anton und der Brisban fragen",
+                    "hidden": True,
+                    "keywords": ["bob", "brisban", "anton", "jacht", "yacht"],
+                    "text": (
+                        "Reiche Jachtbesitzer bringen immer Dramen mit sich. "
+                        "Mich interessiert nicht, was auf der Brisban vorgeht."
+                    ),
+                },
+                "hidden_maguy_house": {
+                    "label": "Nach Maguys Gästehaus fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_saw_roy_breakin", "not": True},
+                    "keywords": ["maguy", "gästehaus", "gaestehaus", "salon", "anita", "sue"],
+                    "text": (
+                        "Ich meide solche Pensionen. Zu viele neugierige Blicke und zu viel Gerede."
+                    ),
+                },
+                "hidden_maguy_house_after": {
+                    "label": "Roy nach Maguys Gästehaus fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_saw_roy_breakin"},
+                    "keywords": ["maguy", "gästehaus", "gaestehaus", "salon", "anita", "sue"],
+                    "text": (
+                        "Das Gästehaus? Ein Ort voller unvorsichtiger Leute, Monsieur Lange. "
+                        "Mehr gibt es dazu nicht zu sagen."
+                    ),
+                },
+                "hidden_confront_witnessed": {
+                    "label": "Roy mit dem beobachteten Einbruch konfrontieren",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_saw_roy_breakin"},
+                    "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
+                    "text": (
+                        "Sie haben gute Augen, Detektiv – oder eine zu blühende Fantasie. "
+                        "Passen Sie auf, dass Ihre Neugier Sie auf dieser Insel nicht in Schwierigkeiten bringt."
+                    ),
+                },
+                "hidden_confront_rumor": {
+                    "label": "Roy auf den Einbruch in Maries Zimmer ansprechen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                            {"type": "knowledge", "value": "ep1_saw_roy_breakin", "not": True},
+                        ],
+                    },
+                    "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
+                    "text": (
+                        "Ein Einbruch bei Maguy? Klingt nach Ärger – aber ich war die ganze Zeit "
+                        "hier unten und habe damit nichts zu schaffen."
+                    ),
+                },
+                "hidden_pirates": {
+                    "label": "Nach Piraten und Schmuggel fragen",
+                    "hidden": True,
+                    "keywords": ["piraten", "schmuggel", "schatz", "code"],
+                    "text": (
+                        "Piratengeschichten? Das ist etwas für Touristen und alte Fischer, Monsieur Lange, "
+                        "nicht für Männer meines Schlags."
+                    ),
+                },
+                "hidden_cyclone": {
+                    "label": "Nach Zyklon Harry fragen",
+                    "hidden": True,
+                    "keywords": ["zyklon", "harry", "sturm", "unwetter"],
+                    "text": (
+                        "Eine lästige Verzögerung, weiter nichts. Selbst der stärkste Sturm legt sich irgendwann."
+                    ),
+                },
+                "hidden_juste": {
+                    "label": "Nach dem Fischer Juste fragen",
+                    "hidden": True,
+                    "keywords": ["juste", "fischer"],
+                    "text": (
+                        "Alte Männer auf kleinen Inseln erzählen gern Schauermärchen, um sich wichtig zu machen."
+                    ),
+                },
             }
         },
     },
@@ -256,6 +964,126 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Was wollen Sie hier drin, Detektiv?",
                 "default": "Die Seeleute der Bamboo führen etwas im Schilde.",
+                "hidden_sue": {
+                    "label": "Nach Sue fragen",
+                    "hidden": True,
+                    "keywords": ["sue"],
+                    "text": (
+                        "Sue ist meine Freundin, also lassen Sie sie aus Ihren Verhören heraus! "
+                        "Sie ist ohnehin schon mit den Nerven am Ende."
+                    ),
+                },
+                "hidden_maguy": {
+                    "label": "Nach Maguy fragen",
+                    "hidden": True,
+                    "keywords": ["maguy", "wirtin"],
+                    "text": (
+                        "Maguy schuftet hier Tag und Nacht, aber sie ist viel zu gutgläubig, "
+                        "was die Männer unten am Hafen angeht."
+                    ),
+                },
+                "hidden_marie": {
+                    "label": "Nach Marie fragen",
+                    "hidden": True,
+                    "keywords": ["marie", "verschwinden"],
+                    "text": (
+                        "Marie hat kaum mit jemandem gesprochen. Aber niemand verschwindet einfach "
+                        "durch ein zersplittertes Fenster, ohne dass jemand nachgeholfen hat."
+                    ),
+                },
+                "hidden_bob_brisban": {
+                    "label": "Nach Bob, Anton und der Brisban fragen",
+                    "hidden": True,
+                    "keywords": ["bob", "brisban", "anton", "jacht", "yacht"],
+                    "text": (
+                        "Diese reichen Jachtbesitzer glauben, mit Geld könnten sie alles kaufen – "
+                        "sogar die Wahrheit. Fragen Sie Bob doch mal, warum er sich gestern so aufgeführt hat!"
+                    ),
+                },
+                "hidden_bamboo_sailors": {
+                    "label": "Nach den Seeleuten der Bamboo fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
+                    "text": (
+                        "Ich habe diesen Roy gestern am Garten vorbeischleichen sehen. "
+                        "Die ganze Mannschaft der Bamboo ist mir zuwider!"
+                    ),
+                },
+                "hidden_bamboo_sailors_after": {
+                    "label": "Nach den Seeleuten der Bamboo nach dem Einbruch fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
+                    "text": (
+                        "Ich habe es doch gewusst! Erst schleicht dieser Roy um den Garten, und jetzt "
+                        "bricht er hier ein! Werfen Sie diese Verbrecher endlich von der Insel!"
+                    ),
+                },
+                "hidden_lucie": {
+                    "label": "Nach Lucie fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_knows_lucie_left"},
+                    "keywords": ["lucie", "verschlossenes zimmer"],
+                    "text": (
+                        "Lucie hatte plötzlich furchtbare Eile abzureisen. "
+                        "In diesem Haus hat doch jeder irgendetwas zu verbergen."
+                    ),
+                },
+                "hidden_whispering": {
+                    "label": "Nach dem Flüstern in Anitas Zimmer fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {"type": "knowledge", "value": "ep1_overheard_piano_hint", "not": True},
+                        ],
+                    },
+                    "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer"],
+                    "text": (
+                        "Was geht es Sie an, ob in meinem Zimmer gesprochen wird?! "
+                        "Detektiv hin oder her – hören Sie auf, an fremden Türen zu lauschen!"
+                    ),
+                },
+                "hidden_whispering_after": {
+                    "label": "Anita auf die belauschten Worte über Münze und Klavier ansprechen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_overheard_piano_hint"},
+                    "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer", "münze", "muenze", "klavier"],
+                    "text": (
+                        "Sie... Sie haben gelauscht?! Halten Sie sich aus meinen Angelegenheiten heraus, "
+                        "Monsieur Lange, und fassen Sie das Klavier nicht an, wenn Sie keinen Ärger wollen!"
+                    ),
+                },
+                "hidden_cyclone": {
+                    "label": "Nach Zyklon Harry fragen",
+                    "hidden": True,
+                    "keywords": ["zyklon", "harry", "sturm", "unwetter"],
+                    "text": (
+                        "Der Sturm hält uns hier alle wie in einem Käfig fest – "
+                        "zusammen mit diesen zwielichtigen Kerlen vom Pier."
+                    ),
+                },
+                "hidden_juste": {
+                    "label": "Nach dem Fischer Juste fragen",
+                    "hidden": True,
+                    "keywords": ["juste", "fischer"],
+                    "text": (
+                        "Juste ist einer der wenigen ehrlichen Menschen auf dieser Insel, "
+                        "auch wenn er manchmal in Rätseln spricht."
+                    ),
+                },
+                "hidden_drugged_tea": {
+                    "label": "Nach Maries betäubtem Tee fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_clue_drugged_tea"},
+                    "keywords": ["tee", "teetasse", "kampfer", "ammoniak", "betäubt", "betaeubt"],
+                    "text": (
+                        "Betäubt im eigenen Salon? Wenn jemand so skrupellos vorgeht, "
+                        "dann ist hier niemand mehr sicher!"
+                    ),
+                },
             }
         },
     },
@@ -276,6 +1104,108 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Tag, Monsieur Lange.",
                 "default": "Ich war gestern auf Wache. Mehr sage ich nicht.",
+                "hidden_bob": {
+                    "label": "Nach Kapitän Bob fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_bob_contradicted", "not": True},
+                    "keywords": ["bob", "kapitän bob", "kapitaen bob"],
+                    "text": (
+                        "Kapitän Bob ist ein guter Seemann, aber wenn es um Marie geht, "
+                        "verliert er leicht die Beherrschung."
+                    ),
+                },
+                "hidden_bob_after": {
+                    "label": "Nach Kapitän Bob fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_bob_contradicted"},
+                    "keywords": ["bob", "kapitän bob", "kapitaen bob"],
+                    "text": (
+                        "Gut, dass Bob Ihnen gegenüber reinen Tisch gemacht hat. "
+                        "Wenn es darauf ankommt, steht er seinen Mann."
+                    ),
+                },
+                "hidden_marie": {
+                    "label": "Nach Marie fragen",
+                    "hidden": True,
+                    "keywords": ["marie", "verschwinden"],
+                    "text": (
+                        "Ich halte mich aus Landgeschichten heraus. Aber gestern Abend war Bob "
+                        "jedenfalls völlig aufgelöst."
+                    ),
+                },
+                "hidden_brisban": {
+                    "label": "Nach der Brisban und der Wache fragen",
+                    "hidden": True,
+                    "keywords": ["brisban", "jacht", "yacht", "wache"],
+                    "text": (
+                        "Die Brisban hat den Zyklon ohne Schaden überstanden. "
+                        "Ich habe die ganze Nacht Wache geschoben, wie es sich gehört."
+                    ),
+                },
+                "hidden_bamboo_crew": {
+                    "label": "Nach der Bamboo und ihrer Besatzung fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "keywords": ["bamboo", "bruce", "roy", "chris", "fischkutter"],
+                    "text": (
+                        "Ein merkwürdiger Kutter. Die Crew bewacht ihren Laderaum, "
+                        "als lägen dort Goldbarren statt Fischen."
+                    ),
+                },
+                "hidden_bamboo_crew_after": {
+                    "label": "Nach der Bamboo und Roys Einbruch fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "keywords": ["bamboo", "bruce", "roy", "chris", "fischkutter"],
+                    "text": (
+                        "Ich wusste, dass mit diesem Kutter etwas faul ist. "
+                        "Normale Fischer brechen nicht in Gästehäuser ein."
+                    ),
+                },
+                "hidden_night_watch": {
+                    "label": "Nach Beobachtungen in der letzten Nacht fragen",
+                    "hidden": True,
+                    "keywords": ["nacht", "gestern", "pier", "schritte"],
+                    "text": (
+                        "Spät in der Nacht huschte eine Gestalt vom Pier Richtung Gästehaus. "
+                        "Es war zu dunkel, um ein Gesicht zu erkennen, aber es war keiner von der Brisban."
+                    ),
+                },
+                "hidden_maguy_house": {
+                    "label": "Nach Maguys Gästehaus fragen",
+                    "hidden": True,
+                    "keywords": ["maguy", "gästehaus", "gaestehaus", "salon", "sue", "anita"],
+                    "text": (
+                        "Ich bleibe lieber an Bord. In Pensionen wird mir zu viel geredet."
+                    ),
+                },
+                "hidden_cyclone": {
+                    "label": "Nach Zyklon Harry fragen",
+                    "hidden": True,
+                    "keywords": ["zyklon", "harry", "sturm", "unwetter"],
+                    "text": (
+                        "Ein schwerer Zyklon. Ohne ihn wären wir längst auf dem offenen Meer Richtung Japan."
+                    ),
+                },
+                "hidden_jerome_japan": {
+                    "label": "Nach Jérôme und der Fahrt nach Japan fragen",
+                    "hidden": True,
+                    "keywords": ["jérôme", "jerome", "japan", "auftrag"],
+                    "text": (
+                        "Ich weiß, dass Sie Detektiv sind, Monsieur Lange. "
+                        "Sieht aus, als hätte die Arbeit Sie schon vor Japan eingeholt."
+                    ),
+                },
+                "hidden_bob_argument": {
+                    "label": "Nach dem Streit zwischen Bob und Marie fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_sue_bob_argument"},
+                    "keywords": ["streit", "krach", "eifersucht"],
+                    "text": (
+                        "Ja, die beiden haben gestritten. Eifersucht eben – aber Bob würde "
+                        "seiner eigenen Geliebten nichts antun."
+                    ),
+                },
             }
         },
     },
@@ -296,6 +1226,90 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Verschwinden Sie von meinem Deck!",
                 "default": "Ich habe Kopfschmerzen, lassen Sie mich in Ruhe.",
+                "hidden_bamboo_hold": {
+                    "label": "Nach der Bamboo und dem Laderaum fragen",
+                    "hidden": True,
+                    "keywords": ["bamboo", "laderaum", "fracht", "schaden", "fischkutter"],
+                    "text": (
+                        "Der Sturm hat unseren Laderaum aufgerissen, verdammt noch mal! "
+                        "Und Sie haben da unten nichts verloren – bleiben Sie von meiner Luke weg!"
+                    ),
+                },
+                "hidden_roy": {
+                    "label": "Nach Roy fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "keywords": ["roy"],
+                    "text": (
+                        "Roy macht seine Arbeit und hält den Mund. Das sollten Sie sich mal abgucken!"
+                    ),
+                },
+                "hidden_roy_after": {
+                    "label": "Nach Roy nach dem Einbruch fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "keywords": ["roy"],
+                    "text": (
+                        "Was Roy an Land treibt, geht mich nichts an! "
+                        "Schieben Sie mir nicht seine Dummheiten in die Schuhe!"
+                    ),
+                },
+                "hidden_chris": {
+                    "label": "Nach Chris fragen",
+                    "hidden": True,
+                    "keywords": ["chris"],
+                    "text": (
+                        "Chris qualmt wie ein Schlot und redet zu viel, wenn ihm langweilig ist. "
+                        "Hören Sie nicht auf sein Geschwätz."
+                    ),
+                },
+                "hidden_cabin_isolation": {
+                    "label": "Nach Bruces Rückzug in seine Kajüte fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_chris_bruce_nervous"},
+                    "keywords": ["kajüte", "kajuete", "kopfschmerzen", "schlaf"],
+                    "text": (
+                        "Wenn ich zwei Tage lang in meiner eigenen Kajüte bleibe, geht das "
+                        "weder Chris noch irgendeinen Schnüffler etwas an!"
+                    ),
+                },
+                "hidden_marie": {
+                    "label": "Nach Marie und Maguys Gästehaus fragen",
+                    "hidden": True,
+                    "keywords": ["marie", "verschwinden", "gästehaus", "gaestehaus", "maguy"],
+                    "text": (
+                        "Ich kenne keine Marie und war nicht in diesem Gästehaus! "
+                        "Ich habe genug eigene Probleme an Bord."
+                    ),
+                },
+                "hidden_bob_brisban": {
+                    "label": "Nach Kapitän Bob und der Brisban fragen",
+                    "hidden": True,
+                    "keywords": ["bob", "brisban", "anton", "jacht", "yacht"],
+                    "text": (
+                        "Dieser schnöselige Jachtkapitän soll sich um seinen eigenen Kahn kümmern "
+                        "und meine Mannschaft in Frieden lassen!"
+                    ),
+                },
+                "hidden_cyclone": {
+                    "label": "Nach Zyklon Harry fragen",
+                    "hidden": True,
+                    "keywords": ["zyklon", "harry", "sturm", "unwetter"],
+                    "text": (
+                        "Verfluchter Zyklon Harry! Ohne dieses Unwetter wären wir nie "
+                        "in dieser gottverlassenen Bucht gelandet."
+                    ),
+                },
+                "hidden_pirates_book": {
+                    "label": "Bruce auf Piraten und Schmuggel ansprechen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_found_pirates_book"},
+                    "keywords": ["piraten", "schmuggel", "piratenbuch"],
+                    "text": (
+                        "Was für ein Unsinn! Scheren Sie sich mit Ihren Piratenmärchen "
+                        "zum Teufel, Detektiv!"
+                    ),
+                },
             }
         },
     },
@@ -316,6 +1330,90 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Der Sturm hat böse Dinge an den Strand gespült, Monsieur.",
                 "default": "Ich bleibe bei meinen Netzen.",
+                "hidden_cyclone": {
+                    "label": "Nach Zyklon Harry fragen",
+                    "hidden": True,
+                    "keywords": ["zyklon", "harry", "sturm", "unwetter", "sturmflut"],
+                    "text": (
+                        "Zyklon Harry war kein gewöhnlicher Sturm, Monsieur. Er hat das alte Unglück "
+                        "vom Meeresgrund aufgewühlt und fremde Schatten in unsere Bucht gespült."
+                    ),
+                },
+                "hidden_marie": {
+                    "label": "Nach Marie fragen",
+                    "hidden": True,
+                    "keywords": ["marie", "verschwinden"],
+                    "text": (
+                        "Die junge Frau bei Maguy? Sie trug ein schweres Geheimnis mit sich herum. "
+                        "Der Vogel des Unglücks hat gestern Abend dreimal über dem Haus geschrien."
+                    ),
+                },
+                "hidden_maguy": {
+                    "label": "Nach Maguy fragen",
+                    "hidden": True,
+                    "keywords": ["maguy", "gästehaus", "gaestehaus"],
+                    "text": (
+                        "Maguy ist eine fromme Frau, aber Gebete allein halten die Gier "
+                        "fremder Männer nicht von ihrer Schwelle fern."
+                    ),
+                },
+                "hidden_sailors": {
+                    "label": "Nach den Schiffen und Seeleuten fragen",
+                    "hidden": True,
+                    "keywords": ["bamboo", "brisban", "seeleute", "bob", "bruce", "roy", "chris"],
+                    "text": (
+                        "Ich traue keinem der Fremden von den Schiffen. Besonders jene vom Fischkutter "
+                        "haben Kälte in den Augen, die nichts Gutes verheißt."
+                    ),
+                },
+                "hidden_beaches": {
+                    "label": "Nach den Stränden und dem Gezeitenteich fragen",
+                    "hidden": True,
+                    "keywords": ["strand", "nordstrand", "südstrand", "suedstrand", "gezeitenteich", "teich", "meer", "bucht"],
+                    "text": (
+                        "Ich kenne jeden Stein zwischen Nordstrand, Südstrand und dem Gezeitenteich. "
+                        "Nach einem Zyklon spuckt die Flut Dinge aus, die besser verborgen geblieben wären."
+                    ),
+                },
+                "hidden_pirates_book": {
+                    "label": "Juste das Piratenbuch erwähnen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_found_pirates_book"},
+                    "keywords": ["piratenbuch", "buch die piraten", "die piraten"],
+                    "text": (
+                        "Verflucht sei dieses Buch! Es hat schon früher Unglück über jeden gebracht, "
+                        "der versucht hat, das Geheimnis des Brunnens zu lüften."
+                    ),
+                },
+                "hidden_well_pirates": {
+                    "label": "Nach dem alten Brunnen und den Piraten fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_found_pirates_book", "not": True},
+                    "keywords": ["brunnen", "piraten", "höhle", "hoehle", "schatz", "münze", "muenze"],
+                    "text": (
+                        "Die Alten erzählen, dass Piraten einst ihre Beute tief unter dem alten Brunnen "
+                        "und in den Höhlen verborgen haben. Wer nach diesem Gold gräbt, weckt den Fluch der Insel."
+                    ),
+                },
+                "hidden_well_pirates_after": {
+                    "label": "Nach dem alten Brunnen und dem Piratenbuch fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep1_found_pirates_book"},
+                    "keywords": ["brunnen", "piraten", "höhle", "hoehle", "schatz", "münze", "muenze"],
+                    "text": (
+                        "Jetzt, da das alte Piratenbuch wieder aufgetaucht ist, wird der Fluch des Brunnens "
+                        "erwachen, Monsieur! Hüten Sie sich vor den Tiefen unter der Erde."
+                    ),
+                },
+                "hidden_hut": {
+                    "label": "Nach Justes Hütte und seinen Netzen fragen",
+                    "hidden": True,
+                    "keywords": ["hütte", "huette", "netze", "fisch", "vogel"],
+                    "text": (
+                        "Meine Hütte ist schlicht, aber sie steht fest im Wind. "
+                        "Ich flicke meine Netze und warte, bis die Fremden wieder verschwinden."
+                    ),
+                },
             }
         },
     },

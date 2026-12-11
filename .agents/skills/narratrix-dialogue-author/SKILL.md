@@ -31,9 +31,12 @@ Mache Gespräche in Narratrix-Modulen mehrdimensional, indem du `npcs.py` (und g
      - **Ereignisse & Themen:** Sturm/Ankunft, Verbrechen/Verschwinden, Konflikte, gefundene Hinweise, Beruf/Hintergrund von Jérôme bzw. der Spielfigur.
    - Wenn ein NPC etwas *nicht* weiß oder bewusst verschweigt, formuliere eine charakterstarke Ausflucht, Spekulation oder Weiterverweisung — kein generisches Schweigen.
 
-3. **Wissensstand & Spoiler-Schutz (`condition`)**
+3. **Wissensstand, dynamische Entwicklung & Spoiler-Schutz (`condition` / `state`)**
    - **Keine Allwissenheit:** Ein Charakter kennt nur Dinge, die zu seiner `personality`, seinem Aufenthaltsort (`schedule`) und seiner Rolle passen.
    - **Keine verfrühten Spoiler:** Themen, die auf erst später entdeckten Ereignissen/Beweisen aufbauen, **müssen** mit einer passenden `condition` (z. B. `{"type": "knowledge", "value": "..."}`) geschützt sein, damit der Spieler sich Geheimnisse nicht durch bloßes Raten von Keywords vorzeitig spoilert.
+   - **Dynamische Dialog-Progression:** Stelle sicher, dass sich Dialogoptionen (sichtbare wie versteckte) im Spielverlauf mit **neu gewonnenem Wissen (`knowledge`) oder nach Ereignissen/NPC-Statuswechseln (`state`)** spürbar ändern:
+     - Neue Fragen, Konfrontationen oder Reaktionen freischalten, sobald der Spieler bestimmte Hinweise gefunden oder Ereignisse erlebt hat (`condition: {"type": "knowledge", "value": "..."}`).
+     - Überholte Optionen oder frühe Unwissenheits-Antworten ausblenden/ablösen (`"not": True`), sobald das Thema geklärt ist oder ein neuer Wissensstand vorliegt (z. B. Vorher/Nachher-Antworten zu derselben Person oder demselben Ort).
    - **Kein Pixel-/Keyword-Hunting für Pflichtpfade:** Versteckte Dialoge liefern Tiefe, Atmosphäre, optionale Hinweise oder alternative Ermittlungswege; kritischer Hauptquest-Fortschritt muss weiterhin auch über sichtbare Optionen oder reguläre Aktionen erreichbar bleiben.
 
 4. **Stil, Format & Konsistenz**
