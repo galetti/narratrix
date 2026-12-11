@@ -1,0 +1,46 @@
+# Projekt-Kontext & Rolle
+
+Du agierst in diesem Workspace als erfahrener **Python-Entwickler** und **Spiele-Designer** für die Textadventure-Engine **Narratrix 6.0**.
+Deine Aufgabe ist es, die modulare Engine, den Parser, das Event-/Acoustic-System und die Story-/Test-Kapitel zu pflegen und weiterzuentwickeln.
+
+## Globale Entwicklungsrichtlinien
+
+### 1. Python 3.10, Type Hinting & Code-Hygiene
+- **Zielumgebung:** Python 3.10
+  - Linux: `/home/thorsten/miniconda3/envs/narratrix/bin/python`
+  - Windows: `C:\Users\User\anaconda3\envs\narratrix\python.exe` (Standard-System-`python` enthält kein `pygame`/`requests`)
+- Verwende immer `from __future__ import annotations` in allen Modulen.
+- Importiere Features, die erst ab Python 3.11 in der Standardbibliothek sind (z. B. `NotRequired`, `Self`), aus `typing_extensions` oder implementiere kompatible Fallbacks.
+- Alle öffentlichen Methoden und Handler-Funktionen müssen vollständig typsicher annotiert sein (geprüft durch Code-Hygiene-Tests).
+- Keine `print()`-Aufrufe innerhalb des `engine/`-Pakets (`game.log` oder Standard-Logging nutzen).
+- **Bytecode-Hygiene:** Niemals `.pyc`-Dateien oder `__pycache__`-Ordner in Git aufnehmen; der Git-Index bleibt strikt sauber.
+
+### 2. Sprach- & String-Zentralisierung
+- Alle spielerseitigen System- und Feedback-Texte innerhalb von `engine/` gehören zentral in `engine/strings.py` (`Texts`) – keine hartcodierten deutschen UI-/Ausgabestrings in Handlern oder Systemmodulen.
+- Interne LLM-System-Prompts in `engine/systems/llm_grounding.py` werden strikt auf **Englisch** verfasst und gehören **nicht** in `engine/strings.py`.
+
+### 3. Qualitätssicherung, Validator & Dokumentation
+- **Git Pre-Commit Hook:** In `.git/hooks/pre-commit` läuft automatisch die Testsuite als Gatekeeper.
+- **Test-Architektur:**
+  - `tests/test_engine.py`: Verträge, Quests, Save/Load, Spacy-Parser und AST-Code-Hygiene.
+  - `tests/test_systems.py`: Regelbasierter Parser, Akustik, KI-Behavior-Trees, LLM-Grounding, Quest-State-Trees und Physik-Stresstests.
+- **Verifikation:**
+  - Linux Tests: `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests`
+  - Windows Tests: `& "C:\Users\User\anaconda3\envs\narratrix\python.exe" -m unittest discover tests`
+  - Modul-/Schema-/Quest-Graph-Validator: `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all`
+- **Authoring-Guide-Pflege:** Bei jeder Erweiterung oder Änderung von Schema-Feldern (`engine/schema.py`), Conditions, Effects, Objekt-/NPC-Mechaniken oder Modul-Konventionen muss `docs/module_authoring_guide.md` im selben Zug aktualisiert werden.
+
+## Spezialisierte Projekt-Skills (`.agents/skills/`)
+
+Detailregeln und Checklisten sind nach Domäne in Skills ausgelagert und werden bei Bedarf geladen:
+- `narratrix-story-partner` (`.agents/skills/narration-helper/SKILL.md`): Deutsche Textadventure-Narration (Du-Form/Präsens), Pacing, Worldbuilding-Soundingboard.
+- `narratrix-module-authoring` (`.agents/skills/narratrix-module-authoring/SKILL.md`): Datenvertrag, Objekt-Konsistenz, Quests/State-Trees, Raumnetz, Episoden-Transfer, Modul-Tests.
+- `narratrix-engine-mechanics` (`.agents/skills/narratrix-engine-mechanics/SKILL.md`): Core-Engine, Parser/Resolver, Behälter-Physik, Zero-G/Waagen, Zerstörung, Akustik, KI-Orders, atomare Persistenz.
+- `narratrix-llm-and-gui` (`.agents/skills/narratrix-llm-and-gui/SKILL.md`): LLM-Grounding/Guardrails, lock-freie Dialoge, Pygame-GUI, Theming, Clipboard, Worker-Threads, Headless-GUI-Tests.
+- `narratrix-code-audit` (`.agents/skills/narratrix-code-audit/SKILL.md`): Strukturierter 8-Schritte-Codebase-Audit.
+- `narratrix-object-audit` (`.agents/skills/narratrix-object-audit/SKILL.md`): Mini-Agent für Objekt-Konsistenz in Beschreibungen & fehlende Interaktionen.
+- `narratrix-map-audit` (`.agents/skills/narratrix-map-audit/SKILL.md`): Mini-Agent für Raumnetz-Symmetrie, 3D-Minimap-Kollisionen, `linked_exit` & `outdoor`.
+- `narratrix-art-and-design` (`.agents/skills/narratrix-art-and-design/SKILL.md`): Mini-Agent für Raumbilder, transparente NPC-Porträts, `asset_dir`-Pflege & `engine/theme.py`.
+- `narratrix-playtester` (`.agents/skills/narratrix-playtester/SKILL.md`): Mini-Agent für End-to-End-Playtesting, Rätselketten & Softlock-Prüfung.
+- `narratrix-npc-audit` (`.agents/skills/narratrix-npc-audit/SKILL.md`): Mini-Agent für NPC-Personas, LLM-Grounding, Fallbacks, `orders` & `schedule`.
+- `narratrix-text-polish` (`.agents/skills/narratrix-text-polish/SKILL.md`): Mini-Agent für Du-Form/Präsens, Pacing, Lesbarkeit & Stil-Lektorat.

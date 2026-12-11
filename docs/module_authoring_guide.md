@@ -125,6 +125,7 @@ Dictionary keys **must** match `room["id"]`. Every exit target must exist in `ro
 | `climb_targets` | `dict[str, str]` | Optional mapping `object_id -> target_room_id` when climbing a fixture leads to another room. |
 | `tags` | `list[str]` | Tags used by `links` (`to_chapter_tag`). |
 | `gravity` | `float` | Optional room gravity in `g` (`>= 0.0`, default `1.0`). `0.0` disables normal scales and hand-weighing. |
+| `outdoor` | `bool` | Optional flag (`True` for exterior/outdoor rooms) to distinguish outdoor vs. indoor rooms on the minimap (also recognized via `"outdoor"`/`"outside"` in `tags`). |
 | `img` | `str` | Optional scene image key. |
 
 > [!IMPORTANT]

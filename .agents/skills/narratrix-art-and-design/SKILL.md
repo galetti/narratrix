@@ -1,0 +1,29 @@
+---
+name: narratrix-art-and-design
+description: >-
+  Use when creating, auditing, or updating Narratrix 6.0 room images, transparent
+  NPC portraits, module asset directories, or color themes in engine/theme.py.
+---
+
+# Narratrix 6.0 Art, Assets & Theme Design
+
+Kümmere dich um fehlende Grafiken, NPC-Porträts, Asset-Zuordnungen und ein stimmiges visuelles Design pro Modul.
+
+## Workflow
+
+1. **Asset-Inventar prüfen**
+   - Prüfe `module.py` (`asset_dir`, `theme`) sowie `rooms.py` (`img`) und `npcs.py` (`img`) des Zielmoduls.
+   - Liste alle referenzierten `img`-Keys auf, für die im jeweiligen `asset_dir` noch keine Bilddatei existiert, sowie Räume/NPCs ohne `img`-Zuordnung.
+
+2. **Stil & Farbpalette abstimmen (`engine/theme.py`)**
+   - Prüfe das aktive Theme (`default`, `lab`, `deep_zero`, `habitat`, `reactor` oder modul-spezifisches Theme-Dict in `module.py`).
+   - Achte auf hohen Kontrast zwischen Text, UI-Rahmen, Minimap-Innen-/Außenräumen und Akzentfarben.
+
+3. **Grafiken generieren & aufbereiten**
+   - Nutze `image-generator` (oder bearbeite vorhandene Assets) passend zum Setting und Theme des Moduls.
+   - **Raumbilder:** Einheitlicher visueller Stil innerhalb eines Moduls, ohne störenden UI-Text im Bild.
+   - **NPC-Porträts:** Zwingend als **PNG mit transparentem Hintergrund (Alpha-Kanal / freigestellt)** ablegen, damit das Dialog-Compositing sauber über den Raumbildern liegt.
+
+4. **Integration & Verifikation**
+   - Trage neue `img`-Dateinamen konsistent in `rooms.py` / `npcs.py` ein.
+   - Prüfe im Zweifel per Headless-GUI-Test (`SDL_VIDEODRIVER=dummy` + `AssetLoader`), dass alle referenzierten Assets ohne Fehler geladen und gerendert werden können.

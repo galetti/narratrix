@@ -7,6 +7,7 @@ import re
 import threading
 from typing import Any
 
+from engine.access import get_exit_doors
 from engine.constants import (
     ATTR_DESC,
     ATTR_MATTER,
@@ -317,8 +318,18 @@ class GameState:
             npc_rooms = {
                 str(n.get("location"))
                 for n in self.npcs
-                if isinstance(n.get("location"), str)
+                if isinstance(n.get("location"), str) and not n.get("remote_comms")
             }
+            visible_rooms = self._visible_minimap_rooms()
+            visited_room_ids = {
+                rid
+                for rid, rdata in self.rooms.items()
+                if rdata.get("visited") or rid == self.location
+            }
+            audible_noise_rooms = self._audible_noise_rooms(
+                visited_room_ids=visited_room_ids,
+                visible_rooms=visible_rooms,
+            )
             room_elevations: dict[str, set[int]] = {}
             for obj in self.objects.values():
                 obj_loc = obj.get("location")
@@ -332,11 +343,19 @@ class GameState:
 
             visited_rooms: dict[str, dict[str, Any]] = {}
             for rid, rdata in self.rooms.items():
-                if rdata.get("visited") or rid == self.location:
+                if rid in visited_room_ids:
+                    tags = rdata.get("tags") or []
+                    is_outdoor = bool(
+                        rdata.get("outdoor", False)
+                        or "outdoor" in tags
+                        or "outside" in tags
+                    )
                     visited_rooms[rid] = {
                         "name": rdata.get(ATTR_NAME, rid),
                         "exits": dict(rdata.get("exits", {})),
-                        "has_npc": rid in npc_rooms,
+                        "has_npc": rid in npc_rooms and rid in visible_rooms,
+                        "has_noise": rid in audible_noise_rooms and rid not in visible_rooms,
+                        "outdoor": is_outdoor,
                         "elevations": sorted(room_elevations.get(rid, set())),
                     }
 
@@ -374,6 +393,50 @@ class GameState:
                 "minimap_position": minimap_position,
                 "minimap_data": minimap_data,
             }
+
+    def _visible_minimap_rooms(self) -> set[str]:
+        """Return room IDs with direct line-of-sight from the player's current room."""
+        visible: set[str] = {self.location} if self.location in self.rooms else set()
+        cur_room = self.rooms.get(self.location)
+        if not cur_room:
+            return visible
+        for direction, dest_id in cur_room.get("exits", {}).items():
+            if dest_id not in self.rooms:
+                continue
+            doors = get_exit_doors(self, self.location, direction)
+            if all(
+                bool(d.get("is_open", False))
+                or d.get("state") == STATE_BROKEN
+                or bool(d.get("transparent", False))
+                for d in doors
+            ):
+                visible.add(dest_id)
+        return visible
+
+    def _audible_noise_rooms(
+        self, visited_room_ids: set[str], visible_rooms: set[str]
+    ) -> set[str]:
+        """Return visited non-visible rooms emitting an audible sound to the player."""
+        noisy: set[str] = set()
+        for event in self.events.events:
+            origin = event.get("origin_id")
+            if (
+                not isinstance(origin, str)
+                or origin not in visited_room_ids
+                or origin in visible_rooms
+                or "sound_msg" not in event
+            ):
+                continue
+            cond = event.get("condition")
+            if cond and not self.events.evaluate_condition(cond):
+                continue
+            vol, _ = self.acoustics.get_audibility_info(
+                origin, self.location, use_player_tools=True
+            )
+            heard_volume = min(1.0, vol * float(event.get("volume", 1.0)))
+            if heard_volume > 0.05:
+                noisy.add(origin)
+        return noisy
 
     def format_time_display(self) -> str:
         """Return formatted clock time (HH:MM) when meta.clock_start_minutes is set, else T+<min>m."""

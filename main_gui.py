@@ -789,10 +789,16 @@ class GameGUI:
                     hovered_name = str(nd.get("name", rid))
                     hovered_is_current = is_current
 
+                is_outdoor = bool(nd.get("outdoor", False))
+                default_fill = (24, 58, 52) if is_outdoor else (32, 42, 56)
+                other_lvl_fill = (35, 85, 75) if is_outdoor else (45, 75, 95)
+                default_edge = (80, 165, 135) if is_outdoor else (95, 115, 140)
+                other_lvl_edge = (110, 200, 165) if is_outdoor else theme.COLOR_ACCENT_DIM
+
                 fill_col = (
                     theme.COLOR_ACCENT
                     if is_current
-                    else ((45, 75, 95) if is_same_room_other_lvl else (32, 42, 56))
+                    else (other_lvl_fill if is_same_room_other_lvl else default_fill)
                 )
                 edge_col = (
                     (220, 235, 255)
@@ -800,7 +806,7 @@ class GameGUI:
                     else (
                         (255, 255, 255)
                         if is_current
-                        else (theme.COLOR_ACCENT_DIM if is_same_room_other_lvl else (95, 115, 140))
+                        else (other_lvl_edge if is_same_room_other_lvl else default_edge)
                     )
                 )
                 pygame.draw.rect(self.screen, fill_col, n_rect, border_radius=2)
@@ -810,6 +816,11 @@ class GameGUI:
                     pygame.draw.circle(
                         self.screen, (110, 235, 155), (n_rect.right - 3, n_rect.top + 3), 2
                     )
+                elif nd.get("has_noise"):
+                    # Akustik-Symbol für hörbare Geräusche aus nicht einsehbaren Räumen
+                    nx_c, ny_c = n_rect.right - 4, n_rect.top + 4
+                    pygame.draw.circle(self.screen, (255, 185, 60), (nx_c, ny_c), 2)
+                    pygame.draw.circle(self.screen, (255, 210, 110), (nx_c, ny_c), 4, 1)
                 if nd.get("has_up") or nd.get("elevations"):
                     pygame.draw.polygon(
                         self.screen,

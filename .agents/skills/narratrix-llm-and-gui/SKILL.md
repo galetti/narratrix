@@ -1,0 +1,40 @@
+---
+name: narratrix-llm-and-gui
+description: >-
+  Use when working on Narratrix 6.0 LLM grounding, dialogue system, LLM bridge,
+  Pygame GUI, theming, clipboard handling, worker threads, or headless GUI tests.
+---
+
+# Narratrix 6.0 LLM Grounding & GUI Architecture
+
+Apply these rules when modifying `engine/llm_bridge.py`, `engine/systems/llm_grounding.py`, `engine/systems/dialogue_system.py`, `main_gui.py`, `engine/theme.py`, `engine/ui/`, or GUI/LLM tests.
+
+## 1. LLM Grounding & Zentrale Sprachsteuerung
+
+- **Englische System-Prompts:** Interne LLM-Anweisungen und Fakten-Grounding in `engine/systems/llm_grounding.py` werden strikt auf **Englisch** verfasst, um die Instruction-Adherence lokaler Sprachmodelle zu maximieren. Sie gehören **nicht** in `engine/strings.py`.
+- **Zentrale Zielsprache:** Die Antwortsprache der NPCs wird zentral über `game.config["language"]` (gespeist aus `data/config.json` -> `game.language`, z. B. `"de"` oder `"en"`) gesteuert und im System-Prompt als Zielsprache injiziert.
+- **Guardrails & Fallback:** Dynamische LLM-Dialoge (`LLM_AUTO_REPLY` oder Freitext-Fragen in `DialogueSystem`) durchlaufen `build_prompts()`, `sanitize_reply()` und die Fakten-/Zahlen-Invariante `preserves_core_facts()`. Bei Verbindungsfehlern, Halluzinationen oder verletzten Zahlenfakten greift immer ein deterministischer In-Character-Fallback.
+- **Lock-freie LLM-Aufrufe & Chat-Alternierung:**
+  - `GameState.lock` (`RLock`) darf niemals über blockierende HTTP-/LLM-Aufrufe (`LLMBridge.call`) gehalten bleiben (sonst blockiert `GameGUI.draw()`/`get_snapshot()`).
+  - Handler, die `DialogueSystem.print_dialogue()` auslösen (`talk`, `give`, In-Dialog-`gib`, Disambiguierungs-Re-Dispatch), werden über `ActionDispatcher.LOCK_FREE_HANDLERS` außerhalb von `game.lock` ausgeführt; nach erneutem Lock-Erwerb prüft `DialogueSystem` stets `self.game.dialogue_partner is npc`.
+  - Chat-Historien für OpenAI-/Gemma-Templates müssen strikt `user`/`assistant` alternieren, und JSON-`content: null` muss `None` statt `"None"` liefern.
+- **Guardrail-sichere KI-Personas:** Für In-Game-Computer-/KI-Charaktere (wie `C.O.R.E.`) `personality` als Bordrechner- oder Telemetrie-Interface beschreiben, damit lokale Modelle keine Meta-Floskeln wie „Als KI ...“ / „As an AI ...“ erzeugen, die vom `sanitize_reply()`-Filter blockiert werden.
+- **Remote-Comms-Grounding:** `remote_comms`-NPCs werden in `build_world_context()` auf `game.location` geerdet.
+
+## 2. GUI-Architektur, Theming & Cross-Platform
+
+- **Modulares Theming:** Modul- und kapitalspezifische Farbpaletten und UI-Designs werden zentral in `engine/theme.py` gekapselt (Presets wie `lab`, `deep_zero`, `habitat` sowie dynamische Hex/RGB-Werte) und im Renderer angewendet.
+- **Adaptive Ambiance & Sensorik:** Das obere Ambiance-Deck passt seine Höhe dynamisch an (keine starren Platzhalter bei fehlenden Grafiken) und bündelt relevante sensorische Raum- und Statusinformationen (Akustik-Radar `🔊 AKUSTIK`, Exits, NPC-Präsenz, Quest-Ziele).
+- **Sensor-HUD & Log-Synchronität:** Anwesende NPCs (`present_npcs`) müssen in Echtzeit synchron an das HUD und Log übermittelt werden.
+- **Robuste Zwischenablage:** Textkopieren aus der GUI nutzt:
+  - Unter Linux `wl-copy`/`xclip`/`xsel` zwingend mit `stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL` (niemals `capture_output=True`, da geforkte Clipboard-Daemons sonst in den Timeout laufen; kein flüchtiges `tkinter` `root.destroy()` als X11-Erfolg werten).
+  - Unter Windows `clip` mit `utf-16`-Bytes (Umlaut- & Unicode-Schutz).
+- **Thread-sichere GUI-Worker:** Hintergrund-Threads (Befehls-Worker, Ollama-Probes) müssen mit `(session_id, request_id)`-Tokens gegen Kapitelwechsel und Menü-Abbruch abgesichert werden.
+- **Charakterbilder mit transparentem Hintergrund:** NPC-Porträts immer als PNG mit transparentem Hintergrund (Alpha-Kanal / freigestellt) erstellen, damit sie beim Dialog-Compositing sauber über Raumbildern liegen.
+- **Immersive Standard-Konfiguration:** Debug- und Spoiler-Anzeigen (`show_knowledge_notifications`, `show_quest_hud`) werden über `data/config.json` (`system`) gesteuert und bleiben standardmäßig deaktiviert (`false`).
+- **Pixel-Clipping im Header:** Textspalten und Buttons neben dynamischen Panels (Minimap, Raumbild) strikt per `set_clip` und pixelgenauer Kürzung auf `text_right_limit` begrenzen, um Überlappungen zu verhindern.
+
+## 3. Headless-GUI-Tests
+
+- GUI-Komponenten, Renderer und Interaktionsmechaniken (z. B. Textselektion) müssen in Unittests headless mittels isoliertem `patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"})` und sauberem `pygame.quit()`-Teardown testbar sein.
+- GUI-Tests müssen `copy_to_clipboard` mocken (kein Überschreiben der Host-Zwischenablage) und laufende Worker-Queues (`result_queue`) abwarten.

@@ -109,6 +109,8 @@ def build_minimap_layout(minimap_data: dict[str, Any]) -> dict[str, Any]:
             "z": z,
             "name": str(info.get("name", rid)),
             "has_npc": bool(info.get("has_npc", False)),
+            "has_noise": bool(info.get("has_noise", False)),
+            "outdoor": bool(info.get("outdoor", False)),
             "elevations": elevs,
             "visited_edges": visited_edges,
             "unvisited_dirs": unvisited_dirs,

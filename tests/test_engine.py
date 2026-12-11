@@ -1367,6 +1367,152 @@ class NarratrixEngineTests(unittest.TestCase):
             finally:
                 pygame.quit()
 
+    def test_minimap_outdoor_line_of_sight_and_noise_indicator(self) -> None:
+        import os
+        import pygame
+        from unittest.mock import patch
+        from engine.constants import STATE_BROKEN
+        from engine.schema import ConfigurationError, validate_game_config
+        from engine.ui.minimap import build_minimap_layout
+        from main_gui import GameGUI
+
+        base_cfg: dict = {
+            "meta": {"id": "minimap_los_test", "title": "LOS", "start_room": "room_a"},
+            "minimap": True,
+            "rooms": {
+                "room_a": {
+                    "id": "room_a",
+                    "name": "Halle",
+                    "desc": "Innenraum.",
+                    "exits": {"east": "room_b", "north": "room_d"},
+                    "visited": True,
+                },
+                "room_b": {
+                    "id": "room_b",
+                    "name": "Hof",
+                    "desc": "Außenbereich.",
+                    "outdoor": True,
+                    "exits": {"west": "room_a", "east": "room_c"},
+                    "visited": True,
+                },
+                "room_c": {
+                    "id": "room_c",
+                    "name": "Garten",
+                    "desc": "Entfernter Außenbereich.",
+                    "tags": ["outdoor"],
+                    "exits": {"west": "room_b"},
+                    "visited": True,
+                },
+                "room_d": {
+                    "id": "room_d",
+                    "name": "Lager",
+                    "desc": "Hinter der Tür.",
+                    "exits": {"south": "room_a"},
+                    "visited": True,
+                },
+            },
+            "objects": {
+                "door_ad": {
+                    "id": "door_ad",
+                    "name": "Stahltür",
+                    "desc": "Eine schwere Tür.",
+                    "type": "door",
+                    "location": "room_a",
+                    "linked_exit": "north",
+                    "is_open": False,
+                }
+            },
+            "npcs": [
+                {"id": "npc_b", "name": "Bob", "location": "room_b", "desc": "Bob."},
+                {"id": "npc_c", "name": "Carol", "location": "room_c", "desc": "Carol."},
+                {"id": "npc_d", "name": "Dan", "location": "room_d", "desc": "Dan."},
+            ],
+            "events": [
+                {
+                    "id": "noise_d",
+                    "origin_id": "room_d",
+                    "sound_msg": "Dumpfes Klopfen.",
+                    "volume": 1.0,
+                },
+                {
+                    "id": "noise_b",
+                    "origin_id": "room_b",
+                    "sound_msg": "Windrauschen.",
+                    "volume": 1.0,
+                },
+            ],
+            "quests": {},
+        }
+
+        # Schema-Validierung für 'outdoor'
+        validate_game_config(base_cfg)
+        bad_cfg = copy.deepcopy(base_cfg)
+        bad_cfg["rooms"]["room_b"]["outdoor"] = "yes"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_cfg)
+
+        game = GameState(base_cfg, silent=True)
+        snap = game.get_snapshot()
+        rooms_data = snap["minimap_data"]["rooms"]
+
+        # Innen- vs. Außenraum
+        self.assertFalse(rooms_data["room_a"]["outdoor"])
+        self.assertTrue(rooms_data["room_b"]["outdoor"])
+        self.assertTrue(rooms_data["room_c"]["outdoor"])
+        self.assertFalse(rooms_data["room_d"]["outdoor"])
+
+        # Sichtlinie: B (offen angrenzend) sichtbar, C (2 Räume weg) & D (geschlossene Tür) nicht sichtbar
+        self.assertTrue(rooms_data["room_b"]["has_npc"])
+        self.assertFalse(rooms_data["room_c"]["has_npc"])
+        self.assertFalse(rooms_data["room_d"]["has_npc"])
+
+        # Geräusch-Symbol: nur auf nicht einsehbarem Raum D, nicht auf einsehbarem Raum B
+        self.assertTrue(rooms_data["room_d"]["has_noise"])
+        self.assertFalse(rooms_data["room_b"]["has_noise"])
+
+        # Tür öffnen -> D wird einsehbar: NPC sichtbar, Geräusch-Symbol entfällt
+        game.objects["door_ad"]["is_open"] = True
+        rooms_open = game.get_snapshot()["minimap_data"]["rooms"]
+        self.assertTrue(rooms_open["room_d"]["has_npc"])
+        self.assertFalse(rooms_open["room_d"]["has_noise"])
+
+        # Tür wieder schließen & zerstören -> ebenfalls freier Blick
+        game.objects["door_ad"]["is_open"] = False
+        game.objects["door_ad"]["state"] = STATE_BROKEN
+        rooms_broken = game.get_snapshot()["minimap_data"]["rooms"]
+        self.assertTrue(rooms_broken["room_d"]["has_npc"])
+        self.assertFalse(rooms_broken["room_d"]["has_noise"])
+
+        # Geschlossene Tür + schalldichte Tür -> kein Geräusch-Symbol
+        game.objects["door_ad"]["state"] = "intact"
+        game.objects["door_ad"]["acoustic_damping"] = 0.0
+        rooms_muted = game.get_snapshot()["minimap_data"]["rooms"]
+        self.assertFalse(rooms_muted["room_d"]["has_noise"])
+
+        # Layout & Headless-GUI-Rendering inkl. Outdoor-Farbunterschied & Geräuschsymbol
+        game.objects["door_ad"].pop("acoustic_damping", None)
+        snap_render = game.get_snapshot()
+        layout = build_minimap_layout(snap_render["minimap_data"])
+        self.assertTrue(layout["nodes"]["room_b"]["outdoor"])
+        self.assertTrue(layout["nodes"]["room_d"]["has_noise"])
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            pygame.init()
+            try:
+                pygame.display.set_mode((800, 600))
+                gui = GameGUI(show_start_menu=False)
+                gui.game = game
+                map_rect = pygame.Rect(10, 10, 220, 180)
+                gui._draw_minimap(map_rect, snap_render)
+                b_rect = gui._minimap_node_rects["room_b"]
+                d_rect = gui._minimap_node_rects["room_d"]
+                self.assertNotEqual(
+                    gui.screen.get_at(b_rect.center)[:3],
+                    gui.screen.get_at(d_rect.center)[:3],
+                )
+            finally:
+                pygame.quit()
+
 
 if __name__ == "__main__":
     unittest.main()

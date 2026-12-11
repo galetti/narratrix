@@ -79,6 +79,7 @@ class RoomData(TypedDict, total=False):
     visited: bool
     state: str
     gravity: float
+    outdoor: bool
     _editor: EditorPositionData
 
 
@@ -752,6 +753,11 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             _require(
                 isinstance(grav, (int, float)) and not isinstance(grav, bool) and grav >= 0,
                 f"Raum '{room_id}': 'gravity' muss eine Zahl >= 0 sein.",
+            )
+        if "outdoor" in room:
+            _require(
+                isinstance(room.get("outdoor"), bool),
+                f"Raum '{room_id}': 'outdoor' muss ein Boolean sein.",
             )
         for direction, target in room.get("exits", {}).items():
             _require(target in room_ids, f"Raum '{room_id}': Exit '{direction}' -> '{target}' fehlt.")

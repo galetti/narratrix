@@ -37,6 +37,10 @@ All narrative text—whether room descriptions, `schaue` object examinations, ev
    - Respect physical constraints mentioned in the engine docs (height, reachability, closed doors, inventory requirements) so narrative text never contradicts simulation state.
 5. **Spoiler-Free Exposition & Pacing:**
    - Never reveal mysteries, victim names, or investigative goals in chapter `intro` texts or initial quest stages before the player has organically encountered the inciting incident (e.g., via an introductory `stage 0` and an NPC briefing or discovery).
+6. **Episodic Time, Modules & AI Personas:**
+   - Narratrix uses episodic progression and chapter-relative minutes (`game.time`, weighted `schedule` ranges, and `overrides`) rather than a global 24-hour clock.
+   - Multi-chapter campaigns live under `data/modules/<id>/`; keep chapter-specific knowledge flags uniquely prefixed per episode so they do not leak across `load_chapter` transfers.
+   - Describe in-game computer/AI characters (`personality`) as onboard computer or telemetry interfaces rather than generic AI assistants so local LLMs avoid meta-phrases ("Als KI ...") that get filtered by `sanitize_reply()`.
 
 ## 4. Workflow in a Session
 
