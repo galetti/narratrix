@@ -1678,6 +1678,22 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertFalse(game.objects["study_door"]["is_locked"])
         self.assertTrue(game.objects["study_door"]["is_open"])
 
+    def test_pull_verb_does_not_fuzzy_match_journal_ziele(self) -> None:
+        from engine.parser.rule_based import RuleBasedParser
+        from engine.parser.spacy_parser import SpacyParser
+
+        game = GameState(self.maupiti_ep1, silent=False)
+        game.location = "garden"
+        rb_parser = RuleBasedParser(game)
+        spacy_parser = SpacyParser(game)
+
+        for parser in (rb_parser, spacy_parser):
+            start_idx = len(game.logs)
+            parser.parse("ziehe platte")
+            new_logs = [entry["text"] for entry in game.logs[start_idx:]]
+            self.assertFalse(any("LOGBUCH" in text for text in new_logs))
+            self.assertTrue(any("verankert" in text or "schwer" in text for text in new_logs))
+
 
 if __name__ == "__main__":
     unittest.main()

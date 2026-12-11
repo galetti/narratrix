@@ -307,7 +307,7 @@ class StoryLoader:
                 "inventory": ["i", "inv", "tasche", "rucksack", "ausrüstung", "inventar"],
                 "look": ["schau", "l", "x", "untersuche", "betrachte", "lies", "scan", "status", "ansehen"],
                 "move": ["gehe", "go", "lauf", "schwebe", "wandere", "steig", "bewege", "betrete", "betreten"],
-                "take": ["nimm", "greif", "einstecken", "sammle", "aufheben", "nehmen", "fange", "fangen", "auffangen", "einfangen", "catch", "capture"],
+                "take": ["nimm", "greif", "einstecken", "sammle", "aufheben", "nehmen", "fange", "fangen", "auffangen", "einfangen", "catch", "capture", "ziehe", "ziehen", "pull", "hebe", "heben"],
                 "drop": ["drop", "fallenlassen", "abwerfen", "hinlegen", "ablegen", "entferne", "lass"],
                 "put": ["put", "legen", "lege", "stecken", "tun", "platziere", "stell", "packe", "stellen", "stelle"],
                 "weigh": ["wiege", "wiegen", "abwiegen", "abwägen", "wiegt", "weigh", "heft"],
