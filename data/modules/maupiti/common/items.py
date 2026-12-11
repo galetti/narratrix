@@ -620,6 +620,14 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_SCENERY,
         "desc": "Ein schwerer Steintopf voller üppiger Farnwedel am Rand der Terrasse.",
     },
+    "garden_veranda": {
+        "id": "garden_veranda",
+        "name": "Maguys Veranda",
+        "aliases": ["veranda", "maguys veranda", "terrasse"],
+        "location": "garden",
+        "type": TYPE_SCENERY,
+        "desc": "Zwischen den tropischen Pflanzen hindurch siehst du im Nordwesten die weiße Holzveranda von Maguys Haus.",
+    },
     "juste_nets": {
         "id": "juste_nets",
         "name": "Fischernetze",
