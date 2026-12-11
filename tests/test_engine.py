@@ -1694,6 +1694,19 @@ class NarratrixEngineTests(unittest.TestCase):
             self.assertFalse(any("LOGBUCH" in text for text in new_logs))
             self.assertTrue(any("verankert" in text or "schwer" in text for text in new_logs))
 
+    def test_look_under_preposition_resolves_local_bed(self) -> None:
+        game = GameState(self.maupiti_ep1, silent=False)
+        game.location = "maguy_room"
+        rb_parser = RuleBasedParser(game)
+        spacy_parser = SpacyParser(game)
+
+        for parser in (rb_parser, spacy_parser):
+            start_idx = len(game.logs)
+            parser.parse("schaue unter bett")
+            new_logs = [entry["text"] for entry in game.logs[start_idx:]]
+            self.assertTrue(any("Himmelbett" in text for text in new_logs))
+            self.assertFalse(any("sues bett" in text.lower() for text in new_logs))
+
 
 if __name__ == "__main__":
     unittest.main()

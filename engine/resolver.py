@@ -47,7 +47,13 @@ class Resolver:
 
     @staticmethod
     def clean_args(args: list[str]) -> list[str]:
-        ignore = ["in", "im", "an", "am", "auf", "mit", "bei", "zu", "nach", "den", "die", "das", "dem", "der", "einen", "eine", "ein"]
+        ignore = [
+            "in", "im", "ins", "an", "am", "ans", "auf", "aufs",
+            "unter", "unters", "unterm", "hinter", "hinters", "hinterm",
+            "neben", "über", "ueber", "vor", "vorm", "durch",
+            "mit", "bei", "zu", "zum", "zur", "nach", "von", "vom",
+            "den", "die", "das", "dem", "der", "einen", "eine", "ein",
+        ]
         return [w for w in args if w.lower() not in ignore]
 
     @staticmethod
