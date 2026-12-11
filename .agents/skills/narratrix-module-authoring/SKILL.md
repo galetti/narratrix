@@ -29,6 +29,10 @@ Check these invariants whenever designing, editing, or validating modules and ch
 ## 3. Quests, Conditions & NPCs
 
 - **Exposition & Spoiler-freie Quests:** Kapitel-Intros und Quest-Stages dürfen keine Geheimnisse, Namen oder Ziele vorwegnehmen, die der Spieler noch nicht erlebt oder erfahren hat. Einstiege nutzen eine vorgeschaltete Expositions-Stage (z. B. `stage 0`) und organische NPC-Briefings.
+- **Plausible Event-Trigger, Begleiter & Fluchtwege:**
+  - Schleich-, Einbruchs- oder Hinterhalt-Events nicht künstlich im selben Zug wie einen losen Item-Fund auslösen, sondern zeitlich/räumlich entkoppeln und durch subtile Vorab-Hinweise motivieren.
+  - Event- und `sound_msg`-Texte dürfen weder unentdeckte Täter-Namen spoilern noch explizite Befehls-Tutorials (*„verstecke dich z. B. unter …“*) enthalten.
+  - Begleitende NPCs (`follow`) bei heimlichen Szenen berücksichtigen und reguläre Fluchtwege (`overrides`/`schedule`) statt sichtbarer `teleport_npc`-Sprünge nutzen.
 - **Verzweigende Quests & State-Trees:** Nicht-lineare Quests nutzen `transitions`, benannte `outcomes`, `exclusive_with` und Stage-Historie (`visited_stage`). Komplexe Bedingungen in `EventManager` werden über rekursive `all`/`any`-Bäume abgebildet und statisch über `validate_quest_state_graph(config)` in `engine/analysis.py` auf unerreichbare Stages, Endlosschleifen und asymmetrische Exklusivitäten geprüft.
 - **Bedingungs-Schema:** Zusammengesetzte Bedingungen müssen zwingend `{"type": "all" | "any" | "complex", "conditions": [...]}` verwenden (kein Kurzformat `{"all": [...]}`); `scale_weight` referenziert das Objekt über `"item"` (bzw. `"id"`).
 - **Remote-Comms-NPCs (`remote_comms`):** Stationsweite Funk-/KI-Charaktere werden deklarativ über `"remote_comms": True` und `location: LOC_VOID` in `NPCData` abgebildet (keine NPC-ID-Sonderfälle in der Engine).

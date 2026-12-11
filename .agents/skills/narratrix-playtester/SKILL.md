@@ -25,6 +25,7 @@ Spiele ein Zielkapitel (oder eine Episodenfolge) konsequent aus Spielersicht dur
    - Ist jeder benötigte Hinweis über `schaue`, `rede`, `lies`, `horche` oder Events auffindbar?
    - Prüfe alle Quest-Pfade (`transitions`, `outcomes`, `exclusive_with`): Lässt sich jedes definierte Ende erreichen?
    - Prüfe auf Softlocks: Kann ein benötigtes Werkzeug zerstört (`fragile`/`break_`), eine Flüssigkeit im Zero-G verloren oder ein Ausgang dauerhaft blockiert werden, ohne dass ein alternativer Weg existiert?
+   - **Event-Plausibilität & Pacing:** Prüfe, ob geskriptete Events (z. B. Einbrüche, Hinterhalte) organisch motiviert wirken — achte auf künstliche Instant-Trigger nach Item-Funden, explizite Befehls-Tutorials in Story-Texten, unplausible Begleiter-Anwesenheit (`follow`) während Schleichszenen und abrupte `teleport_npc`-Sprünge statt normaler Bewegung.
 
 4. **Ergebnis festhalten**
    - Melde gefundene Lücken, Sackgassen, fehlende Fehlermeldungen oder Wissensstand-Verletzungen (Premature Knowledge / Meta-Spoiler) konkret mit Raum-/Objekt-/Quest-ID und dem aktuellen Wissensstand zum Zeitpunkt des Funds.
