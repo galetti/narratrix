@@ -46,6 +46,7 @@ Detailregeln und Checklisten sind nach Domäne in Skills ausgelagert und werden 
 - `narratrix-dialogue-author` (`.agents/skills/narratrix-dialogue-author/SKILL.md`): Mini-Agent für mehrdimensionale Gespräche, versteckte Stichwort-Dialoge (`hidden` + `keywords`) und In-Character-Reaktionen auf Charaktere, Orte & Ereignisse.
 - `narratrix-text-polish` (`.agents/skills/narratrix-text-polish/SKILL.md`): Mini-Agent für Du-Form/Präsens, Pacing, Lesbarkeit & Stil-Lektorat.
 - `narratrix-qa-cycle` (`.agents/skills/narratrix-qa-cycle/SKILL.md`): Orchestrator-Skill für vollständige, gestaffelte QS-Zyklen über alle Audit-, Dialog-, Text-, Art- und Playtest-Subagenten.
+- `maupiti-blueprint-audit` (`.agents/skills/maupiti-blueprint-audit/SKILL.md`): Maupiti-spezifischer Abgleich von `npcs.py`, `items.py`, `events.py` gegen `Maupiti_Island_2017.xlsx` (Tagesabläufe, Rätselketten, Widersprüche, strikt ohne `teleport_npc`).
 
 ### Proaktive Skill- & Subagenten-Empfehlungen
 Schlage dem Nutzer in passenden Situationen proaktiv den Einsatz der spezialisierten Audit-/Helfer-Skills (einzeln oder parallel als Subagenten) vor, ohne sie ungefragt zu starten:
