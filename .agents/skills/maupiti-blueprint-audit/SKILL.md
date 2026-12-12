@@ -11,6 +11,12 @@ description: >-
 
 Gleiche das Modul `data/modules/maupiti/` (`common/` sowie `chapters/<episode>/`) systematisch gegen die Design-Blaupause `data/modules/maupiti/Maupiti_Island_2017.xlsx` ab und erstelle einen konkreten, umsetzbaren **Anpassungsplan** für fehlende Rätselketten, abweichende Tagesabläufe oder fehlende Konfrontationen.
 
+## Design-Philosophie: Ambition statt 1:1-Kopie
+
+- **Nicht sklavisch am Original kleben:** `Maupiti_Island_2017.xlsx` ist der Maßstab für die **ursprüngliche Idee, Ermittlungstiefe und Ambition** des Originals – kein starres 1:1-Pflichtenheft.
+- **Bewusste Verbesserungen bevorzugen:** Wo das Original unnötig kryptisch, unfair oder mechanisch sperrig war (z. B. obskure Gegenstandskombinationen ohne Hinweis, reines Pixel-/Trial-and-Error-Hunting), sollen **bewusste Modernisierungen und Verbesserungen** vorgeschlagen oder bestehende elegante Narratrix-Lösungen (z. B. Akustik, Verstecke, Waagen/Physik, `hidden`-Stichwort-Dialoge) ausdrücklich als Stärke beibehalten werden.
+- Unterscheide im Bericht daher klar zwischen **echten Lücken/Brüchen** (z. B. fehlende Tiefe, Widersprüche, `teleport_npc`) und **bewussten Verbesserungen gegenüber dem Original**.
+
 ## Blaupause einlesen (ohne Zusatzpakete)
 
 `openpyxl` ist in der Standard-Umgebung nicht zwingend installiert. Lies `data/modules/maupiti/Maupiti_Island_2017.xlsx` zuverlässig mit der Python-Standardbibliothek (`zipfile` + `xml.etree.ElementTree`, über `xl/workbook.xml`, `xl/sharedStrings.xml` und `xl/worksheets/sheet*.xml`).

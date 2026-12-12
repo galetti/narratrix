@@ -12,4 +12,4 @@
 - [ ] **Echter Fluchtweg statt Teleport:** `teleport_npc` (`roy` -> `pier`) nach dem Einbruch durch eine reguläre Bewegung über `overrides` / `schedule` ersetzen.
 
 ### 2. Charakter-Porträts freistellen (`data/modules/maupiti/assets/images/`)
-- [ ] Alle 9 Maupiti-NPC-Porträts (`face_anita.jpg`, `face_anton.jpg`, `face_bob.jpg`, `face_bruce.jpg`, `face_chris.jpg`, `face_juste.jpg`, `face_maguy.jpg`, `face_roy.jpg`, `face_sue.jpg`) freistellen, als transparente RGBA-PNGs (`face_<name>.png`) speichern und die `.jpg`-Dateien entfernen (sobald `image-generator`-Quota zurückgesetzt ist oder `rembg` lokal installiert wurde).
+- [x] Alle 9 Maupiti-NPC-Porträts (`face_anita.png`, `face_anton.png`, `face_bob.png`, `face_bruce.png`, `face_chris.png`, `face_juste.png`, `face_maguy.png`, `face_roy.png`, `face_sue.png`) freigestellt, als transparente RGBA-PNGs gespeichert und die `.jpg`-Dateien entfernt.
