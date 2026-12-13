@@ -157,6 +157,21 @@ class EventManager:
             op = str(condition.get("op", "=="))
             tolerance = float(condition.get("tolerance", 1e-3))
             result = self._compare_numeric(current_gravity, target_gravity, op, tolerance)
+        elif condition_type == "resource":
+            identifier = (
+                condition.get("item")
+                or condition.get("resource")
+                or condition.get("id")
+                or condition.get("value")
+            )
+            amount = float(condition.get("amount", condition.get("count", 1)))
+            op = str(condition.get("op", ">="))
+            tolerance = float(condition.get("tolerance", 1e-3))
+            if isinstance(identifier, str):
+                available = float(
+                    CommonHandler.count_resource_in_inventory(self.game, identifier)
+                )
+                result = self._compare_numeric(available, amount, op, tolerance)
         elif condition_type == "npc_state":
             npc_id = condition.get("npc")
             npc = next(

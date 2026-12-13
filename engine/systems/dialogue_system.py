@@ -73,6 +73,7 @@ class DialogueSystem:
     def handle_selection(self, entry: DialogueEntry, topic_key: str | None = None) -> None:
         """Verarbeitet eine gewählte Dialog-Option."""
         selected_label: str | None = None
+        transaction_failed = False
         with self.game.lock:
             npc = self.game.dialogue_partner
             if not npc:
@@ -84,6 +85,19 @@ class DialogueSystem:
                     label = entry['label']
                 selected_label = label
                 self.game.log('user', f"> {label}")
+
+            if isinstance(entry, dict) and entry.get("transaction"):
+                result = self.game.crafting.perform_recipe(
+                    str(entry["transaction"]), context_npc=npc
+                )
+                if not result.success:
+                    self.game.log('character', result.message)
+                    transaction_failed = True
+
+        if transaction_failed:
+            with self.game.lock:
+                self.refresh_topics()
+            return
 
         self.print_dialogue(npc, entry, prompt_context=selected_label)
 

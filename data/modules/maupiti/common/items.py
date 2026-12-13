@@ -30,7 +30,18 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_SCENERY,
         "desc": "Ein verwitterter hölzerner Fischkutter unter dem Kommando von Kapitän Bruce, der träge gegen die Pierplanken schlägt.",
     },
-    # --- Korridor & Kabinen der Brisban ---
+    # --- Korridor, Maschinenraum & Kabinen der Brisban ---
+    "machine_engine": {
+        "id": "machine_engine",
+        "name": "Schiffsdieselmotor",
+        "aliases": ["motor", "dieselmotor", "maschine", "generator"],
+        "location": "machine_room",
+        "type": TYPE_FIXTURE,
+        "desc": (
+            "Ein massiger, ölverschmierter Schiffsdiesel. Die Rohrleitungen zittern im Rhythmus "
+            "der Leerlaufdrehzahl, und an einer Konsole blinken mehrere Kontrolllampen."
+        ),
+    },
     "corridor_bench": {
         "id": "corridor_bench",
         "name": "Sitzbank",
@@ -314,7 +325,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "id": "lucie_key",
         "name": "Schlüssel zu Lucies Zimmer",
         "aliases": ["lucies schluessel", "zimmerschluessel", "schlüssel"],
-        "location": LOC_VOID,
+        "location": "maguy_painting",
         "type": TYPE_ITEM,
         "weight": 0.05,
         "desc": "Ein kleiner Messingschlüssel mit einem Anhänger 'Lucie'.",
@@ -337,7 +348,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "id": "pirate_cave_key",
         "name": "Alter Eisenschlüssel",
         "aliases": ["eisenschluessel", "piratenschluessel"],
-        "location": LOC_VOID,
+        "location": "maguy_lamp",
         "type": TYPE_ITEM,
         "weight": 0.1,
         "desc": "Ein schwerer, geschmiedeter Eisenschlüssel.",
@@ -432,10 +443,25 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     "maguy_painting": {
         "id": "maguy_painting",
         "name": "Ölgemälde",
-        "aliases": ["oelgemaelde", "ölgemälde", "gemaelde", "gemälde", "bild"],
+        "aliases": ["oelgemaelde", "ölgemälde", "gemaelde", "gemälde", "bild", "rahmen"],
         "location": "maguy_room",
-        "type": TYPE_SCENERY,
-        "desc": "Ein schwer gerahmtes Ölgemälde der Bucht von Maupiti bei Sonnenuntergang.",
+        "type": TYPE_CONTAINER,
+        "is_open": False,
+        "is_locked": False,
+        "desc": (
+            "Ein schwer gerahmtes Ölgemälde der Bucht von Maupiti bei Sonnenuntergang. "
+            "Der Rahmen sitzt auffällig locker an der Wand."
+        ),
+    },
+    "maguy_lamp": {
+        "id": "maguy_lamp",
+        "name": "Messinglampe",
+        "aliases": ["lampe", "nachttischlampe", "messinglampe"],
+        "location": "maguy_room",
+        "type": TYPE_CONTAINER,
+        "is_open": False,
+        "is_locked": False,
+        "desc": "Eine schwere Messinglampe auf dem Nachttisch. Ihr Sockel wirkt ungewöhnlich massiv.",
     },
     "maguy_dresser": {
         "id": "maguy_dresser",
@@ -609,8 +635,10 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "name": "Lose Steinplatte",
         "aliases": ["steinplatte", "platte", "stein"],
         "location": "garden",
-        "type": TYPE_SCENERY,
-        "desc": "Eine unregelmäßige Korallensteinplatte im Gartenweg, die leicht unter den Schuhen wackelt.",
+        "type": TYPE_CONTAINER,
+        "is_open": False,
+        "is_locked": False,
+        "desc": "Eine unregelmäßige Korallensteinplatte im Gartenweg, die leicht unter den Schuhen wackelt. An einer Kante ist die Erde aufgewühlt.",
     },
     "garden_flowerpot": {
         "id": "garden_flowerpot",
@@ -732,8 +760,10 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "name": "Tonvase",
         "aliases": ["vase", "tonvase", "große tonvase", "grosse tonvase", "krug"],
         "location": "pirate_cave",
-        "type": TYPE_FIXTURE,
+        "type": TYPE_CONTAINER,
+        "is_open": False,
+        "is_locked": False,
         "hiding_spot": True,
-        "desc": "Eine mannshohe alte Terrakotta-Amphore, in der man sich verbergen könnte.",
+        "desc": "Eine mannshohe alte Terrakotta-Amphore, in der man sich verbergen könnte. Etwas raschelt im Dunkeln darin.",
     },
 }

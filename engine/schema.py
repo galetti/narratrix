@@ -140,6 +140,7 @@ class DialogueOptionData(TypedDict, total=False):
     effects: EffectData | list[EffectData]
     hidden: bool
     keywords: list[str]
+    transaction: str
 
 
 DialogueEntry = str | DialogueOptionData
@@ -289,6 +290,7 @@ class ActiveQuestInfo(TypedDict):
 
 
 class RecipeData(TypedDict, total=False):
+    id: str
     verb: str
     items: list[str]
     ingredients: dict[str, int]
@@ -299,6 +301,7 @@ class RecipeData(TypedDict, total=False):
     spawn_item: str
     condition: ConditionSpec
     message: str
+    refusal: str
     effect: EffectData | list[EffectData]
     effects: EffectData | list[EffectData]
 
@@ -400,6 +403,7 @@ SUPPORTED_CONDITIONS: set[str] = {
     "gravity",
     "event_triggered",
     "inventory",
+    "resource",
     "hidden",
     "all",
     "any",
@@ -663,6 +667,26 @@ def _validate_condition(
             item_ref in known_entity_ids,
             f"{context}: Bedingung 'inventory' verweist auf unbekanntes Item '{item_ref}'.",
         )
+    elif condition_type == "resource":
+        item_ref = (
+            condition.get("item")
+            or condition.get("resource")
+            or condition.get("id")
+        )
+        _require(
+            item_ref in known_entity_ids,
+            f"{context}: Bedingung 'resource' verweist auf unbekannte Ressource '{item_ref}'.",
+        )
+        amount = condition.get("amount", condition.get("count"))
+        _require(
+            isinstance(amount, (int, float)) and not isinstance(amount, bool) and amount >= 0,
+            f"{context}: Bedingung 'resource' benötigt eine numerische Menge 'amount'.",
+        )
+        if "op" in condition:
+            _require(
+                condition.get("op") in VALID_SCALE_WEIGHT_OPS,
+                f"{context}: Bedingung 'resource' hat ungültigen Operator '{condition.get('op')}'.",
+            )
     elif condition_type == "hidden":
         item_ref = condition.get("value") or condition.get("item")
         if item_ref is not None:
@@ -1050,6 +1074,21 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         for effect_index, effect in enumerate(effects):
             _validate_effect(effect, f"{context} Effekt #{effect_index}")
 
+    recipe_ids: set[str] = set()
+    for recipe_index, recipe in enumerate(combinations):
+        recipe_id = recipe.get("id")
+        if recipe_id is None:
+            continue
+        _require(
+            isinstance(recipe_id, str) and bool(recipe_id),
+            f"Rezept #{recipe_index}: 'id' muss ein nicht-leerer String sein.",
+        )
+        _require(
+            recipe_id not in recipe_ids,
+            f"Rezept #{recipe_index}: Doppelte Rezept-ID '{recipe_id}'.",
+        )
+        recipe_ids.add(recipe_id)
+
     meta = config.setdefault("meta", {})
     if "clock_start_minutes" in meta and meta["clock_start_minutes"] is not None:
         clock_start = meta["clock_start_minutes"]
@@ -1137,6 +1176,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         if isinstance(node, dict):
             if "condition" in node:
                 _validate_condition(node["condition"], context, refs=cond_refs)
+            if "transaction" in node:
+                transaction_id = node["transaction"]
+                _require(
+                    isinstance(transaction_id, str) and transaction_id in recipe_ids,
+                    f"{context}: Unbekannte Transaktions-Rezept-ID '{transaction_id}'.",
+                )
             for key in ("effect", "effects"):
                 if key in node:
                     effects_to_check = node[key]

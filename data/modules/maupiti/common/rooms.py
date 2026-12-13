@@ -38,13 +38,25 @@ COMMON_ROOMS: dict[str, RoomData] = {
             "west": "jerome_cabin",
             "east": "bob_cabin",
             "south": "anton_cabin",
+            "down": "machine_room",
         },
         "acoustics": {
             "pier": 0.3,
             "jerome_cabin": 0.4,
             "bob_cabin": 0.4,
             "anton_cabin": 0.4,
+            "machine_room": 0.35,
         },
+    },
+    "machine_room": {
+        "id": "machine_room",
+        "name": "Maschinenraum der Brisban",
+        "desc": (
+            "Ein enger, heißer Maschinenraum unter Deck. Über dir verlaufen ölige Rohre, "
+            "in der Mitte dröhnt der {machine_engine}. Eine schmale Treppe führt hinauf in den Korridor."
+        ),
+        "exits": {"up": "corridor"},
+        "acoustics": {"corridor": 0.35, "bamboo_hold": 0.2},
     },
     "jerome_cabin": {
         "id": "jerome_cabin",
@@ -192,8 +204,9 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Maguys Zimmer",
         "img": "maupiti_maguy_room",
         "desc": (
-            "Ein ordentliches Schlafzimmer: Dort stehen {maguy_bed}, ein Ölgemälde an der Wand "
-            "und eine Kommode neben dem Nachttisch. Durch {maguy_door} gelangt man in den Salon."
+            "Ein ordentliches Schlafzimmer: Dort stehen {maguy_bed}, ein {maguy_painting} an der Wand, "
+            "eine Kommode und ein {maguy_nightstand} mit einer {maguy_lamp}. "
+            "Durch {maguy_door} gelangt man in den Salon."
         ),
         "exits": {"south": "saloon"},
         "acoustics": {"saloon": 0.55},

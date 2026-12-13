@@ -183,6 +183,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 ### Resources, Scales & Gravity
 
 - **Stackable resources**: Give each stack a unique `id` (e.g. `scrap_1`, `scrap_2`) and a shared `"resource_id": "scrap_metal"`, `"is_resource": True`, `"count": 2`. Empty stacks (`count == 0`) contribute `0.0 kg`.
+- **Income & containers**: Additional money/currency stacks can share `"resource_id": "dollars"` and start inside containers (`"type": "container"`, `"is_open": False`, `"is_locked": False`). The player opens the container, takes the stack, and resource recipes/conditions treat all such stacks as one pooled amount. This keeps bribes and shops funded without a separate wallet system; `"resource"` conditions sum the pool. `give` first tries matching transaction recipes (consuming their declared `ingredients`); only the legacy `received_<item>` gift fallback decrements a resource stack by one unit.
 - **Scales (`is_scale: True`)**: Set `"is_scale": True` and `"type": "surface"` (or `"container"`); combine with `"scale_weight"` event conditions. Scales are immovable by default (unless `"movable": True`), report live display updates on `put`/`take`, and stop working when `state` is `"broken"` or `"sabotaged"` or when room `gravity == 0.0` (measured weight equals `mass * room.gravity`).
 - **Qualitative Hand-Weighing (`wiege`/`weigh`)**: Estimates a liftable object's felt weight (`mass * gravity`, or custom `weight_hint`) or compares two objects (`wiege A gegen B`). Exact measurements require `lege <item> auf <waage>`.
 - **Systemic Gravity & Zero-G**: Rooms default to `"gravity": 1.0` and can be changed via `set_gravity`. At `gravity == 0.0`, all unblocked elevations in the room are directly reachable (`hoch`/`runter` float between levels), `drop` leaves items floating, and `MATTER_LIQUID` objects in open containers escape into the room (`floating: True`)—players can recapture them via `fange <liquid> mit <open_container>`, whereas restoring gravity while a liquid is floating permanently destroys it (`LOC_VOID`).
@@ -300,6 +301,7 @@ Use `initial_state` + `states` to swap `behavior`, `visuals`, and `dialogue` cle
                     "effect": {"type": "learn", "fact": "rusty_checked"},
                     # Optional: "hidden": True (hides from numbered options)
                     # Optional: "keywords": ["word1", "word2"] (triggers hidden/visible option via free-text keyword match)
+                    # Optional: "transaction": "recipe_id" (executes a COMBINATIONS recipe when chosen)
                 },
             },
         },
@@ -364,6 +366,7 @@ By default, NPCs **refuse** orders. To make an NPC obey—always, when repaired/
 ```python
 COMBINATIONS = [
     {
+        "id": "repair_chip",               # Optional stable ID for dialogue transactions
         "verb": "use",
         "items": ["broken_chip", "soldering_iron"],
         "ingredients": {"wire": 1},        # Consumed from inventory
@@ -373,10 +376,22 @@ COMBINATIONS = [
         "result": "repaired_chip",         # Existing object moved to inventory
         "condition": {"type": "knowledge", "value": "repaired_once", "not": True},
         "message": "You solder the broken traces back together.",
+        "refusal": "You lack the parts to repair the chip.",  # Optional failure text
         "effects": [{"type": "learn", "fact": "repaired_once"}],
     }
 ]
 ```
+
+> **Dialogue transactions / bribes:** A recipe may target an NPC in `items` and consume a
+> resource (e.g. `"items": ["dollars", "bob"]`, `"ingredients": {"dollars": 25}`).
+> Reference the recipe by its `id` in a dialogue option via `"transaction": "bribe_bob"`;
+> when the player selects the option, `CraftingSystem.perform_recipe` runs the recipe,
+> consumes the resource and applies the effects. If the recipe fails, `refusal` (or the
+> default crafting message) is shown and the option's text/effects are skipped.
+> The `give` command also tries matching `use` recipes before the legacy
+> `received_<item>` gift reaction, so `gib dollars an bob` and the menu option share the
+> same logic. Keep bribes optional and repeatable unless a `condition` intentionally
+> gates them; never make a required clue depend solely on a paid transaction.
 
 ---
 
@@ -405,6 +420,7 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"location"` | `value: str` | Player is in `room_id`. |
 | `"item_location"` | `item: str`, `location: str` | Object is at `location`. |
 | `"inventory"` | `item: str` | Shorthand for `item` in `"inventory"`. |
+| `"resource"` | `item` / `resource` / `id: str`, `amount: int \| float`, optional `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`) | Sums matching inventory stacks by object id or `resource_id` and compares the total against `amount` (default `op=">="`). Use for affordability gates. |
 | `"hidden"` | Optional `value` or `item` (`object_id`) | True if player is hidden (or hidden in that specific object). |
 | `"object_state"` | `item` (or `id`), optional `state`, `is_open`, `is_locked` | Matches object properties. |
 | `"scale_weight"` | `item` / `id` / `target` / `container`, `value: float`, optional `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares measured weight (`mass * room.gravity`) on an operational non-zero-G scale against `value` (default `op="=="`, `tolerance=0.001` kg). |

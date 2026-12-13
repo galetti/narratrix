@@ -315,6 +315,14 @@ class InventoryHandler:
                     game.log('error', reach_error(game, npc))
                     return
 
+                transaction = game.crafting.perform_between(item, npc, "use")
+                if transaction.success:
+                    game.log('success', transaction.message)
+                    return
+                if transaction.code != "no_recipe":
+                    game.log('character', transaction.message)
+                    return
+
                 trigger_ids = [f"received_{item[ATTR_ID]}"]
                 if item.get('type') == TYPE_CONTAINER:
                     contents = [
@@ -357,8 +365,15 @@ class InventoryHandler:
                             obj['location'] = LOC_VOID
                             _void_recursive(obj[ATTR_ID])
 
-                item['location'] = LOC_VOID
-                _void_recursive(item[ATTR_ID])
+                if item.get('is_resource'):
+                    remaining = int(item.get('count', 1)) - 1
+                    if remaining > 0:
+                        item['count'] = remaining
+                    else:
+                        item['location'] = LOC_VOID
+                else:
+                    item['location'] = LOC_VOID
+                    _void_recursive(item[ATTR_ID])
                 for t_id in trigger_ids:
                     game.add_knowledge(t_id)
 

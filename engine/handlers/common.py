@@ -79,6 +79,19 @@ class CommonHandler:
             current = parent
 
     @staticmethod
+    def count_resource_in_inventory(game: GameState, identifier: str) -> int:
+        """Summiert eine Ressource (bzw. ein Item) über alle Inventarstapel."""
+        total = 0
+        for obj in game.objects.values():
+            if identifier not in {obj.get(ATTR_ID), obj.get("resource_id")}:
+                continue
+            _, root_loc, blocked = _root_entity_and_location(game, obj)
+            if root_loc != LOC_INVENTORY or blocked:
+                continue
+            total += int(obj.get("count", 1)) if obj.get("is_resource") else 1
+        return total
+
+    @staticmethod
     def is_held_by_player(game: GameState, obj: dict[str, Any]) -> bool:
         """Prüft rekursiv, ob ein Objekt frei erreichbar im Spielerinventar liegt."""
         _, root_loc, blocked = _root_entity_and_location(game, obj)
