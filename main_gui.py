@@ -112,6 +112,7 @@ class GameGUI:
         self.ui_mode_override: str | None = ui_mode.lower() if ui_mode else None
         self.input_scroll_line: int = 0
         self._last_input_height: int = theme.INPUT_HEIGHT
+        self._last_input_rect: pygame.Rect | None = None
 
         # Startmenü & Modus-Auswahl
         self.menu_state: str | None = "main" if show_start_menu else None
@@ -293,8 +294,12 @@ class GameGUI:
                 self.toast_msg = "X Kopieren fehlgeschlagen"
             self.toast_timer = 75
 
-    def _get_row_index_at_y(self, my: int) -> int | None:
+    def _get_row_index_at_y(self, my: int, mx: int | None = None) -> int | None:
         if not self.rendered_line_rects:
+            return None
+        if mx is not None and self._log_pane_rect.width > 0 and not (
+            self._log_pane_rect.left <= mx <= self._log_pane_rect.right
+        ):
             return None
         if self._log_pane_rect.height > 0 and not (
             self._log_pane_rect.top <= my <= self._log_pane_rect.bottom
@@ -351,7 +356,7 @@ class GameGUI:
                         continue
 
                     # Klick in den Log-Bereich zur Textauswahl
-                    clicked_idx = self._get_row_index_at_y(event.pos[1])
+                    clicked_idx = self._get_row_index_at_y(event.pos[1], event.pos[0])
                     if clicked_idx is not None:
                         self.selection_start_idx = clicked_idx
                         self.selection_end_idx = clicked_idx
@@ -595,6 +600,7 @@ class GameGUI:
         rect_media = rects["media"]
         assert rect_scene is not None and rect_log is not None and rect_input is not None
         self._last_input_height = rect_input.height
+        self._last_input_rect = rect_input
 
         border_col = (
             theme.COLOR_DIALOGUE_BORDER
@@ -691,7 +697,7 @@ class GameGUI:
         if target_w > allowed_w:
             target_w = allowed_w
             target_h = max(1, int(target_w / aspect))
-        scaled = pygame.transform.smoothscale(portrait, (target_w, target_h))
+        scaled = pygame.transform.scale(portrait, (target_w, target_h))
         draw_x = max(bounds.left, min(bounds.right - target_w, center_x - target_w // 2))
         draw_y = bounds.bottom - target_h
         self.screen.blit(scaled, (draw_x, draw_y))
@@ -988,7 +994,7 @@ class GameGUI:
                 t_h,
             )
             if room_img:
-                scaled_bg = pygame.transform.smoothscale(room_img, (t_w, t_h))
+                scaled_bg = pygame.transform.scale(room_img, (t_w, t_h))
                 self.screen.blit(scaled_bg, img_rect.topleft)
             if dialogue_img:
                 if room_img:
@@ -1068,7 +1074,7 @@ class GameGUI:
                 img_rect = pygame.Rect(draw_x, draw_y, t_w, t_h)
 
                 if room_img:
-                    scaled_bg = pygame.transform.smoothscale(room_img, (t_w, t_h))
+                    scaled_bg = pygame.transform.scale(room_img, (t_w, t_h))
                     self.screen.blit(scaled_bg, img_rect.topleft)
 
                 if dialogue_img:
@@ -1520,7 +1526,11 @@ class GameGUI:
 
     def draw_loading_spinner(self, w: int, h: int, snap: GameSnapshot) -> None:
         input_h = getattr(self, "_last_input_height", theme.INPUT_HEIGHT)
-        center_x, center_y = w - 26, h - input_h // 2
+        last_input_rect = getattr(self, "_last_input_rect", None)
+        if last_input_rect is not None:
+            center_x, center_y = last_input_rect.right - 26, last_input_rect.centery
+        else:
+            center_x, center_y = w - 26, h - input_h // 2
         angle = (self.cursor_blink * theme.CURSOR_BLINK_SPEED) % 360
         radius = 10
         end_x = center_x + radius * math.cos(math.radians(angle))

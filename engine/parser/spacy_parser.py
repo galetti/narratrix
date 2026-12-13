@@ -34,7 +34,7 @@ class SpacyParser:
         
         # Exploration
         "schauen": "look", "ansehen": "look", "betrachten": "look", "untersuchen": "look",
-        "lesen": "look", "prüfen": "look", "gucken": "look", "blicken": "look",
+        "lesen": "read", "prüfen": "look", "gucken": "look", "blicken": "look",
         "verstecken": "hide", "ducken": "hide",
         "lauschen": "listen", "horchen": "listen", "hören": "listen", "belauschen": "listen",
         

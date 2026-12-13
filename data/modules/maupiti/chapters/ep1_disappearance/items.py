@@ -92,13 +92,27 @@ ITEMS: dict[str, ObjectData] = {
     "jerome_letter": {
         "id": "jerome_letter",
         "name": "Brief an Jérôme",
-        "aliases": ["brief", "empfehlungsschreiben", "schreiben"],
+        "aliases": ["brief", "empfehlungsschreiben", "schreiben", "jeromes brief", "jérômes brief", "umschlag"],
         "location": "jerome_dresser",
         "type": TYPE_ITEM,
+        "openable": True,
+        "is_open": False,
         "weight": 0.05,
         "desc": (
-            "Ein zerknittertes Empfehlungsschreiben an 'Jérôme Lange, Privatdetektiv'. "
-            "Es sollte dich zu einem Fall nach Japan führen – bevor Zyklon Harry die Brisban nach Maupiti zwang."
+            "Ein zerknitterter, noch versiegelter Briefumschlag, adressiert an 'Jérôme Lange, Privatdetektiv'. "
+            "Ein rotes Wachssiegel hält die Klappe verschlossen."
+        ),
+        "open_desc": (
+            "Der geöffnete Umschlag gibt einen gefalteten Bogen feinen Briefpapiers frei, "
+            "ausgestellt für 'Jérôme Lange, Privatdetektiv'."
+        ),
+        "read_text": (
+            "»Lieber Monsieur Lange,\n"
+            "unser Kontor in Yokohama erwartet Ihre Ankunft mit der nächsten verlässlichen Passage. "
+            "Kapitän Bob übernimmt auf der Brisban Ihre Überfahrt bis nach Japan; halten Sie dieses "
+            "Empfehlungsschreiben bei Ankunft für Konsul Morimoto bereit.«\n"
+            "Darunter klebt ein feuchter Stempel der Hafenbehörde – Zyklon Harry hat deine Weiterreise "
+            "vorerst auf Maupiti unterbrochen."
         ),
     },
     "listening_glass": {
@@ -205,9 +219,9 @@ COMBINATIONS: list[RecipeData] = [
         "verb": "use",
         "items": ["dollars", "bob"],
         "ingredients": {"dollars": 25},
-        "condition": {"type": "knowledge", "value": "ep1_started"},
+        "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
         "refusal": "Bob schiebt deine Hand beiseite: 'Behalte dein Geld. Ich rede nicht über Marie.'",
-        "message": "Bob mustert die Scheine, dann seufzt er und steckt sie ein: 'Sue hat gestern etwas am Nordstrand gesehen.'",
+        "message": "Bob mustert die Scheine, dann seufzt er und steckt sie ein: 'Sue hat gestern etwas am Nordstrand gesehen. Frag sie.'",
         "effects": [
             {"type": "learn", "fact": "ep1_bribed_bob"},
             {"type": "learn", "fact": "ep1_bribed_bob_beach_hint"},
@@ -244,7 +258,7 @@ COMBINATIONS: list[RecipeData] = [
         "verb": "use",
         "items": ["dollars", "anton"],
         "ingredients": {"dollars": 15},
-        "condition": {"type": "knowledge", "value": "ep1_started"},
+        "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
         "refusal": "Anton schaut dich kalt an: 'Versuch das nicht noch einmal.'",
         "message": "Anton nimmt das Geld ohne ein Wort: 'Ich war nicht die ganze Nacht auf Wache.'",
         "effects": [
@@ -257,7 +271,7 @@ COMBINATIONS: list[RecipeData] = [
         "verb": "use",
         "items": ["dollars", "juste"],
         "ingredients": {"dollars": 10},
-        "condition": {"type": "knowledge", "value": "ep1_started"},
+        "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
         "refusal": "Juste weicht zurück: 'Das ist nicht richtig, Monsieur.'",
         "message": "Juste steckt das Geld weg und murmelt: 'Die Algen am Nordstrand waren gelb. Gelb wie eine Perücke.'",
         "effects": [

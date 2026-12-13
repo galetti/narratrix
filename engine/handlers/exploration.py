@@ -174,6 +174,8 @@ class ExplorationHandler:
             target = Resolver.resolve_target(game, clean_args, location_filter=FILTER_RECURSIVE, verb='look')
             if target:
                 desc = target.get(ATTR_DESC, Texts.LOOK_DEFAULT)
+                if target.get("openable") and target.get("is_open") and target.get("open_desc"):
+                    desc = str(target["open_desc"])
                 status: list[str] = []
                 
                 # Temperatur Info
@@ -217,6 +219,8 @@ class ExplorationHandler:
                             status.append(Texts.LOOK_OPEN if target.get('is_open') else Texts.LOOK_CLOSED)
                         else:
                             status.append(Texts.LOOK_CLOSED)
+                elif target.get("openable"):
+                    status.append(Texts.LOOK_OPEN if target.get("is_open") else Texts.LOOK_CLOSED)
                 
                 # Defekte / Sabotage
                 if target.get('state') == STATE_SABOTAGED: status.append(Texts.LOOK_SABOTAGED)
@@ -226,6 +230,35 @@ class ExplorationHandler:
                 game.log('story', desc)
         except ResolutionError as e:
             game.log('error', str(e))
+
+    @staticmethod
+    def read(game: GameState, args: list[str]) -> None:
+        """Liest einen Gegenstand (mit optionalem openable- und read_text-Support)."""
+        clean_args = Resolver.clean_args(args)
+        if not clean_args:
+            game.log("error", Texts.READ_MISSING_TARGET)
+            return
+        try:
+            target = Resolver.resolve_target(
+                game, clean_args, location_filter=FILTER_RECURSIVE, verb="read"
+            )
+            if not target:
+                return
+            if not is_directly_reachable(game, target):
+                game.log("error", reach_error(game, target))
+                return
+            read_text = target.get("read_text")
+            if read_text:
+                if (
+                    target.get("openable") or target.get("type") == TYPE_CONTAINER
+                ) and not target.get("is_open", True):
+                    game.log("info", Texts.READ_CLOSED.format(target=target[ATTR_NAME]))
+                    return
+                game.log("story", str(read_text))
+                return
+            ExplorationHandler.look(game, args)
+        except ResolutionError as exc:
+            game.log("error", str(exc))
 
     @staticmethod
     def _volume_through_neighbor(

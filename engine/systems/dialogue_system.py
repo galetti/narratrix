@@ -74,6 +74,7 @@ class DialogueSystem:
         """Verarbeitet eine gewählte Dialog-Option."""
         selected_label: str | None = None
         transaction_failed = False
+        transaction_succeeded = False
         with self.game.lock:
             npc = self.game.dialogue_partner
             if not npc:
@@ -93,6 +94,8 @@ class DialogueSystem:
                 if not result.success:
                     self.game.log('character', result.message)
                     transaction_failed = True
+                else:
+                    transaction_succeeded = True
 
         if transaction_failed:
             with self.game.lock:
@@ -105,11 +108,14 @@ class DialogueSystem:
             if self.game.dialogue_partner is not npc:
                 return
             # Effekte auslösen (Delegation an EffectProcessor)
+            effects_processed = False
             if isinstance(entry, dict):
                 effects = entry.get("effects", entry.get("effect"))
                 if effects:
                     self.game.effects.process(effects, context_npc=npc)
-                    self.game.events.update()
+                    effects_processed = True
+            if effects_processed or transaction_succeeded:
+                self.game.events.update()
 
             # Nach der Interaktion Topics neu laden (Status könnte sich geändert haben)
             self.refresh_topics()
@@ -235,7 +241,12 @@ class DialogueSystem:
 
     def _known_facts_for_npc(self, npc: NPCData) -> list[str]:
         visible, dialogue_db = self.get_visible_topics(npc)
-        facts = [entry_text(entry) for _, entry in visible if entry_text(entry)]
+        facts = [
+            entry_text(entry)
+            for _, entry in visible
+            if not (isinstance(entry, dict) and entry.get("transaction"))
+            and entry_text(entry)
+        ]
         default_fact = entry_text(dialogue_db.get("default"))
         if default_fact:
             facts.append(default_fact)

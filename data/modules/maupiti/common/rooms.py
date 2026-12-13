@@ -32,7 +32,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "img": "maupiti_corridor",
         "desc": (
             "Ein schmaler, nach Teakholz und Salzwasser riechender Gang unter Deck der Brisban. "
-            "Unter der Sitzbank liegt das Schiffszubehör. Türen führen in die Kabinen von Jérôme, Bob und Anton."
+            "Unter der Sitzbank liegt das Schiffszubehör. Türen führen in die Kabinen von Jérôme, Bob und Anton. "
+            "Eine schmale Treppe führt hinab in den Maschinenraum."
         ),
         "exits": {
             "north": "pier",
@@ -52,12 +53,13 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "machine_room": {
         "id": "machine_room",
         "name": "Maschinenraum der Brisban",
+        "img": "maupiti_machine_room",
         "desc": (
             "Ein enger, heißer Maschinenraum unter Deck. Über dir verlaufen ölige Rohre, "
             "in der Mitte dröhnt der {machine_engine}. Eine schmale Treppe führt hinauf in den Korridor."
         ),
         "exits": {"up": "corridor"},
-        "acoustics": {"corridor": 0.35, "bamboo_hold": 0.2},
+        "acoustics": {"corridor": 0.35},
     },
     "jerome_cabin": {
         "id": "jerome_cabin",

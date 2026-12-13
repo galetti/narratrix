@@ -20,6 +20,9 @@ class ConditionDict(TypedDict, total=False):
     npc: str
     state: str
     is_open: bool
+    openable: bool
+    open_desc: str
+    read_text: str
     is_locked: bool
     quest: str
     status: str
@@ -104,6 +107,9 @@ class ObjectData(TypedDict, total=False):
     target_elevation: int
     destination: str
     is_open: bool
+    openable: bool
+    open_desc: str
+    read_text: str
     is_locked: bool
     key_id: str
     linked_exit: str
@@ -676,6 +682,7 @@ def _validate_condition(
             condition.get("item")
             or condition.get("resource")
             or condition.get("id")
+            or condition.get("value")
         )
         _require(
             item_ref in known_entity_ids,
@@ -690,6 +697,14 @@ def _validate_condition(
             _require(
                 condition.get("op") in VALID_SCALE_WEIGHT_OPS,
                 f"{context}: Bedingung 'resource' hat ungültigen Operator '{condition.get('op')}'.",
+            )
+        if "tolerance" in condition:
+            tolerance = condition.get("tolerance")
+            _require(
+                isinstance(tolerance, (int, float))
+                and not isinstance(tolerance, bool)
+                and tolerance >= 0,
+                f"{context}: Bedingung 'resource' hat ungültige Toleranz '{tolerance}'.",
             )
     elif condition_type == "hidden":
         item_ref = condition.get("value") or condition.get("item")
@@ -838,6 +853,17 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 _require(
                     obj["linked_exit"] in rooms[obj["location"]].get("exits", {}),
                     f"Objekt '{object_id}': linked_exit '{obj['linked_exit']}' existiert nicht in Raum '{obj['location']}'.",
+                )
+        if "openable" in obj:
+            _require(
+                isinstance(obj["openable"], bool),
+                f"Objekt '{object_id}': 'openable' muss ein Boolean sein.",
+            )
+        for text_field in ("open_desc", "read_text"):
+            if text_field in obj and obj[text_field] is not None:
+                _require(
+                    isinstance(obj[text_field], str) and bool(obj[text_field]),
+                    f"Objekt '{object_id}': '{text_field}' muss ein nicht-leerer String sein.",
                 )
         if obj.get("destination"):
             _require(

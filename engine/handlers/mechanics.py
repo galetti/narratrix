@@ -204,7 +204,8 @@ class MechanicsHandler:
             if not target:
                 return
             is_door = bool(target.get("linked_exit"))
-            if target.get("type") != TYPE_CONTAINER and not is_door:
+            is_openable = bool(target.get("openable"))
+            if target.get("type") != TYPE_CONTAINER and not is_door and not is_openable:
                 if target.get("is_locked", False):
                     return game.log("error", MechanicsHandler._format_locked_msg(target))
                 return game.log("error", Texts.OPEN_NOT_CONTAINER)
@@ -254,7 +255,11 @@ class MechanicsHandler:
             )
             if not target:
                 return
-            if target.get("type") != TYPE_CONTAINER and not target.get("linked_exit"):
+            if (
+                target.get("type") != TYPE_CONTAINER
+                and not target.get("linked_exit")
+                and not target.get("openable")
+            ):
                 return game.log("error", Texts.CLOSE_NOT_CONTAINER)
             if not is_directly_reachable(game, target):
                 return game.log("error", reach_error(game, target))

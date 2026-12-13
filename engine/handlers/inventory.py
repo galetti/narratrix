@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine.resolver import Resolver, ResolutionError
+from engine.resolver import AmbiguityError, Resolver, ResolutionError
 from engine.constants import (
     ATTR_ID,
     ATTR_MATTER,
@@ -302,9 +302,22 @@ class InventoryHandler:
                 npc_words = [args[-1]]
 
             try:
-                item = Resolver.resolve_target(
-                    game, item_words, location_filter=FILTER_INVENTORY, verb='give_item'
-                )
+                try:
+                    item = Resolver.resolve_target(
+                        game, item_words, location_filter=FILTER_INVENTORY, verb='give_item'
+                    )
+                except AmbiguityError as exc:
+                    resource_ids = {
+                        cand.get("resource_id")
+                        for cand in exc.candidates
+                        if isinstance(cand.get("resource_id"), str) and cand.get("resource_id")
+                    }
+                    if len(resource_ids) == 1 and len(exc.candidates) > 1 and all(
+                        cand.get("resource_id") in resource_ids for cand in exc.candidates
+                    ):
+                        item = exc.candidates[0]
+                    else:
+                        raise
                 if not item:
                     return
                 npc = Resolver.find_mentioned_npc(game, npc_words)

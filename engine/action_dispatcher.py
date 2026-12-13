@@ -34,6 +34,7 @@ class ActionDispatcher:
     COMMAND_MAP: dict[str, HandlerFunc] = {
         # Exploration
         'look': ExplorationHandler.look, 'l': ExplorationHandler.look, 'x': ExplorationHandler.look,
+        'read': ExplorationHandler.read, 'lies': ExplorationHandler.read, 'lese': ExplorationHandler.read,
         'hide': ExplorationHandler.hide, 'verstecke': ExplorationHandler.hide,
         'listen': ExplorationHandler.listen, 'lausche': ExplorationHandler.listen, 'horche': ExplorationHandler.listen, 'hear': ExplorationHandler.listen,
         

@@ -1309,11 +1309,17 @@ class NarratrixEngineTests(unittest.TestCase):
         game.objects["dollars"]["count"] = 35
         visible, _ = game.dialogue_system.get_visible_topics(bob)
         self.assertIn("bribe", [topic for topic, _entry in visible])
+        # Bezahlte Transaktions-Hinweise dürfen vor Bezahlung nicht in die LLM-Fakten gelangen.
+        known_facts = game.dialogue_system._known_facts_for_npc(bob)
+        self.assertFalse(any("Nordstrand" in fact for fact in known_facts))
 
-        # Bezahlen über den Give-Befehl: Rezept wird vor dem Schenkel-Fallback ausgeführt.
-        InventoryHandler.give(game, ["dollar", "an", "bob"])
+        # Bezahlen über den Give-Befehl: Rezept wird vor dem Schenkel-Fallback ausgeführt,
+        # auch wenn mehrere Geldstapel im Inventar liegen.
+        game.objects["dollars_bob_stash"]["location"] = "inventory"
+        InventoryHandler.give(game, ["geld", "an", "bob"])
         self.assertEqual(game.objects["dollars"]["count"], 10)
         self.assertIn("ep1_bribed_bob", game.knowledge)
+        game.objects["dollars_bob_stash"]["location"] = "bob_wardrobe"
 
         # Zu wenig Geld: Rezept schlägt mit Refusal fehl, Ressource bleibt unangetastet.
         game.objects["dollars"]["count"] = 5
@@ -1322,15 +1328,25 @@ class NarratrixEngineTests(unittest.TestCase):
         refusal = [e["text"] for e in game.logs if "Behalte dein Geld" in e["text"]]
         self.assertTrue(refusal, "Erwartete Refusal-Meldung fuer Bob.")
 
-        # Dialog-Menue: Transaktion wird beim Auswaehlen der Option ausgefuehrt.
+        # Dialog-Menue: Transaktion wird beim Auswaehlen der Option ausgefuehrt und triggert Events sofort.
         game.objects["dollars"]["count"] = 35
         game.knowledge.discard("ep1_bribed_bob")
+        game.events.events.append(
+            {
+                "id": "test_bribe_followup_event",
+                "trigger": "condition",
+                "condition": {"type": "knowledge", "value": "ep1_bribed_bob"},
+                "message": "Folgeevent ausgelöst.",
+                "effects": [{"type": "learn", "fact": "test_bribe_followup_triggered"}],
+            }
+        )
         game.dialogue_partner = bob
         visible, _ = game.dialogue_system.get_visible_topics(bob)
         bribe_entry = next(entry for topic, entry in visible if topic == "bribe")
         game.dialogue_system.handle_selection(bribe_entry, "bribe")
         self.assertEqual(game.objects["dollars"]["count"], 10)
         self.assertIn("ep1_bribed_bob", game.knowledge)
+        self.assertIn("test_bribe_followup_triggered", game.knowledge)
 
     def test_parse_cli_args_module_shorthand_flags(self) -> None:
         from main_gui import parse_cli_args
@@ -1837,12 +1853,59 @@ class NarratrixEngineTests(unittest.TestCase):
                 self.assertEqual(rects["media"].width, 512)
 
                 gui.draw()
+                self.assertEqual(gui._last_input_rect, rects["input"])
+                self.assertIsNone(
+                    gui._get_row_index_at_y(rects["log"].centery, rects["media"].centerx)
+                )
+                gui.draw_loading_spinner(1024, 768, snap)
 
                 # Auch mit deaktivierter Minimap im Cinematic Mode sauber rendern
                 gui.game.config["minimap"] = {"enabled": False, "position": "left_of_graphic"}
                 gui.draw()
             finally:
                 pygame.quit()
+
+    def test_jerome_letter_open_and_read(self) -> None:
+        for parser_cls in (RuleBasedParser, SpacyParser):
+            game = GameState(copy.deepcopy(self.maupiti_ep1), silent=False)
+            parser = parser_cls(game)
+            game.objects["jerome_letter"]["location"] = "inventory"
+
+            # Geschlossener Brief: untersuche zeigt Geschlossen, lies verlangt vorheriges Öffnen
+            start_idx = len(game.logs)
+            parser.parse("untersuche brief")
+            look_closed = [e["text"] for e in game.logs[start_idx:]]
+            self.assertTrue(any("Geschlossen." in t for t in look_closed))
+
+            start_idx = len(game.logs)
+            parser.parse("lies jeromes brief")
+            read_closed = [e["text"] for e in game.logs[start_idx:]]
+            self.assertTrue(any("erst öffnen" in t for t in read_closed))
+
+            # Öffnen, dann lesen und erneut untersuchen
+            parser.parse("öffne jeromes brief")
+            self.assertTrue(game.objects["jerome_letter"]["is_open"])
+
+            start_idx = len(game.logs)
+            parser.parse("lies jeromes brief")
+            read_open = [e["text"] for e in game.logs[start_idx:]]
+            self.assertTrue(any("Yokohama" in t for t in read_open))
+
+            start_idx = len(game.logs)
+            parser.parse("untersuche brief")
+            look_open = [e["text"] for e in game.logs[start_idx:]]
+            self.assertTrue(any("Briefpapiers" in t and "Offen." in t for t in look_open))
+
+            # Schließen funktioniert ebenfalls
+            parser.parse("schließe brief")
+            self.assertFalse(game.objects["jerome_letter"]["is_open"])
+
+            # Fallback: Objekt ohne read_text lässt sich weiter über 'lies' inspizieren
+            game.objects["old_coin"]["location"] = "inventory"
+            start_idx = len(game.logs)
+            parser.parse("lies alte münze")
+            fallback_logs = [e["text"] for e in game.logs[start_idx:]]
+            self.assertTrue(any("Prägung" in t for t in fallback_logs))
 
 
 if __name__ == "__main__":

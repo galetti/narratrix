@@ -313,7 +313,8 @@ class StoryLoader:
         return {
             "verbs": {
                 "inventory": ["i", "inv", "tasche", "rucksack", "ausrüstung", "inventar"],
-                "look": ["schau", "l", "x", "untersuche", "betrachte", "lies", "scan", "status", "ansehen"],
+                "look": ["schau", "l", "x", "untersuche", "betrachte", "scan", "status", "ansehen"],
+                "read": ["lies", "lese", "lesen", "read"],
                 "move": ["gehe", "go", "lauf", "schwebe", "wandere", "steig", "bewege", "betrete", "betreten"],
                 "take": ["nimm", "greif", "einstecken", "sammle", "aufheben", "nehmen", "fange", "fangen", "auffangen", "einfangen", "catch", "capture", "ziehe", "ziehen", "pull", "hebe", "heben"],
                 "drop": ["drop", "fallenlassen", "abwerfen", "hinlegen", "ablegen", "entferne", "lass"],
@@ -323,7 +324,7 @@ class StoryLoader:
                 "use": ["benutze", "opfere", "anwenden", "kombiniere", "fülle", "injiziere", "nutze"],
                 "talk": ["rede", "sprich", "frag", "befrage", "kommuniziere", "funk", "sagen"],
                 "order": ["befiehl", "befehlen", "order", "kommandiere", "kommandieren", "anweisen"],
-                "open": ["öffne", "aufmachen"],
+                "open": ["öffne", "oeffne", "öffnen", "aufmachen", "open"],
                 "close": ["schließe", "zumachen", "schliess", "close"],
                 "break": ["brich", "zerstöre", "eintreten", "force", "zerschlage"],
                 "fix": ["repariere", "reinige", "patch", "löte", "fix", "flicken", "verbinde"],

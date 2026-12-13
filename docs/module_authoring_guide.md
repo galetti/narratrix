@@ -172,7 +172,10 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `linked_exit` | `str` | Direction from `obj["location"]` (e.g. `"north"`). Automatically makes the door reachable, openable, lockable, sound-damping, and pathfinding-aware from **both** connected rooms. |
-| `is_open` | `bool` | Whether a container or door is open. |
+| `is_open` | `bool` | Whether a container, door, or `openable` item is open. |
+| `openable` | `bool` | Allows `öffne`/`schließe` on non-container items (e.g. sealed letters). |
+| `open_desc` | `str` | Optional description shown by `untersuche` once an `openable` item is open. |
+| `read_text` | `str` | Text shown by `lies`/`lese`/`read`. If `openable` (or `TYPE_CONTAINER`) and `is_open` is `False`, reading prompts the player to open it first; items without `read_text` fall back to `look`. |
 | `is_locked` | `bool` | Whether a container or door is locked. |
 | `key_id` | `str` | `object_id` of the key required to unlock. |
 | `locked_msg` | `str` | Custom message when the player tries to open a locked door/container. |

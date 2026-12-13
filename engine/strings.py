@@ -66,6 +66,8 @@ class Texts:
 
     # --- Exploration & Look ---
     LOOK_DEFAULT: str = "Nichts Besonderes."
+    READ_MISSING_TARGET: str = "Was möchtest du lesen?"
+    READ_CLOSED: str = "Du musst {target} erst öffnen, bevor du darin lesen kannst."
     LOOK_EMPTY: str = "Der Raum scheint leer zu sein."
     LOOK_HIDDEN_IN: str = "Du versteckst dich in {}."
     LOOK_DOOR_STATUS: str = "{name} ({state})"
