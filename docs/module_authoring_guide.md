@@ -50,7 +50,8 @@ MODULE_CONFIG: dict[str, Any] = {
     "theme": "default",  # Preset name or custom dict
     "common_module": "data.modules.my_campaign.common.config",  # Or None for isolated modules
     "asset_dir": "data/modules/my_campaign/assets/images",
-    "minimap": {"enabled": True, "position": "left_of_graphic"},  # Optional auto-drawing minimap
+    "minimap": {"enabled": True, "position": "left_of_graphic"},  # Optional auto-drawing minimap (Default: False / disabled; can also be overridden per chapter)
+    "ui_mode": "classic",  # Optional: "classic" (top scene header) or "cinematic" (50% text left, 50% graphics/minimap right)
 }
 ```
 
@@ -107,7 +108,7 @@ CHAPTER_CONFIG: dict[str, Any] = {
 
 - **Theme presets** (`engine/theme.py`): `"default"`, `"lab"`, `"deep_zero"`, `"habitat"`, `"reactor"`.
 - **Custom themes**: Pass a dict with partial overrides (RGB tuples `(r, g, b)` or hex strings `"#112233"`) for keys such as `color_bg`, `color_panel`, `color_ui_border`, `color_text`, `color_text_dim`, `color_accent`, `color_accent_dim`, `color_alert`, `color_dialogue_border`, `color_selection`.
-- **Images**: Place images in `asset_dir` and reference them by filename stem (without extension) or relative name in `room["img"]` and `npc["img"]`. Missing images are handled gracefully—the ambiance header shrinks dynamically. Character/NPC portraits (`npc["img"]`) **must** always be created as PNGs with a transparent background (RGBA alpha channel) so they composite cleanly over room illustrations.
+- **Images**: Place images in `asset_dir` and reference them by filename stem (without extension) or relative name in `room["img"]` and `npc["img"]`. Missing images are handled gracefully—the ambiance header shrinks dynamically. **Style & Resolution**: **Pixel Art** is the foundational visual style, and image dimensions must **not exceed 256×256 pixels**. Character/NPC portraits (`npc["img"]`) **must** always be created as PNGs with a transparent background (RGBA alpha channel) so they composite cleanly over room illustrations.
 
 ---
 

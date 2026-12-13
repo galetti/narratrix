@@ -1707,6 +1707,58 @@ class NarratrixEngineTests(unittest.TestCase):
             self.assertTrue(any("Himmelbett" in text for text in new_logs))
             self.assertFalse(any("sues bett" in text.lower() for text in new_logs))
 
+    def test_ui_mode_schema_validation_and_maupiti_outdoor_flags(self) -> None:
+        from engine.schema import ConfigurationError, validate_game_config
+
+        for valid_mode in ("classic", "cinematic"):
+            cfg = copy.deepcopy(self.maupiti_ep1)
+            cfg["ui_mode"] = valid_mode
+            validate_game_config(cfg)
+
+        bad_cfg = copy.deepcopy(self.maupiti_ep1)
+        bad_cfg["ui_mode"] = "split_unknown"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_cfg)
+
+        game = GameState(self.maupiti_ep1, silent=True)
+        game.rooms["pier"]["visited"] = True
+        game.location = "pier"
+        snap = game.get_snapshot()
+        mm_rooms = snap["minimap_data"]["rooms"]
+        self.assertTrue(mm_rooms["pier"]["outdoor"])
+        self.assertFalse(mm_rooms["jerome_cabin"]["outdoor"])
+
+    def test_cinematic_mode_layout_split_and_rendering(self) -> None:
+        import os
+        import pygame
+        from unittest.mock import patch
+        from main_gui import GameGUI, parse_cli_args
+
+        self.assertEqual(parse_cli_args(["--ui-mode", "cinematic"]).ui_mode, "cinematic")
+        self.assertTrue(parse_cli_args(["--cinematic"]).cinematic)
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            try:
+                gui = GameGUI(show_start_menu=False, ui_mode="cinematic")
+                gui.game = GameState(copy.deepcopy(self.maupiti_ep1), silent=True)
+                snap = gui.game.get_snapshot()
+
+                rects = gui.compute_layout_rects(1024, 768, snap, has_image=True)
+                self.assertIsNotNone(rects["media"])
+                self.assertEqual(rects["scene"].width, 512)
+                self.assertEqual(rects["log"].width, 512)
+                self.assertEqual(rects["input"].width, 512)
+                self.assertEqual(rects["media"].x, 512)
+                self.assertEqual(rects["media"].width, 512)
+
+                gui.draw()
+
+                # Auch mit deaktivierter Minimap im Cinematic Mode sauber rendern
+                gui.game.config["minimap"] = {"enabled": False, "position": "left_of_graphic"}
+                gui.draw()
+            finally:
+                pygame.quit()
+
 
 if __name__ == "__main__":
     unittest.main()

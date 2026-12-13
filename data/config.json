@@ -10,6 +10,7 @@
         "parser_mode": "SPACY",
         "show_knowledge_notifications": true,
         "show_quest_hud": false,
+        "ui_mode": "cinematic",
         "llm_enabled": true,
         "llm_url": "http://127.0.0.1:11434/v1/chat/completions",
         "llm_model": "gemma4:12b",

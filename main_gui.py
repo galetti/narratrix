@@ -53,6 +53,7 @@ class GameGUI:
         start_chapter: str | None = None,
         *,
         show_start_menu: bool = True,
+        ui_mode: str | None = None,
     ) -> None:
         pygame.init()
         display_flags = pygame.RESIZABLE
@@ -107,6 +108,8 @@ class GameGUI:
         self.minimap_plus_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self._minimap_node_rects: dict[str, pygame.Rect] = {}
         self.show_quest_hud: bool = bool(SYS_CONFIG["system"].get("show_quest_hud", False))
+        self.default_ui_mode: str = str(SYS_CONFIG["system"].get("ui_mode", "classic")).lower()
+        self.ui_mode_override: str | None = ui_mode.lower() if ui_mode else None
         self.input_scroll_line: int = 0
         self._last_input_height: int = theme.INPUT_HEIGHT
 
@@ -204,6 +207,8 @@ class GameGUI:
                 SYS_CONFIG["game"].get("show_knowledge_notifications", False),
             )
         )
+        if not new_config.get("ui_mode"):
+            new_config["ui_mode"] = self.default_ui_mode
         new_config["llm_url"] = SYS_CONFIG["system"].get("llm_url")
         new_config["llm_model"] = (
             self.llm_model_override
@@ -390,6 +395,14 @@ class GameGUI:
                 elif event.key == pygame.K_F1:
                     self.show_all_logs_in_main = not self.show_all_logs_in_main
                     logger.debug("Show all logs = %s", self.show_all_logs_in_main)
+                elif event.key == pygame.K_F2:
+                    cur_mode = self.get_active_ui_mode(self.game.get_snapshot())
+                    next_mode = "classic" if cur_mode == "cinematic" else "cinematic"
+                    self.ui_mode_override = next_mode
+                    self.toast_msg = (
+                        "UI-Modus: Cinematic" if next_mode == "cinematic" else "UI-Modus: Classic"
+                    )
+                    self.toast_timer = 90
                 elif event.key == pygame.K_LEFT:
                     self.cursor_pos = max(0, self.cursor_pos - 1)
                     self.cursor_blink = 0
@@ -510,6 +523,43 @@ class GameGUI:
             transfer_state = self.game.export_transfer_state()
             self.load_game_chapter(target_chapter, transfer_state)
 
+    def get_active_ui_mode(self, snap: GameSnapshot) -> str:
+        """Ermittelt den aktiven UI-Modus ('classic' oder 'cinematic')."""
+        candidate = self.ui_mode_override or str(snap.get("ui_mode") or "") or self.default_ui_mode
+        return "cinematic" if str(candidate).lower() == "cinematic" else "classic"
+
+    def compute_layout_rects(
+        self, w: int, h: int, snapshot: GameSnapshot, has_image: bool
+    ) -> dict[str, pygame.Rect | None]:
+        """Berechnet die Panel-Rechtecke für Classic- oder Cinematic-Modus."""
+        ui_mode = self.get_active_ui_mode(snapshot)
+        show_minimap = bool(snapshot.get("minimap_enabled", False))
+        if ui_mode == "cinematic":
+            split_x = w // 2
+            header_h = max(108, int(h * 0.16))
+            _, _, _, input_height, _ = self._compute_input_layout(split_x)
+            log_height = max(100, h - header_h - input_height)
+            return {
+                "scene": pygame.Rect(0, 0, split_x, header_h),
+                "log": pygame.Rect(0, header_h, split_x, log_height),
+                "input": pygame.Rect(0, h - input_height, split_x, input_height),
+                "media": pygame.Rect(split_x, 0, w - split_x, h),
+            }
+
+        if has_image or show_minimap:
+            scene_height = max(170, int(h * theme.SCENE_HEIGHT_RATIO))
+        else:
+            scene_height = max(108, int(h * 0.15))
+
+        _, _, _, input_height, _ = self._compute_input_layout(w)
+        log_height = max(100, h - scene_height - input_height)
+        return {
+            "scene": pygame.Rect(0, 0, w, scene_height),
+            "log": pygame.Rect(0, scene_height, w, log_height),
+            "input": pygame.Rect(0, h - input_height, w, input_height),
+            "media": None,
+        }
+
     def draw(self) -> None:
         self.screen.fill(theme.COLOR_BG)
         w, h = self.screen.get_size()
@@ -537,35 +587,44 @@ class GameGUI:
             and snapshot.get("dialogue_img")
             and self.assets.get_image(snapshot["dialogue_img"])
         )
-        show_minimap = bool(snapshot.get("minimap_enabled", False))
         has_image = has_room_img or has_dialogue_img
-
-        if has_image or show_minimap:
-            scene_height = max(170, int(h * theme.SCENE_HEIGHT_RATIO))
-        else:
-            # Schlanker, moderner Status- & Stimmungs-Header ohne verschwendeten Leerraum
-            scene_height = max(108, int(h * 0.15))
-
-        _, _, _, input_height, _ = self._compute_input_layout(w)
-        self._last_input_height = input_height
-        log_height = max(100, h - scene_height - input_height)
-        rect_scene = pygame.Rect(0, 0, w, scene_height)
-        rect_log = pygame.Rect(0, scene_height, w, log_height)
-        rect_input = pygame.Rect(0, h - input_height, w, input_height)
-
-        self.draw_scene_area(rect_scene, snapshot, has_image)
-        self.draw_log_area(rect_log, snapshot)
-        self.draw_input_area(rect_input, snapshot)
+        rects = self.compute_layout_rects(w, h, snapshot, has_image)
+        rect_scene = rects["scene"]
+        rect_log = rects["log"]
+        rect_input = rects["input"]
+        rect_media = rects["media"]
+        assert rect_scene is not None and rect_log is not None and rect_input is not None
+        self._last_input_height = rect_input.height
 
         border_col = (
             theme.COLOR_DIALOGUE_BORDER
             if snapshot["dialogue_active"]
             else theme.COLOR_UI_BORDER
         )
-        pygame.draw.line(self.screen, border_col, (0, scene_height), (w, scene_height), 2)
-        pygame.draw.line(
-            self.screen, border_col, (0, h - input_height), (w, h - input_height), 2
-        )
+
+        if rect_media is not None:
+            self.draw_scene_area(rect_scene, snapshot, False, render_media=False)
+            self.draw_log_area(rect_log, snapshot)
+            self.draw_input_area(rect_input, snapshot)
+            self.draw_cinematic_media_area(rect_media, snapshot, has_image)
+            split_x = rect_media.x
+            pygame.draw.line(
+                self.screen, border_col, (0, rect_scene.bottom), (split_x, rect_scene.bottom), 2
+            )
+            pygame.draw.line(
+                self.screen, border_col, (0, rect_input.top), (split_x, rect_input.top), 2
+            )
+            pygame.draw.line(self.screen, border_col, (split_x, 0), (split_x, h), 2)
+        else:
+            self.draw_scene_area(rect_scene, snapshot, has_image)
+            self.draw_log_area(rect_log, snapshot)
+            self.draw_input_area(rect_input, snapshot)
+            pygame.draw.line(
+                self.screen, border_col, (0, rect_scene.bottom), (w, rect_scene.bottom), 2
+            )
+            pygame.draw.line(
+                self.screen, border_col, (0, rect_input.top), (w, rect_input.top), 2
+            )
 
         if self.is_processing:
             self.draw_loading_spinner(w, h, snapshot)
@@ -790,10 +849,10 @@ class GameGUI:
                     hovered_is_current = is_current
 
                 is_outdoor = bool(nd.get("outdoor", False))
-                default_fill = (24, 58, 52) if is_outdoor else (32, 42, 56)
-                other_lvl_fill = (35, 85, 75) if is_outdoor else (45, 75, 95)
-                default_edge = (80, 165, 135) if is_outdoor else (95, 115, 140)
-                other_lvl_edge = (110, 200, 165) if is_outdoor else theme.COLOR_ACCENT_DIM
+                default_fill = (22, 68, 56) if is_outdoor else (66, 52, 42)
+                other_lvl_fill = (34, 96, 80) if is_outdoor else (92, 74, 58)
+                default_edge = (82, 188, 148) if is_outdoor else (168, 138, 108)
+                other_lvl_edge = (115, 215, 178) if is_outdoor else (205, 175, 135)
 
                 fill_col = (
                     theme.COLOR_ACCENT
@@ -887,7 +946,89 @@ class GameGUI:
             trimmed = trimmed[:-1]
         return trimmed + ellipsis
 
-    def draw_scene_area(self, rect: pygame.Rect, snap: GameSnapshot, has_image: bool) -> None:
+    def draw_cinematic_media_area(
+        self, rect: pygame.Rect, snap: GameSnapshot, has_image: bool
+    ) -> None:
+        """Zeichnet die rechte 50%-Medienspalte im Cinematic Mode (Grafik + optionale Minimap)."""
+        pygame.draw.rect(self.screen, theme.COLOR_PANEL_BG, rect)
+        pad = 14
+        show_minimap = bool(snap.get("minimap_enabled", False))
+        inner_w = max(40, rect.width - 2 * pad)
+        if show_minimap:
+            media_h = max(80, int((rect.height - 3 * pad) * 0.68))
+            media_area = pygame.Rect(rect.x + pad, rect.y + pad, inner_w, media_h)
+            mm_h = max(60, rect.height - media_h - 3 * pad)
+            mm_rect = pygame.Rect(rect.x + pad, media_area.bottom + pad, inner_w, mm_h)
+            self._draw_minimap(mm_rect, snap)
+        else:
+            media_area = pygame.Rect(rect.x + pad, rect.y + pad, inner_w, max(80, rect.height - 2 * pad))
+            self.minimap_minus_rect = pygame.Rect(0, 0, 0, 0)
+            self.minimap_plus_rect = pygame.Rect(0, 0, 0, 0)
+            self._minimap_node_rects = {}
+
+        room_img = self.assets.get_image(snap.get("room_img")) if has_image else None
+        dialogue_img = (
+            self.assets.get_image(snap.get("dialogue_img"))
+            if has_image and snap.get("dialogue_active")
+            else None
+        )
+        base_surf = room_img or dialogue_img
+        if base_surf:
+            o_w, o_h = base_surf.get_size()
+            aspect = o_w / max(1, o_h)
+            t_w = media_area.width
+            t_h = max(1, int(t_w / aspect))
+            if t_h > media_area.height:
+                t_h = media_area.height
+                t_w = max(1, int(t_h * aspect))
+            img_rect = pygame.Rect(
+                media_area.x + (media_area.width - t_w) // 2,
+                media_area.y + (media_area.height - t_h) // 2,
+                t_w,
+                t_h,
+            )
+            if room_img:
+                scaled_bg = pygame.transform.smoothscale(room_img, (t_w, t_h))
+                self.screen.blit(scaled_bg, img_rect.topleft)
+            if dialogue_img:
+                if room_img:
+                    scrim = pygame.Surface((t_w, t_h), pygame.SRCALPHA)
+                    scrim.fill((0, 0, 0, 70))
+                    self.screen.blit(scrim, img_rect.topleft)
+                self._blit_portrait_in_rect(
+                    dialogue_img, img_rect, height_ratio=0.90, center_x=img_rect.centerx
+                )
+            border_col = (
+                theme.COLOR_DIALOGUE_BORDER
+                if snap.get("dialogue_active")
+                else theme.COLOR_UI_BORDER
+            )
+            pygame.draw.rect(self.screen, border_col, img_rect, 2, border_radius=4)
+        else:
+            pygame.draw.rect(self.screen, (14, 18, 26), media_area, border_radius=4)
+            pygame.draw.rect(self.screen, theme.COLOR_UI_BORDER, media_area, 1, border_radius=4)
+            lbl = self._truncate_to_width(
+                self.font_header,
+                str(snap.get("room_name", "Unbekannt")).upper(),
+                max(40, media_area.width - 24),
+            )
+            lbl_surf = self.font_header.render(lbl, True, theme.COLOR_TEXT_DIM)
+            self.screen.blit(
+                lbl_surf,
+                (
+                    media_area.centerx - lbl_surf.get_width() // 2,
+                    media_area.centery - lbl_surf.get_height() // 2,
+                ),
+            )
+
+    def draw_scene_area(
+        self,
+        rect: pygame.Rect,
+        snap: GameSnapshot,
+        has_image: bool,
+        *,
+        render_media: bool = True,
+    ) -> None:
         # 1. Panel-Hintergrund
         bg_color = theme.COLOR_PANEL_BG
         if snap["stability"] < 50 and (self.cursor_blink // 15) % 2 == 0:
@@ -895,12 +1036,12 @@ class GameGUI:
         pygame.draw.rect(self.screen, bg_color, rect)
 
         # 2. Rechter Bereich: Bild/Portrait + optionale Mini-Map links daneben
-        show_minimap = bool(snap.get("minimap_enabled", False))
+        show_minimap = render_media and bool(snap.get("minimap_enabled", False))
         minimap_pos = str(snap.get("minimap_position", "left_of_graphic"))
         img_rect: pygame.Rect | None = None
         minimap_rect: pygame.Rect | None = None
 
-        if has_image:
+        if render_media and has_image:
             max_img_h = rect.height - 24
             img_ratio = 0.30 if show_minimap else 0.35
             max_img_w = min(int(rect.width * img_ratio), int(max_img_h * 1.5))
@@ -956,7 +1097,7 @@ class GameGUI:
             )
             minimap_rect = pygame.Rect(mm_x, rect.y + 12, mm_w, mm_h)
             self._draw_minimap(minimap_rect, snap)
-        elif not show_minimap:
+        elif render_media and not show_minimap:
             self.minimap_minus_rect = pygame.Rect(0, 0, 0, 0)
             self.minimap_plus_rect = pygame.Rect(0, 0, 0, 0)
 
@@ -1953,7 +2094,18 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Alle verfügbaren Spielmodule auflisten und beenden",
     )
-    reserved_flags = {"--module", "--chapter", "--list-modules", "--help", "-h"}
+    parser.add_argument(
+        "--ui-mode",
+        choices=["classic", "cinematic"],
+        default=None,
+        help="UI-Layout-Modus ('classic' oder 'cinematic')",
+    )
+    parser.add_argument(
+        "--cinematic",
+        action="store_true",
+        help="Startet im Cinematic-UI-Modus (50%% Text links, 50%% Grafik rechts)",
+    )
+    reserved_flags = {"--module", "--chapter", "--list-modules", "--ui-mode", "--cinematic", "--help", "-h"}
     for mod_id, cfg in StoryLoader.discover_modules().items():
         candidates = [
             f"--{mod_id}",
@@ -1987,7 +2139,8 @@ def main(argv: list[str] | None = None) -> None:
             logger.info("%s: %s (%s)", mod_id, cfg.get("title", mod_id), cfg.get("start_chapter"))
         return
 
-    gui = GameGUI(module_id=args.module, start_chapter=args.chapter)
+    ui_mode = "cinematic" if args.cinematic else args.ui_mode
+    gui = GameGUI(module_id=args.module, start_chapter=args.chapter, ui_mode=ui_mode)
     gui.run()
 
 

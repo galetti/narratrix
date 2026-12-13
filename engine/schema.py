@@ -330,6 +330,7 @@ class GameSnapshot(TypedDict, total=False):
     minimap_enabled: bool
     minimap_position: str
     minimap_data: dict[str, Any]
+    ui_mode: str
 
 
 class MinimapConfigData(TypedDict, total=False):
@@ -353,6 +354,7 @@ class ModuleConfigData(TypedDict, total=False):
     common_module: str | None
     asset_dir: str | None
     minimap: bool | MinimapConfigData
+    ui_mode: str
 
 
 class GameConfigData(TypedDict, total=False):
@@ -363,6 +365,7 @@ class GameConfigData(TypedDict, total=False):
     asset_dir: str | None
     module_id: str | None
     minimap: bool | MinimapConfigData
+    ui_mode: str
     vocabulary: VocabularyData
     rooms: dict[str, RoomData]
     objects: dict[str, ObjectData]
@@ -385,6 +388,7 @@ class GameConfigData(TypedDict, total=False):
     llm_providers: list[dict[str, Any]] | None
 
 
+SUPPORTED_UI_MODES: set[str] = {"classic", "cinematic"}
 SUPPORTED_TRIGGERS: set[str] = {"time", "location", "condition", "complex", "manual"}
 SUPPORTED_CONDITIONS: set[str] = {
     "knowledge",
@@ -741,6 +745,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
     _require(isinstance(rooms, dict) and rooms, "Kapitel benötigt mindestens einen Raum.")
     _require(isinstance(objects, dict), "'objects' muss ein Dict sein.")
     _require(isinstance(npcs, list), "'npcs' muss eine Liste sein.")
+    if "ui_mode" in config and config["ui_mode"] is not None:
+        ui_mode = config["ui_mode"]
+        _require(
+            isinstance(ui_mode, str) and ui_mode in SUPPORTED_UI_MODES,
+            f"Ungültiger 'ui_mode': {ui_mode!r} (erlaubt: {sorted(SUPPORTED_UI_MODES)}).",
+        )
 
     room_ids = set(rooms)
     for room_id, room in rooms.items():

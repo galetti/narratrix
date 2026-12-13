@@ -395,6 +395,7 @@ class GameState:
                 "minimap_enabled": minimap_enabled,
                 "minimap_position": minimap_position,
                 "minimap_data": minimap_data,
+                "ui_mode": str(self.config.get("ui_mode") or "classic"),
             }
 
     def _visible_minimap_rooms(self) -> set[str]:

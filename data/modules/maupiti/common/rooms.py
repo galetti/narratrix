@@ -7,6 +7,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "pier",
         "name": "Anlegestelle (Pier)",
         "img": "maupiti_pier",
+        "outdoor": True,
         "desc": (
             "Verwitterte Holzplanken ächzen unter der Dünung von Zyklon Harry. "
             "Südlich liegt die Jacht Brisban vor Anker, westlich schaukelt der Fischkutter Bamboo. "
@@ -131,6 +132,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "in_front_of_maguys",
         "name": "Vor Maguys Haus",
         "img": "maupiti_in_front_of_maguys",
+        "outdoor": True,
         "desc": (
             "Ein weiß getünchtes Kolonialhaus mit weitläufiger Veranda, umgeben von raschelnden Palmen. "
             "Im Norden liegt der Eingang zum Salon, südöstlich der Garten und westlich der Weg zu Justes Hütte."
@@ -246,6 +248,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "garden",
         "name": "Garten",
         "img": "maupiti_garden",
+        "outdoor": True,
         "desc": (
             "Üppige tropische Pflanzen säumen einen gepflasterten Weg mit einer losen Steinplatte und einem großen Blumentopf. "
             "Im Westen liegt der Pier, im Nordwesten Maguys Veranda, während Küstenpfade nach Nordosten zum Nordstrand und nach Osten zum Südstrand führen."
@@ -267,6 +270,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "north_beach",
         "name": "Nordstrand",
         "img": "maupiti_north_beach",
+        "outdoor": True,
         "desc": (
             "Weißer Korallensand und schroffe Felsen, an denen die Brandung schäumt. "
             "Im flachen Wasser liegen Justes ausgelegte Fischernetze. Nach Südwesten geht es in Maguys Garten, nach Süden zum Südstrand."
@@ -280,6 +284,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "south_beach": {
         "id": "south_beach",
         "name": "Südstrand",
+        "outdoor": True,
         "img": "maupiti_south_beach",
         "desc": (
             "Ein einsamer Küstenabschnitt voller Treibholz und alter Palmstümpfe. Der Wind heult über die Dünen. "
@@ -294,6 +299,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "in_front_of_justes": {
         "id": "in_front_of_justes",
         "name": "Vor Justes Hütte",
+        "outdoor": True,
         "img": "maupiti_in_front_of_justes",
         "desc": (
             "Eine schlichte Fischerhütte aus Palmwedeln und Treibholz. Neben dem Eingang steht eine alte Holzkiste. "
@@ -320,6 +326,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "pond": {
         "id": "pond",
         "name": "Gezeitenteich",
+        "outdoor": True,
         "img": "maupiti_pond",
         "desc": (
             "Eine felsige Lagune zwischen den Mangroven. Das Wasser ({pond_water}) steigt und fällt im Takt der Gezeiten. "
@@ -334,6 +341,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "well": {
         "id": "well",
         "name": "Alter Brunnen",
+        "outdoor": True,
         "img": "maupiti_well",
         "desc": (
             "Ein moosbewachsener Steinbrunnen auf einer Lichtung. Ein dunkler {well_shaft} führt tief in den Fels hinab. "

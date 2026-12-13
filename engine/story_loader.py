@@ -226,6 +226,12 @@ class StoryLoader:
                     "position": "left_of_graphic",
                 }
 
+            raw_ui_mode = (
+                chapter_data.get("ui_mode")
+                if "ui_mode" in chapter_data
+                else (parent_module.get("ui_mode") if parent_module else None)
+            )
+
             vocabulary = StoryLoader._get_default_vocabulary()
             chapter_vocab = chapter_data.get("vocabulary")
             if isinstance(chapter_vocab, dict):
@@ -261,6 +267,8 @@ class StoryLoader:
                 "npcs": npcs,
                 "quests": quests,
             }
+            if raw_ui_mode is not None:
+                full_config["ui_mode"] = raw_ui_mode
             return validate_game_config(full_config)
 
         except (
