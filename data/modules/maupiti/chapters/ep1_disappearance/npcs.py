@@ -270,6 +270,26 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Oh, Sie sind Monsieur Lange von der Brisban, richtig? Alle im Haus sind völlig aus dem Häuschen wegen Marie!",
                 "default": "Hier auf Maupiti redet jeder über jeden, aber niemand sagt die Wahrheit.",
+                "bribe": {
+                    "label": "Ihr ein paar Dollar zustecken",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {
+                                "type": "resource",
+                                "item": "dollars",
+                                "amount": 12,
+                                "op": ">=",
+                            },
+                        ],
+                    },
+                    "transaction": "bribe_sue",
+                    "text": (
+                        "Sue zögert, nimmt dann ein paar Scheine: "
+                        "'Frag Juste nach dem, was er am Nordstrand gesehen hat.'"
+                    ),
+                },
                 "marie_yesterday": {
                     "label": "Was ist gestern zwischen Bob und Marie passiert?",
                     "text": (
@@ -455,6 +475,26 @@ NPCS: list[NPCData] = [
                     "bitte gehen Sie zu Maguy ins Gästehaus!"
                 ),
                 "default": "Wir müssen die Entführer finden, bevor das Unwetter wieder losbricht.",
+                "bribe": {
+                    "label": "Ihm ein paar Dollar zustecken",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {
+                                "type": "resource",
+                                "item": "dollars",
+                                "amount": 25,
+                                "op": ">=",
+                            },
+                        ],
+                    },
+                    "transaction": "bribe_bob",
+                    "text": (
+                        "Bob mustert die Scheine, dann seufzt er und steckt sie ein: "
+                        "'Sue hat gestern etwas am Nordstrand gesehen. Frag sie.'"
+                    ),
+                },
                 "who_is_marie": {
                     "label": "Wer ist Marie, und was ist passiert?",
                     "condition": {"type": "knowledge", "value": "ep1_bob_told_disappearance", "not": True},
@@ -964,6 +1004,26 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Was wollen Sie hier drin, Detektiv?",
                 "default": "Die Seeleute der Bamboo führen etwas im Schilde.",
+                "bribe": {
+                    "label": "Ihr ein paar Dollar zustecken",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {
+                                "type": "resource",
+                                "item": "dollars",
+                                "amount": 20,
+                                "op": ">=",
+                            },
+                        ],
+                    },
+                    "transaction": "bribe_anita",
+                    "text": (
+                        "Anita lässt die Scheine in ihrer Bluse verschwinden: "
+                        "'Bruce hat am Strand von den Vargas-Brüdern gesprochen.'"
+                    ),
+                },
                 "hidden_sue": {
                     "label": "Nach Sue fragen",
                     "hidden": True,
@@ -1104,6 +1164,26 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Tag, Monsieur Lange.",
                 "default": "Ich war gestern auf Wache. Mehr sage ich nicht.",
+                "bribe": {
+                    "label": "Ihm ein paar Dollar zustecken",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {
+                                "type": "resource",
+                                "item": "dollars",
+                                "amount": 15,
+                                "op": ">=",
+                            },
+                        ],
+                    },
+                    "transaction": "bribe_anton",
+                    "text": (
+                        "Anton nimmt das Geld ohne ein Wort: "
+                        "'Ich war nicht die ganze Nacht auf Wache.'"
+                    ),
+                },
                 "hidden_bob": {
                     "label": "Nach Kapitän Bob fragen",
                     "hidden": True,
@@ -1330,6 +1410,26 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Der Sturm hat böse Dinge an den Strand gespült, Monsieur.",
                 "default": "Ich bleibe bei meinen Netzen.",
+                "bribe": {
+                    "label": "Ihm ein paar Dollar zustecken",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {
+                                "type": "resource",
+                                "item": "dollars",
+                                "amount": 10,
+                                "op": ">=",
+                            },
+                        ],
+                    },
+                    "transaction": "bribe_juste",
+                    "text": (
+                        "Juste steckt das Geld weg und murmelt: "
+                        "'Die Algen am Nordstrand waren gelb. Gelb wie eine Perücke.'"
+                    ),
+                },
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
                     "hidden": True,

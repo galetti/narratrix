@@ -64,6 +64,49 @@ class CraftingSystem:
             failures.append(result)
         return failures[0] if failures else CraftResult(False, Texts.CRAFT_FAILED, "failed")
 
+    def perform_between(
+        self,
+        first: EntityData,
+        second: EntityData,
+        verb: str = "use",
+    ) -> CraftResult:
+        """Führt ein Rezept zwischen zwei bereits aufgelösten Entitäten aus."""
+        for entity in (first, second):
+            if not is_directly_reachable(self.game, entity):
+                return CraftResult(False, reach_error(self.game, entity), "not_reachable")
+        possible = [
+            recipe
+            for recipe in self.game.combinations
+            if recipe.get("verb", "use") == verb
+            and self._matches_interaction(recipe, (first, second))
+        ]
+        if not possible:
+            return CraftResult(False, Texts.CRAFT_NO_RECIPE, "no_recipe")
+        failures: list[CraftResult] = []
+        for recipe in possible:
+            result = self._try_craft(recipe, (first, second))
+            if result.success:
+                return result
+            failures.append(result)
+        return failures[0] if failures else CraftResult(False, Texts.CRAFT_FAILED, "failed")
+
+    def perform_recipe(
+        self, recipe_id: str, context_npc: EntityData | None = None
+    ) -> CraftResult:
+        """Führt ein Rezept anhand seiner deklarativen ID aus (z. B. Dialog-Transaktion)."""
+        recipe = next(
+            (
+                entry
+                for entry in self.game.combinations
+                if entry.get("id") == recipe_id
+            ),
+            None,
+        )
+        if recipe is None:
+            return CraftResult(False, Texts.CRAFT_NO_RECIPE, "no_recipe")
+        interacting: list[EntityData] = [context_npc] if context_npc is not None else []
+        return self._try_craft(recipe, interacting)
+
     def _matches_interaction(
         self, recipe: RecipeData, entities: Sequence[EntityData]
     ) -> bool:
@@ -84,7 +127,11 @@ class CraftingSystem:
         if "condition" in recipe and not self.game.events.evaluate_condition(
             recipe["condition"]
         ):
-            return CraftResult(False, Texts.CRAFT_CONDITION_FAILED, "condition")
+            return CraftResult(
+                False,
+                recipe.get("refusal") or Texts.CRAFT_CONDITION_FAILED,
+                "condition",
+            )
 
         station_id = recipe.get("station")
         if station_id:
@@ -157,7 +204,8 @@ class CraftingSystem:
         if missing:
             return CraftResult(
                 False,
-                Texts.CRAFT_MISSING_INGREDIENTS.format(missing=", ".join(missing)),
+                recipe.get("refusal")
+                or Texts.CRAFT_MISSING_INGREDIENTS.format(missing=", ".join(missing)),
                 "ingredients",
             )
 

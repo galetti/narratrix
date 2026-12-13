@@ -123,6 +123,41 @@ EVENTS: list[EventData] = [
         ],
     },
     {
+        "id": "ep1_roy_breakin_bob_present",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "ep1_roy_approaching"},
+                {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                {"type": "location", "value": "marie_room"},
+                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+                {"type": "npc_location", "npc": "bob", "location": "marie_room"},
+            ],
+        },
+        "message": (
+            "Bob tritt hinter dir aus dem Schatten und erkennt den Eindringling: 'Roy! Was treibst du hier?' "
+            "Roy schlägt die Glasscheibe des Bücherschranks ein, reißt etwas an sich und stürmt an Bob vorbei hinaus. "
+            "Ein Buch ('Die Piraten') fällt dabei auf den Boden!"
+        ),
+        "effects": [
+            {"type": "learn", "fact": "ep1_saw_roy_breakin"},
+            {"type": "learn", "fact": "ep1_roy_breakin_done"},
+            {
+                "type": "update_object",
+                "target": "marie_bookshelf",
+                "updates": {"state": "broken", "is_open": True, "is_locked": False},
+            },
+            {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
+            {
+                "type": "update_object",
+                "target": "marie_door",
+                "updates": {"is_open": True},
+            },
+            {"type": "move_npc", "npc": "roy", "room": "pier"},
+        ],
+    },
+    {
         "id": "ep1_roy_breakin_stealth",
         "trigger": "condition",
         "condition": {
@@ -132,6 +167,7 @@ EVENTS: list[EventData] = [
                 {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
                 {"type": "location", "value": "marie_room"},
                 {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+                {"type": "npc_location", "npc": "bob", "location": "marie_room", "not": True},
                 {"type": "hidden", "item": "marie_bed"},
             ],
         },
@@ -149,7 +185,12 @@ EVENTS: list[EventData] = [
                 "updates": {"state": "broken", "is_open": True, "is_locked": False},
             },
             {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
-            {"type": "teleport_npc", "npc": "roy", "room": "pier"},
+            {
+                "type": "update_object",
+                "target": "marie_door",
+                "updates": {"is_open": True},
+            },
+            {"type": "move_npc", "npc": "roy", "room": "pier"},
         ],
     },
     {
@@ -162,6 +203,7 @@ EVENTS: list[EventData] = [
                 {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
                 {"type": "location", "value": "marie_room"},
                 {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+                {"type": "npc_location", "npc": "bob", "location": "marie_room", "not": True},
                 {"type": "hidden", "not": True},
             ],
         },
@@ -178,8 +220,12 @@ EVENTS: list[EventData] = [
                 "updates": {"state": "broken", "is_open": True, "is_locked": False},
             },
             {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
-            {"type": "teleport_npc", "npc": "roy", "room": "pier"},
-            {"type": "teleport_player", "room": "saloon"},
+            {
+                "type": "update_object",
+                "target": "marie_door",
+                "updates": {"is_open": True},
+            },
+            {"type": "move_npc", "npc": "roy", "room": "pier"},
         ],
     },
     {
@@ -205,7 +251,12 @@ EVENTS: list[EventData] = [
                 "updates": {"state": "broken", "is_open": True, "is_locked": False},
             },
             {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
-            {"type": "teleport_npc", "npc": "roy", "room": "pier"},
+            {
+                "type": "update_object",
+                "target": "marie_door",
+                "updates": {"is_open": True},
+            },
+            {"type": "move_npc", "npc": "roy", "room": "pier"},
         ],
     },
     {

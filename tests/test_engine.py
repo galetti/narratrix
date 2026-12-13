@@ -1197,7 +1197,7 @@ class NarratrixEngineTests(unittest.TestCase):
         sue["location"] = "saloon"
         parser.parse("rede mit sue")
         self.assertTrue(game.dialogue_active)
-        DialogueHandler.step(game, "1")
+        DialogueHandler.step(game, "marie_yesterday")
         DialogueHandler.step(game, "tschüss")
         self.assertIn("ep1_sue_bob_argument", game.knowledge)
 
@@ -1205,7 +1205,7 @@ class NarratrixEngineTests(unittest.TestCase):
         bob["location"] = "saloon"
         parser.parse("rede mit bob")
         self.assertTrue(game.dialogue_active)
-        DialogueHandler.step(game, "1")
+        DialogueHandler.step(game, "contradict_argument")
         DialogueHandler.step(game, "tschüss")
         self.assertIn("ep1_bob_contradicted", game.knowledge)
 
@@ -1246,6 +1246,91 @@ class NarratrixEngineTests(unittest.TestCase):
         parser.parse("warte")
         self.assertEqual(game.quests.states["ep1_investigation"]["status"], "completed")
         self.assertEqual(game.quests.states["ep1_investigation"]["outcome"], "stealth_witness")
+
+    def test_maupiti_ep1_p0_regressions(self) -> None:
+        game = GameState(self.maupiti_ep1, silent=True)
+        parser = RuleBasedParser(game)
+
+        # Beide Schlüssel sind jetzt erreichbar und öffnen die zugehörigen Türen.
+        game.location = "maguy_room"
+        parser.parse("öffne gemälde")
+        parser.parse("nimm schlüssel")
+        self.assertEqual(game.objects["lucie_key"]["location"], "inventory")
+        parser.parse("öffne lampe")
+        parser.parse("nimm eisenschlüssel")
+        self.assertEqual(game.objects["pirate_cave_key"]["location"], "inventory")
+        game.objects["lucie_door"]["is_locked"] = True
+        game.location = "saloon"
+        parser.parse("öffne lucies zimmertür")
+        self.assertFalse(game.objects["lucie_door"]["is_locked"])
+
+        # Das Schmuckkästchen ist kein Dead End mehr und enthält die Blaupausen-Beute.
+        game.location = "marie_room"
+        parser.parse("öffne aquarium")
+        parser.parse("nimm schmuckkästchen")
+        parser.parse("öffne schmuckkästchen")
+        self.assertTrue(game.objects["jewel_box"]["is_open"])
+        self.assertEqual(game.objects["bob_letter_to_marie"]["location"], "jewel_box")
+        self.assertEqual(game.objects["marie_song_list"]["location"], "jewel_box")
+
+        # Bob anwesend: Einbruch wird aufgelöst, ohne Roy zu teleportieren.
+        game.add_knowledge("ep1_roy_approaching")
+        game.objects["marie_door"].update({"is_locked": False, "is_open": False})
+        for npc_id in ("roy", "bob"):
+            next(n for n in game.npcs if n["id"] == npc_id)["location"] = "marie_room"
+        game.tick(1)
+        roy = next(n for n in game.npcs if n["id"] == "roy")
+        self.assertIn("ep1_roy_breakin_done", game.knowledge)
+        self.assertIn("ep1_saw_roy_breakin", game.knowledge)
+        self.assertEqual(game.objects["pirates_book"]["location"], "marie_room")
+        self.assertEqual(game.objects["marie_bookshelf"]["state"], "broken")
+        self.assertTrue(game.objects["marie_door"]["is_open"])
+        self.assertEqual(roy.get("target_location"), "pier")
+        for _ in range(30):
+            game.tick(1)
+            if roy["location"] == "pier":
+                break
+        self.assertEqual(roy["location"], "pier")
+
+    def test_maupiti_bribe_transactions(self) -> None:
+        game = GameState(self.maupiti_ep1, silent=False)
+        game.add_knowledge("ep1_started")
+        game.add_knowledge("ep1_maguy_briefed")
+        game.location = "saloon"
+        game.objects["dollars"]["location"] = "inventory"
+        bob = next(n for n in game.npcs if n["id"] == "bob")
+        bob["location"] = "saloon"
+
+        # Ressourcen-Bedingung blendet das Bestechungs-Topic bei zu wenig Geld aus.
+        game.objects["dollars"]["count"] = 5
+        visible, _ = game.dialogue_system.get_visible_topics(bob)
+        self.assertNotIn("bribe", [topic for topic, _entry in visible])
+
+        game.objects["dollars"]["count"] = 35
+        visible, _ = game.dialogue_system.get_visible_topics(bob)
+        self.assertIn("bribe", [topic for topic, _entry in visible])
+
+        # Bezahlen über den Give-Befehl: Rezept wird vor dem Schenkel-Fallback ausgeführt.
+        InventoryHandler.give(game, ["dollar", "an", "bob"])
+        self.assertEqual(game.objects["dollars"]["count"], 10)
+        self.assertIn("ep1_bribed_bob", game.knowledge)
+
+        # Zu wenig Geld: Rezept schlägt mit Refusal fehl, Ressource bleibt unangetastet.
+        game.objects["dollars"]["count"] = 5
+        InventoryHandler.give(game, ["dollar", "an", "bob"])
+        self.assertEqual(game.objects["dollars"]["count"], 5)
+        refusal = [e["text"] for e in game.logs if "Behalte dein Geld" in e["text"]]
+        self.assertTrue(refusal, "Erwartete Refusal-Meldung fuer Bob.")
+
+        # Dialog-Menue: Transaktion wird beim Auswaehlen der Option ausgefuehrt.
+        game.objects["dollars"]["count"] = 35
+        game.knowledge.discard("ep1_bribed_bob")
+        game.dialogue_partner = bob
+        visible, _ = game.dialogue_system.get_visible_topics(bob)
+        bribe_entry = next(entry for topic, entry in visible if topic == "bribe")
+        game.dialogue_system.handle_selection(bribe_entry, "bribe")
+        self.assertEqual(game.objects["dollars"]["count"], 10)
+        self.assertIn("ep1_bribed_bob", game.knowledge)
 
     def test_parse_cli_args_module_shorthand_flags(self) -> None:
         from main_gui import parse_cli_args

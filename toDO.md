@@ -8,8 +8,8 @@
   - In `ep1_roy_approaching_event` weder Roys Namen vorab verraten (*„Du hörst, wie Roy…“*) noch eine explizite Befehlsanleitung geben (*„verstecke dich dort rechtzeitig (z. B. unter Maries Bett)“*).
   - Widerspruch in `sound_msg` beheben (nicht *„macht sich am Bücherschrank zu schaffen“*, bevor der Einbrecher überhaupt im Raum ist).
   - Stattdessen subtile Hinweise einbauen, dass jemand abends/später zurückkehren könnte (z. B. Beobachtungen von Sue/Maguy, verdächtige Geräusche auf der Veranda/im Salon), sodass erst im Versteck die Identität (Roy) erkannt wird.
-- [ ] **Bobs Anwesenheit (`follow`) berücksichtigen:** Wenn Bob dem Spieler nach `marie_room` gefolgt ist und offen im Raum steht, darf der Einbruch nicht ungestört vor seiner Nase ablaufen (Einbrecher wartet, bis der Raum frei/unbewacht ist, oder Bob reagiert/wartet im Salon).
-- [ ] **Echter Fluchtweg statt Teleport:** `teleport_npc` (`roy` -> `pier`) nach dem Einbruch durch eine reguläre Bewegung über `overrides` / `schedule` ersetzen.
+- [x] **Bobs Anwesenheit (`follow`) berücksichtigen:** Wenn Bob dem Spieler nach `marie_room` gefolgt ist und offen im Raum steht, darf der Einbruch nicht ungestört vor seiner Nase ablaufen (Einbrecher wartet, bis der Raum frei/unbewacht ist, oder Bob reagiert/wartet im Salon).
+- [x] **Echter Fluchtweg statt Teleport:** `teleport_npc` (`roy` -> `pier`) nach dem Einbruch durch eine reguläre Bewegung über `overrides` / `schedule` ersetzen.
 
 ### 2. Charakter-Porträts freistellen (`data/modules/maupiti/assets/images/`)
 - [x] Alle 9 Maupiti-NPC-Porträts (`face_anita.png`, `face_anton.png`, `face_bob.png`, `face_bruce.png`, `face_chris.png`, `face_juste.png`, `face_maguy.png`, `face_roy.png`, `face_sue.png`) freigestellt, als transparente RGBA-PNGs gespeichert und die `.jpg`-Dateien entfernt.
@@ -25,7 +25,7 @@
 
 ### 4. Rätselketten & Indizien-Tiefe in Ep. 1 ausbauen (`items.py`, `events.py`, `common/items.py`)
 - [ ] **Klavier-Rätsel prüfen/angleichen:** `kitchen_ashtray` (vom Küchentisch) für `saloon_piano` nutzbar machen bzw. bewusst als Alternative/Verbesserung zur aktuellen `old_coin`-Lösung festlegen.
-- [ ] **Schmuckkästchen-Inhalt (`jewel_box`):** Öffnungsmechanik und Inhalt (`bob_letter_to_marie`, `marie_song_list`) ergänzen, statt nur ein Flag zu setzen.
+- [x] **Schmuckkästchen-Inhalt (`jewel_box`):** Öffnungsmechanik und Inhalt (`bob_letter_to_marie`, `marie_song_list`) ergänzen, statt nur ein Flag zu setzen.
 - [ ] **Fehlende Ep.-1-Indizien ergänzen:**
   - `lucie_key` (z. B. hinter `maguy_painting`) & `cigarette_bud` (ab `14:00` in `lucie_room`).
   - `garden_paper` („Drug traffic“ unter `garden_stone_slab`).
@@ -36,7 +36,8 @@
 - [ ] **Bob-Widerspruch #2:** Chris beobachtet um `18:00`/`18:30` Bob & Anita / klirrendes Glas -> neue Konfrontations-Option bei Bob.
 - [ ] **Juste-Perücken-Widerspruch:** Sues Beobachtung am `north_beach` (`18:00`) -> Konfrontations-Dialog bei Juste.
 - [ ] **Maguy & `marie_bookshelf`:** Maguy reagiert zunächst ausweichend und öffnet sich erst nach Hinweis durch Sue/Bob bzw. Einbruch.
-- [ ] **Bestechungssystem (`give dollars`):** Sinnvolle Reaktionen/Hinweise bei `anton`, `anita`, `sue`, `bob`, `juste` gegen Bezahlung ergänzen (ohne unfaire Trial-and-Error-Hürden).
+- [x] **Bestechungssystem Phase 1 (`give dollars` / Dialog-Menü):** Rezeptbasierte Transaktionen mit `resource`-Bedingung für `anton` (15), `anita` (20), `sue` (12), `bob` (25) und `juste` (10) ergänzt; wiederholbar, optional, mit Refusal-Texten. Zusätzliche Geldquellen: `dollars_bob_stash`, `dollars_roy_stash`, `dollars_anton_stash`, `dollars_garden_cache`, `dollars_pirate_cache` in nun durchsuchbaren Behältern (`bob_wardrobe`, `roy_drawer`, `anton_cupboard`, `garden_stone_slab`, `pirate_vase`).
+- [ ] **Bestechungssystem Phase 2:** Tageszeit-/Widerspruchsabhängige Bonus-Hinweise und Konsequenzen (z. B. Anton/Sue nachts, Juste-Perücke) an die Transaktionen koppeln.
 
 ---
 
