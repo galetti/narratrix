@@ -21,6 +21,7 @@ Kümmere dich um fehlende Grafiken, NPC-Porträts, Asset-Zuordnungen und ein sti
 
 3. **Grafiken generieren & aufbereiten**
    - **Stil & Auflösung (zwingend):** **Pixel Art** ist der grundlegende Stil für alle Grafiken; Bilder dürfen eine Auflösung von **256×256 Pixel** nicht überschreiten (ggf. sauber per Nearest-Neighbor herunterskalieren, falls der Generator größer ausgibt).
+   - **Klarheit & reduzierte Bildsprache (zwingend):** Erstelle **saubere, klar lesbare, echte Pixel Art** – **keine** grobkörnigen, pixeligen Versionen hochauflösender Illustrationen oder Gemälde. Die niedrige Auflösung erfordert eine **einfachere, bewusste Bildsprache**: klare Silhouetten, deutlich erkennbare Formen, aufgeräumte Farbflächen und gezieltes Pixel-Shading ohne visuelles Rauschen oder verwaschene Mikrodetails.
    - Nutze `image-generator` (oder bearbeite vorhandene Assets) passend zum Setting und Theme des Moduls.
    - **Raumbilder:** Einheitlicher Pixel-Art-Stil innerhalb eines Moduls, maximal 256×256 Pixel, ohne störenden UI-Text im Bild.
    - **NPC-Porträts:** Zwingend als **PNG mit transparentem Hintergrund (Alpha-Kanal / freigestellt)** im Pixel-Art-Stil (maximal 256×256 Pixel) ablegen, damit das Dialog-Compositing sauber über den Raumbildern liegt.
