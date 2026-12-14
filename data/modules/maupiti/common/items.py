@@ -361,6 +361,14 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "location": "saloon",
         "type": TYPE_CONTAINER,
         "is_open": False,
+        "playable": True,
+        "play_text": (
+            "Du setzt dich ans Klavier und drückst unbeholfen ein paar Tasten. "
+            "Ein schriller, völlig schiefer Akkord scheppert durch den Salon – "
+            "Klavierspielen gehört definitiv nicht zu deinen Talenten."
+        ),
+        "play_audience_text": "Aus dem Raum dringt ein unüberhörbares, verächtliches Schnauben.",
+        "play_noise": 0.4,
         "desc": "Ein altes, leicht verstimmtes Klavier mit poliertem Holzgehäuse.",
     },
     "saloon_plant": {

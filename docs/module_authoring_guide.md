@@ -176,6 +176,10 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `openable` | `bool` | Allows `öffne`/`schließe` on non-container items (e.g. sealed letters). |
 | `open_desc` | `str` | Optional description shown by `untersuche` once an `openable` item is open. |
 | `read_text` | `str` | Text shown by `lies`/`lese`/`read`. If `openable` (or `TYPE_CONTAINER`) and `is_open` is `False`, reading prompts the player to open it first; items without `read_text` fall back to `look`. |
+| `playable` | `bool` | Marks an object (e.g. a musical instrument) as playable via `spiele`/`spiel`/`play`. |
+| `play_text` | `str` | Narrative text shown when playing the object. |
+| `play_audience_text` | `str` | Optional reaction text logged when at least one physical NPC is in the same room (supports `{npc}` and `{target}` placeholders). |
+| `play_noise` | `float` | Optional acoustic noise level (`>= 0`) emitted to `AISystem.notify_noise()` when played. |
 | `is_locked` | `bool` | Whether a container or door is locked. |
 | `key_id` | `str` | `object_id` of the key required to unlock. |
 | `locked_msg` | `str` | Custom message when the player tries to open a locked door/container. |

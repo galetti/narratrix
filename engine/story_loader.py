@@ -322,6 +322,7 @@ class StoryLoader:
                 "weigh": ["wiege", "wiegen", "abwiegen", "abwägen", "wiegt", "weigh", "heft"],
                 "give": ["gib", "geben", "reich", "schenke", "give", "versorge"],
                 "use": ["benutze", "opfere", "anwenden", "kombiniere", "fülle", "injiziere", "nutze"],
+                "play": ["spiel", "spiele", "spielen", "play", "klimpere", "klimpern", "musiziere", "musizieren"],
                 "talk": ["rede", "sprich", "frag", "befrage", "kommuniziere", "funk", "sagen"],
                 "order": ["befiehl", "befehlen", "order", "kommandiere", "kommandieren", "anweisen"],
                 "open": ["öffne", "oeffne", "öffnen", "aufmachen", "open"],

@@ -184,6 +184,61 @@ class MechanicsHandler:
             game.log("error", str(exc))
 
     @staticmethod
+    def play(game: GameState, args: list[str]) -> None:
+        if game.hidden_in:
+            return game.log("error", Texts.ERR_HIDDEN)
+        clean_args = Resolver.clean_args(args)
+        if not clean_args:
+            return game.log("error", Texts.PLAY_MISSING_TARGET)
+        try:
+            target = Resolver.resolve_target(
+                game, clean_args, location_filter=FILTER_RECURSIVE, verb="play"
+            )
+            if not target:
+                return
+            if not is_directly_reachable(game, target):
+                return game.log("error", reach_error(game, target))
+            if not (target.get("playable") or target.get("play_text")):
+                return game.log(
+                    "info",
+                    Texts.PLAY_NOT_PLAYABLE.format(target=target[ATTR_NAME]),
+                )
+            if target.get("state") in {STATE_BROKEN, STATE_SABOTAGED}:
+                return game.log(
+                    "error",
+                    Texts.PLAY_BROKEN.format(target=target[ATTR_NAME]),
+                )
+
+            game.log(
+                "story",
+                str(
+                    target.get("play_text")
+                    or Texts.PLAY_DEFAULT.format(target=target[ATTR_NAME])
+                ),
+            )
+            present_npcs = [
+                npc
+                for npc in game.npcs
+                if npc.get("location") == game.location and not npc.get("remote_comms")
+            ]
+            if present_npcs and target.get("play_audience_text"):
+                raw_audience = str(target["play_audience_text"])
+                try:
+                    audience_msg = raw_audience.format(
+                        npc=present_npcs[0][ATTR_NAME],
+                        target=target[ATTR_NAME],
+                    )
+                except KeyError:
+                    audience_msg = raw_audience
+                game.log("info", audience_msg)
+
+            if target.get("play_noise") and getattr(game, "ai", None) is not None:
+                game.ai.notify_noise(game.location, float(target["play_noise"]))
+            game.tick(1)
+        except ResolutionError as exc:
+            game.log("error", str(exc))
+
+    @staticmethod
     def _format_locked_msg(target: ObjectData) -> str:
         locked_msg = target.get("locked_msg")
         if isinstance(locked_msg, str) and locked_msg:

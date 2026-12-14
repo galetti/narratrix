@@ -23,6 +23,10 @@ class ConditionDict(TypedDict, total=False):
     openable: bool
     open_desc: str
     read_text: str
+    playable: bool
+    play_text: str
+    play_audience_text: str
+    play_noise: float
     is_locked: bool
     quest: str
     status: str
@@ -110,6 +114,10 @@ class ObjectData(TypedDict, total=False):
     openable: bool
     open_desc: str
     read_text: str
+    playable: bool
+    play_text: str
+    play_audience_text: str
+    play_noise: float
     is_locked: bool
     key_id: str
     linked_exit: str
@@ -859,12 +867,24 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 isinstance(obj["openable"], bool),
                 f"Objekt '{object_id}': 'openable' muss ein Boolean sein.",
             )
-        for text_field in ("open_desc", "read_text"):
+        if "playable" in obj:
+            _require(
+                isinstance(obj["playable"], bool),
+                f"Objekt '{object_id}': 'playable' muss ein Boolean sein.",
+            )
+        for text_field in ("open_desc", "read_text", "play_text", "play_audience_text"):
             if text_field in obj and obj[text_field] is not None:
                 _require(
                     isinstance(obj[text_field], str) and bool(obj[text_field]),
                     f"Objekt '{object_id}': '{text_field}' muss ein nicht-leerer String sein.",
                 )
+        if "play_noise" in obj and obj["play_noise"] is not None:
+            _require(
+                isinstance(obj["play_noise"], (int, float))
+                and not isinstance(obj["play_noise"], bool)
+                and float(obj["play_noise"]) >= 0.0,
+                f"Objekt '{object_id}': 'play_noise' muss eine Zahl >= 0 sein.",
+            )
         if obj.get("destination"):
             _require(
                 obj["destination"] in room_ids,

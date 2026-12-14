@@ -48,6 +48,7 @@ class ActionDispatcher:
         'put': MechanicsHandler.put,
         'weigh': MechanicsHandler.weigh, 'wiege': MechanicsHandler.weigh, 'wiegen': MechanicsHandler.weigh, 'abwägen': MechanicsHandler.weigh,
         'use': MechanicsHandler.use, 'combine': MechanicsHandler.use,
+        'play': MechanicsHandler.play, 'spiel': MechanicsHandler.play, 'spiele': MechanicsHandler.play, 'spielen': MechanicsHandler.play,
         'open': MechanicsHandler.open,
         'close': MechanicsHandler.close,
         'break': MechanicsHandler.break_,

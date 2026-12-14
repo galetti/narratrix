@@ -46,6 +46,7 @@ class SpacyParser:
         
         # Mechanics
         "benutzen": "use", "verwenden": "use", "kombinieren": "use", "anwenden": "use", "nutzen": "use",
+        "spielen": "play", "spiele": "play", "spiel": "play", "play": "play", "klimpern": "play", "musizieren": "play",
         "öffnen": "open", "aufmachen": "open",
         "schließen": "close", "zumachen": "close", 
         "legen": "put", "stecken": "put", "tun": "put", "platzieren": "put", "stellen": "put", "packen": "put",

@@ -1907,6 +1907,91 @@ class NarratrixEngineTests(unittest.TestCase):
             fallback_logs = [e["text"] for e in game.logs[start_idx:]]
             self.assertTrue(any("Prägung" in t for t in fallback_logs))
 
+    def test_maupiti_saloon_piano_play_alone_and_with_audience(self) -> None:
+        config = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep1_disappearance.config"
+        )
+        self.assertIsNotNone(config)
+        assert config is not None
+        game = GameState(config)
+        game.location = "saloon"
+
+        # 1. Allein im Salon -> nur schlechtes Spiel, kein Publikums-Schnauben
+        for npc in game.npcs:
+            if npc.get("location") == "saloon":
+                npc["location"] = "pier"
+
+        rule_parser = RuleBasedParser(game)
+        start_idx = len(game.logs)
+        rule_parser.parse("spiele auf klavier")
+        alone_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertTrue(any("schiefer Akkord" in t for t in alone_logs))
+        self.assertFalse(any("verächtliches Schnauben" in t for t in alone_logs))
+
+        # 2. Mit anwesendem NPC im Salon -> zusätzliches verächtliches Geräusch
+        game.npcs[0]["location"] = "saloon"
+        spacy_parser = SpacyParser(game)
+        active_parser = spacy_parser if spacy_parser.available else rule_parser
+        start_idx = len(game.logs)
+        active_parser.parse("spiele auf klavier")
+        audience_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertTrue(any("schiefer Akkord" in t for t in audience_logs))
+        self.assertTrue(any("verächtliches Schnauben" in t for t in audience_logs))
+
+    def test_play_command_edge_cases_and_schema_validation(self) -> None:
+        from engine.strings import Texts
+
+        config = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep1_disappearance.config"
+        )
+        self.assertIsNotNone(config)
+        assert config is not None
+        game = GameState(config)
+        game.location = "saloon"
+        parser = RuleBasedParser(game)
+
+        # Fehlendes Ziel
+        start_idx = len(game.logs)
+        parser.parse("spiele")
+        missing_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertIn(Texts.PLAY_MISSING_TARGET, missing_logs)
+
+        # Nicht spielbares Objekt
+        start_idx = len(game.logs)
+        parser.parse("spiele palme")
+        not_playable_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertTrue(
+            any("nicht spielen" in t for t in not_playable_logs)
+        )
+
+        # Beschädigtes spielbares Objekt
+        game.objects["saloon_piano"]["state"] = "broken"
+        start_idx = len(game.logs)
+        parser.parse("spiel klavier")
+        broken_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertTrue(any("beschädigt" in t for t in broken_logs))
+
+        # Negative Schema-Validierung
+        bad_playable = copy.deepcopy(config)
+        bad_playable["objects"]["saloon_piano"]["playable"] = "yes"  # type: ignore[typeddict-item]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_playable)
+
+        bad_play_text = copy.deepcopy(config)
+        bad_play_text["objects"]["saloon_piano"]["play_text"] = ""
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_play_text)
+
+        bad_audience_text = copy.deepcopy(config)
+        bad_audience_text["objects"]["saloon_piano"]["play_audience_text"] = 123  # type: ignore[typeddict-item]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_audience_text)
+
+        bad_noise = copy.deepcopy(config)
+        bad_noise["objects"]["saloon_piano"]["play_noise"] = -0.5
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_noise)
+
 
 if __name__ == "__main__":
     unittest.main()
