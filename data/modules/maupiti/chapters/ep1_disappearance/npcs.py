@@ -18,10 +18,19 @@ NPCS: list[NPCData] = [
         ),
         "schedule": [
             {
+                "id": "ep1_maguy_lunch",
+                "start_time": 180,
+                "end_time": 210,
+                "target": "saloon",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
                 "id": "ep1_maguy_saloon",
                 "rooms": {"saloon": 60, "kitchen": 40},
                 "stay_minutes": 4,
-            }
+                "priority": 0,
+            },
         ],
         "dialogue": {
             "default": {
@@ -31,7 +40,7 @@ NPCS: list[NPCData] = [
                 ),
                 "default": "Ich bete für Marie, aber diese ganze Geschichte macht mir Angst.",
                 "briefing": {
-                    "label": "Was ist hier geschehen – und wer ist Marie?",
+                    "label": "Was ist hier geschehen? Wobei brauchen Sie meine Hilfe?",
                     "condition": {"type": "knowledge", "value": "ep1_maguy_briefed", "not": True},
                     "text": (
                         "Marie ist eine junge Frau, die seit Wochen bei mir wohnt. Gestern Abend war sie "
@@ -58,10 +67,32 @@ NPCS: list[NPCData] = [
                 },
                 "report_ep1": {
                     "label": "Maguy von Roys Einbruch und dem Piratenbuch berichten",
-                    "condition": {"type": "knowledge", "value": "ep1_found_pirates_book"},
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_found_pirates_book"},
+                            {"type": "knowledge", "value": "ep1_roy_identified"},
+                        ],
+                    },
                     "text": (
                         "Mein Gott – Roy hat den Bücherschrank zerschlagen?! "
-                        "Dann ist Marie in größerer Gefahr, als wir dachten. Ruhen Sie sich nicht aus, die Nacht bricht herein!"
+                        "Dann ist Marie in größerer Gefahr, als wir dachten. Ruhen Sie sich nicht aus – uns läuft die Zeit davon!"
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_reported_to_maguy"},
+                },
+                "report_ep1_unknown": {
+                    "label": "Maguy vom Einbruch in Maries Zimmer und dem Piratenbuch berichten",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_found_pirates_book"},
+                            {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Mein Gott – jemand hat den Bücherschrank in Maries Zimmer zerschlagen?! "
+                        "Wenn der Täter entkommen ist, schwebt Marie in noch größerer Gefahr, als wir dachten. "
+                        "Ruhen Sie sich nicht aus – uns läuft die Zeit davon!"
                     ),
                     "effect": {"type": "learn", "fact": "ep1_reported_to_maguy"},
                 },
@@ -132,7 +163,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew": {
                     "label": "Nach der Besatzung der Bamboo fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
                     "text": (
                         "Diese Männer von der Bamboo sind mir unheimlich. Seit der Zyklon sie in die Bucht "
@@ -142,7 +173,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew_after": {
                     "label": "Nach der Besatzung der Bamboo nach dem Einbruch fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
                     "text": (
                         "Dass Roy von der Bamboo es tatsächlich gewagt hat, in mein Haus einzubrechen! "
@@ -261,10 +292,35 @@ NPCS: list[NPCData] = [
         ),
         "schedule": [
             {
+                "id": "ep1_sue_lunch",
+                "start_time": 180,
+                "end_time": 210,
+                "target": "saloon",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_sue_afternoon",
+                "start_time": 240,
+                "end_time": 330,
+                "rooms": {"south_beach": 70, "in_front_of_maguys": 30},
+                "stay_minutes": 5,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_sue_evening_beach",
+                "start_time": 480,
+                "end_time": 510,
+                "target": "north_beach",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
                 "id": "ep1_sue_routine",
                 "rooms": {"in_front_of_maguys": 50, "saloon": 50},
                 "stay_minutes": 4,
-            }
+                "priority": 0,
+            },
         ],
         "dialogue": {
             "default": {
@@ -287,11 +343,12 @@ NPCS: list[NPCData] = [
                     "transaction": "bribe_sue",
                     "text": (
                         "Sue zögert, nimmt dann ein paar Scheine: "
-                        "'Frag Juste nach dem, was er am Nordstrand gesehen hat.'"
+                        "'Fragen Sie Juste nach dem, was er am Nordstrand gesehen hat.'"
                     ),
                 },
                 "marie_yesterday": {
                     "label": "Was ist gestern zwischen Bob und Marie passiert?",
+                    "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
                     "text": (
                         "Bob und Marie hatten gestern einen heftigen Streit! "
                         "Er konnte es nicht ertragen, wie andere Männer sie ansahen."
@@ -367,7 +424,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew": {
                     "label": "Nach der Besatzung der Bamboo fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute"],
                     "text": (
                         "Die Kerle von der Bamboo machen mir eine Gänsehaut! Besonders dieser Roy – "
@@ -377,7 +434,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew_after": {
                     "label": "Nach der Besatzung der Bamboo nach dem Einbruch fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute"],
                     "text": (
                         "Ich habe es ja gewusst! Erst starrt dieser Roy nur zu uns herauf, und jetzt "
@@ -462,15 +519,32 @@ NPCS: list[NPCData] = [
         },
         "schedule": [
             {
+                "id": "ep1_bob_afternoon",
+                "start_time": 240,
+                "end_time": 330,
+                "rooms": {"south_beach": 55, "pier": 45},
+                "stay_minutes": 5,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_bob_evening_anita",
+                "start_time": 480,
+                "end_time": 510,
+                "target": "anita_room",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
                 "id": "ep1_bob_routine",
                 "rooms": {"saloon": 55, "in_front_of_maguys": 25, "pier": 20},
                 "stay_minutes": 4,
-            }
+                "priority": 0,
+            },
         ],
         "dialogue": {
             "default": {
                 "greeting": (
-                    "Jérôme! Gut, dass Sie an Deck sind. Auf der Insel herrscht Aufruhr – "
+                    "Jérôme! Gut, dass ich Sie treffe. Auf der Insel herrscht Aufruhr – "
                     "Marie ist seit gestern Abend verschwunden! Sie sind doch Privatdetektiv – "
                     "bitte gehen Sie zu Maguy ins Gästehaus!"
                 ),
@@ -492,7 +566,7 @@ NPCS: list[NPCData] = [
                     "transaction": "bribe_bob",
                     "text": (
                         "Bob mustert die Scheine, dann seufzt er und steckt sie ein: "
-                        "'Sue hat gestern etwas am Nordstrand gesehen. Frag sie.'"
+                        "'Sue hat gestern etwas am Nordstrand gesehen. Fragen Sie sie.'"
                     ),
                 },
                 "who_is_marie": {
@@ -566,7 +640,7 @@ NPCS: list[NPCData] = [
                     "keywords": ["maguy", "wirtin"],
                     "text": (
                         "Gut, dass Sie Maguy über das Piratenbuch informiert haben, Jérôme. "
-                        "Sie hält im Salon die Stellung, während wir Roy im Auge behalten."
+                        "Sie hält im Salon die Stellung, während wir die Augen offen halten."
                     ),
                 },
                 "hidden_sue": {
@@ -599,7 +673,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_chris": {
                     "label": "Nach Roy und Chris fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["roy", "chris"],
                     "text": (
                         "Die Decksmänner der Bamboo? Chris wirkt nur verängstigt, aber diesen Roy "
@@ -609,7 +683,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_chris_after": {
                     "label": "Nach Roy und Chris nach dem Einbruch fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["roy", "chris"],
                     "text": (
                         "Dieser verdammte Roy hat meine schlimmsten Befürchtungen bestätigt! "
@@ -666,7 +740,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_breakin": {
                     "label": "Bob von Roys Einbruch erzählen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
                     "text": (
                         "Dieser Bastard Roy ist in Maries Zimmer eingebrochen?! "
@@ -691,10 +765,27 @@ NPCS: list[NPCData] = [
         ),
         "schedule": [
             {
+                "id": "ep1_chris_afternoon",
+                "start_time": 240,
+                "end_time": 330,
+                "rooms": {"lucie_room": 55, "juste_hut": 45},
+                "stay_minutes": 5,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_chris_evening_house",
+                "start_time": 480,
+                "end_time": 510,
+                "target": "in_front_of_maguys",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
                 "id": "ep1_chris_routine",
                 "rooms": {"pier": 60, "chris_cabin": 40},
                 "stay_minutes": 5,
-            }
+                "priority": 0,
+            },
         ],
         "dialogue": {
             "default": {
@@ -708,7 +799,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy": {
                     "label": "Nach Roy fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["roy"],
                     "text": (
                         "Reden Sie nicht zu laut über Roy. Der Kerl ist kein normaler Seemann – "
@@ -718,7 +809,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_after": {
                     "label": "Nach Roy nach dem Einbruch fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["roy"],
                     "text": (
                         "Jetzt sehen Sie selbst, wozu Roy fähig ist. Halten Sie Abstand von ihm, "
@@ -811,7 +902,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_breakin": {
                     "label": "Nach Roys Einbruch bei Maguy fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
                     "text": (
                         "Ich wusste, dass Roy etwas ausheckt! Wenn er jetzt sogar Scheiben einschlägt, "
@@ -835,10 +926,36 @@ NPCS: list[NPCData] = [
         ),
         "schedule": [
             {
+                "id": "ep1_roy_lunch",
+                "start_time": 180,
+                "end_time": 210,
+                "target": "saloon",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_roy_evening_beach",
+                "start_time": 480,
+                "end_time": 510,
+                "target": "north_beach",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_roy_evening_marie",
+                "start_time": 510,
+                "end_time": 540,
+                "target": "marie_room",
+                "mandatory": True,
+                "priority": 20,
+                "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+            },
+            {
                 "id": "ep1_roy_routine",
                 "rooms": {"roy_cabin": 50, "pier": 50},
                 "stay_minutes": 4,
-            }
+                "priority": 0,
+            },
         ],
         "overrides": [
             {
@@ -861,7 +978,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_saw_roy_breakin", "not": True},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["marie", "verschwinden", "maries zimmer"],
                     "text": (
                         "Eine bedauerliche Geschichte, wie man hört. Aber ich kenne die Dame nicht – "
@@ -871,7 +988,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie_after": {
                     "label": "Roy nach Maries Zimmer fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_saw_roy_breakin"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["marie", "verschwinden", "maries zimmer"],
                     "text": (
                         "Sie stellen zu viele Fragen über diese Frau, Monsieur Lange. "
@@ -917,7 +1034,7 @@ NPCS: list[NPCData] = [
                 "hidden_maguy_house": {
                     "label": "Nach Maguys Gästehaus fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_saw_roy_breakin", "not": True},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["maguy", "gästehaus", "gaestehaus", "salon", "anita", "sue"],
                     "text": (
                         "Ich meide solche Pensionen. Zu viele neugierige Blicke und zu viel Gerede."
@@ -926,7 +1043,7 @@ NPCS: list[NPCData] = [
                 "hidden_maguy_house_after": {
                     "label": "Roy nach Maguys Gästehaus fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_saw_roy_breakin"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["maguy", "gästehaus", "gaestehaus", "salon", "anita", "sue"],
                     "text": (
                         "Das Gästehaus? Ein Ort voller unvorsichtiger Leute, Monsieur Lange. "
@@ -936,7 +1053,7 @@ NPCS: list[NPCData] = [
                 "hidden_confront_witnessed": {
                     "label": "Roy mit dem beobachteten Einbruch konfrontieren",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_saw_roy_breakin"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
                     "text": (
                         "Sie haben gute Augen, Detektiv – oder eine zu blühende Fantasie. "
@@ -950,7 +1067,7 @@ NPCS: list[NPCData] = [
                         "type": "all",
                         "conditions": [
                             {"type": "knowledge", "value": "ep1_roy_breakin_done"},
-                            {"type": "knowledge", "value": "ep1_saw_roy_breakin", "not": True},
+                            {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                         ],
                     },
                     "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
@@ -998,11 +1115,40 @@ NPCS: list[NPCData] = [
         "speed": 1.0,
         "personality": "You are Anita, outspoken and suspicious of the sailors.",
         "schedule": [
-            {"id": "ep1_anita_routine", "rooms": {"anita_room": 70, "kitchen": 30}, "stay_minutes": 5}
+            {
+                "id": "ep1_anita_lunch",
+                "start_time": 180,
+                "end_time": 210,
+                "target": "saloon",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_anita_afternoon",
+                "start_time": 240,
+                "end_time": 330,
+                "rooms": {"south_beach": 60, "anita_room": 40},
+                "stay_minutes": 5,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_anita_evening_room",
+                "start_time": 480,
+                "end_time": 510,
+                "target": "anita_room",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_anita_routine",
+                "rooms": {"anita_room": 70, "kitchen": 30},
+                "stay_minutes": 5,
+                "priority": 0,
+            },
         ],
         "dialogue": {
             "default": {
-                "greeting": "Was wollen Sie hier drin, Detektiv?",
+                "greeting": "Was wollen Sie von mir, Detektiv?",
                 "default": "Die Seeleute der Bamboo führen etwas im Schilde.",
                 "bribe": {
                     "label": "Ihr ein paar Dollar zustecken",
@@ -1063,7 +1209,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_sailors": {
                     "label": "Nach den Seeleuten der Bamboo fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
                     "text": (
                         "Ich habe diesen Roy gestern am Garten vorbeischleichen sehen. "
@@ -1073,7 +1219,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_sailors_after": {
                     "label": "Nach den Seeleuten der Bamboo nach dem Einbruch fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
                     "text": (
                         "Ich habe es doch gewusst! Erst schleicht dieser Roy um den Garten, und jetzt "
@@ -1158,7 +1304,7 @@ NPCS: list[NPCData] = [
         "speed": 1.0,
         "personality": "You are Anton, quiet first mate of the Brisban.",
         "schedule": [
-            {"id": "ep1_anton_routine", "rooms": {"anton_cabin": 60, "corridor": 40}, "stay_minutes": 5}
+            {"id": "ep1_anton_routine", "rooms": {"anton_cabin": 60, "corridor": 40}, "stay_minutes": 5, "priority": 0}
         ],
         "dialogue": {
             "default": {
@@ -1180,7 +1326,7 @@ NPCS: list[NPCData] = [
                     },
                     "transaction": "bribe_anton",
                     "text": (
-                        "Anton nimmt das Geld ohne ein Wort: "
+                        "Anton steckt das Geld wortlos ein, dann murmelt er: "
                         "'Ich war nicht die ganze Nacht auf Wache.'"
                     ),
                 },
@@ -1225,7 +1371,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew": {
                     "label": "Nach der Bamboo und ihrer Besatzung fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "fischkutter"],
                     "text": (
                         "Ein merkwürdiger Kutter. Die Crew bewacht ihren Laderaum, "
@@ -1235,7 +1381,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew_after": {
                     "label": "Nach der Bamboo und Roys Einbruch fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "fischkutter"],
                     "text": (
                         "Ich wusste, dass mit diesem Kutter etwas faul ist. "
@@ -1300,11 +1446,19 @@ NPCS: list[NPCData] = [
         "speed": 1.0,
         "personality": "You are Bruce, exhausted and irritable captain of the Bamboo.",
         "schedule": [
-            {"id": "ep1_bruce_routine", "rooms": {"bruce_cabin": 60, "pier": 40}, "stay_minutes": 5}
+            {
+                "id": "ep1_bruce_lunch",
+                "start_time": 180,
+                "end_time": 210,
+                "target": "saloon",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {"id": "ep1_bruce_routine", "rooms": {"bruce_cabin": 60, "pier": 40}, "stay_minutes": 5, "priority": 0},
         ],
         "dialogue": {
             "default": {
-                "greeting": "Verschwinden Sie von meinem Deck!",
+                "greeting": "Gehen Sie mir aus dem Weg, Detektiv!",
                 "default": "Ich habe Kopfschmerzen, lassen Sie mich in Ruhe.",
                 "hidden_bamboo_hold": {
                     "label": "Nach der Bamboo und dem Laderaum fragen",
@@ -1318,7 +1472,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy": {
                     "label": "Nach Roy fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["roy"],
                     "text": (
                         "Roy macht seine Arbeit und hält den Mund. Das sollten Sie sich mal abgucken!"
@@ -1327,7 +1481,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_after": {
                     "label": "Nach Roy nach dem Einbruch fragen",
                     "hidden": True,
-                    "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                    "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["roy"],
                     "text": (
                         "Was Roy an Land treibt, geht mich nichts an! "
@@ -1404,7 +1558,31 @@ NPCS: list[NPCData] = [
         "speed": 1.0,
         "personality": "You are Juste, an old superstitious fisherman on Maupiti.",
         "schedule": [
-            {"id": "ep1_juste_routine", "rooms": {"north_beach": 70, "juste_hut": 30}, "stay_minutes": 5}
+            {
+                "id": "ep1_juste_lunch",
+                "start_time": 180,
+                "end_time": 210,
+                "target": "saloon",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_juste_evening_beach",
+                "start_time": 480,
+                "end_time": 510,
+                "target": "north_beach",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_juste_late_evening_hut",
+                "start_time": 540,
+                "end_time": 570,
+                "target": "juste_hut",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {"id": "ep1_juste_routine", "rooms": {"north_beach": 70, "juste_hut": 30}, "stay_minutes": 5, "priority": 0},
         ],
         "dialogue": {
             "default": {

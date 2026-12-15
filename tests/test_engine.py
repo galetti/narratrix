@@ -1292,6 +1292,139 @@ class NarratrixEngineTests(unittest.TestCase):
                 break
         self.assertEqual(roy["location"], "pier")
 
+    def test_maupiti_ep1_roy_puzzle_organic_trigger_and_outcomes(self) -> None:
+        # 1. Entkoppelter Trigger & keine Spoiler/Tutorial-Texte beim Verlassen von Maries Zimmer
+        game = GameState(self.maupiti_ep1, silent=False)
+        parser = RuleBasedParser(game)
+        game.add_knowledge("ep1_started")
+        game.add_knowledge("ep1_maguy_briefed")
+        game.add_knowledge("ep1_bob_contradicted")
+        game.quests.start_quest("ep1_investigation")
+        game.quests.update_quest("ep1_investigation", 1)
+        game.objects["marie_door"].update({"is_locked": False, "is_open": True})
+
+        game.location = "marie_room"
+        parser.parse("nimm teetasse")
+        parser.parse("öffne aquarium")
+        parser.parse("nimm schmuckkaestchen")
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 2)
+        self.assertNotIn("ep1_roy_approaching", game.knowledge)
+
+        start_idx = len(game.logs)
+        parser.parse("sw")
+        self.assertEqual(game.location, "saloon")
+        self.assertIn("ep1_roy_approaching", game.knowledge)
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 3)
+        approaching_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertFalse(any("Roy" in msg for msg in approaching_logs))
+        self.assertFalse(any("verstecke dich" in msg.lower() for msg in approaching_logs))
+        self.assertFalse(any("Maries Bett" in msg for msg in approaching_logs))
+
+        # 2. Verpasster Einbruch (missed): kein ep1_roy_identified, Maguy nutzt report_ep1_unknown
+        for _ in range(12):
+            if "ep1_roy_breakin_done" in game.knowledge:
+                break
+            parser.parse("warte")
+        self.assertIn("ep1_roy_breakin_done", game.knowledge)
+        self.assertNotIn("ep1_roy_identified", game.knowledge)
+        self.assertNotIn("ep1_saw_roy_breakin", game.knowledge)
+
+        parser.parse("no")
+        self.assertIn("eingeschlagene Glastüren", game.objects["marie_bookshelf"]["desc"])
+        parser.parse("nimm buch")
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 4)
+        parser.parse("sw")
+        maguy = next(n for n in game.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        visible, _ = game.dialogue_system.get_visible_topics(maguy)
+        visible_ids = [topic for topic, _entry in visible]
+        self.assertIn("report_ep1_unknown", visible_ids)
+        self.assertNotIn("report_ep1", visible_ids)
+
+        parser.parse("rede mit maguy")
+        DialogueHandler.step(game, "report_ep1_unknown")
+        DialogueHandler.step(game, "tschüss")
+        parser.parse("warte")
+        self.assertEqual(game.quests.states["ep1_investigation"]["status"], "completed")
+        self.assertEqual(game.quests.states["ep1_investigation"]["outcome"], "evidence_only")
+
+        # 3. Ertappter Einbruch (caught): ep1_roy_identified gesetzt, ep1_saw_roy_breakin nicht, -25 Stabilitaet
+        caught_game = GameState(self.maupiti_ep1, silent=True)
+        caught_game.add_knowledge("ep1_roy_approaching")
+        caught_game.location = "marie_room"
+        caught_game.objects["marie_door"].update({"is_locked": False, "is_open": True})
+        roy = next(n for n in caught_game.npcs if n["id"] == "roy")
+        roy["location"] = "marie_room"
+        bob = next(n for n in caught_game.npcs if n["id"] == "bob")
+        bob["location"] = "pier"
+        caught_game.tick(1)
+        self.assertIn("ep1_roy_breakin_done", caught_game.knowledge)
+        self.assertIn("ep1_roy_identified", caught_game.knowledge)
+        self.assertNotIn("ep1_saw_roy_breakin", caught_game.knowledge)
+        self.assertEqual(caught_game.stability, 75)
+
+    def test_maupiti_ep1_time_window_schedules_and_chris_cabin_asset(self) -> None:
+        import os
+        import pygame
+
+        # 1. chris_cabin Raum-Asset pruefen
+        game = GameState(self.maupiti_ep1, silent=True)
+        self.assertEqual(game.rooms["chris_cabin"].get("img"), "maupiti_chris_cabin")
+        asset_path = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            "data",
+            "modules",
+            "maupiti",
+            "assets",
+            "images",
+            "maupiti_chris_cabin.png",
+        )
+        self.assertTrue(os.path.isfile(asset_path))
+        surf = pygame.image.load(asset_path)
+        self.assertEqual(surf.get_size(), (256, 192))
+
+        def _npc_loc(g: GameState, npc_id: str) -> str | None:
+            return next(n["location"] for n in g.npcs if n["id"] == npc_id)
+
+        # 2. Mittagszeit (13:00-13:30 => time 180..210): Zusammenkunft im Salon
+        lunch_game = GameState(self.maupiti_ep1, silent=True)
+        lunch_game.time = 180
+        for _ in range(15):
+            lunch_game.tick(1)
+        for npc_id in ("maguy", "sue", "anita", "bruce", "roy", "juste"):
+            self.assertEqual(_npc_loc(lunch_game, npc_id), "saloon", f"{npc_id} fehlt um 13:00 im Salon")
+
+        # 3. Abend (18:00-18:30 => time 480..510): north_beach / anita_room / in_front_of_maguys
+        evening_game = GameState(self.maupiti_ep1, silent=True)
+        evening_game.time = 480
+        for _ in range(15):
+            evening_game.tick(1)
+        for npc_id in ("sue", "roy", "juste"):
+            self.assertEqual(_npc_loc(evening_game, npc_id), "north_beach", f"{npc_id} fehlt am north_beach")
+        for npc_id in ("bob", "anita"):
+            self.assertEqual(_npc_loc(evening_game, npc_id), "anita_room", f"{npc_id} fehlt in anita_room")
+        self.assertEqual(_npc_loc(evening_game, "chris"), "in_front_of_maguys")
+
+        # 4. 18:30 (time 510..540): Roy bewegt sich nach marie_room (wenn Maries Tuer entriegelt ist)
+        roy_game = GameState(self.maupiti_ep1, silent=True)
+        roy_game.objects["marie_door"].update({"is_locked": False, "is_open": True})
+        roy_game.time = 510
+        for _ in range(15):
+            roy_game.tick(1)
+        self.assertEqual(_npc_loc(roy_game, "roy"), "marie_room")
+
+        # 5. 19:00 (time 540..570): Juste in juste_hut -> Rauch vom Pier sichtbar
+        smoke_game = GameState(self.maupiti_ep1, silent=False)
+        smoke_game.location = "pier"
+        smoke_game.time = 540
+        for _ in range(15):
+            smoke_game.tick(1)
+        self.assertEqual(_npc_loc(smoke_game, "juste"), "juste_hut")
+        self.assertTrue(
+            any("Rauch" in entry["text"] for entry in smoke_game.logs),
+            "Erwartete Rauch-Meldung am Pier nicht gefunden.",
+        )
+
     def test_maupiti_bribe_transactions(self) -> None:
         game = GameState(self.maupiti_ep1, silent=False)
         game.add_knowledge("ep1_started")
@@ -1325,7 +1458,7 @@ class NarratrixEngineTests(unittest.TestCase):
         game.objects["dollars"]["count"] = 5
         InventoryHandler.give(game, ["dollar", "an", "bob"])
         self.assertEqual(game.objects["dollars"]["count"], 5)
-        refusal = [e["text"] for e in game.logs if "Behalte dein Geld" in e["text"]]
+        refusal = [e["text"] for e in game.logs if "Behalten Sie Ihr Geld" in e["text"]]
         self.assertTrue(refusal, "Erwartete Refusal-Meldung fuer Bob.")
 
         # Dialog-Menue: Transaktion wird beim Auswaehlen der Option ausgefuehrt und triggert Events sofort.

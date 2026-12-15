@@ -126,6 +126,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
     "chris_cabin": {
         "id": "chris_cabin",
         "name": "Chris' Kabine",
+        "img": "maupiti_chris_cabin",
         "desc": (
             "Die Kabine von Chris riecht nach kaltem Tabak. In den Regalen und im kleinen Schrank herrscht penible Ordnung."
         ),
@@ -210,7 +211,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "desc": (
             "Ein ordentliches Schlafzimmer: Dort stehen {maguy_bed}, ein {maguy_painting} an der Wand, "
             "eine Kommode und ein {maguy_nightstand} mit einer {maguy_lamp}. "
-            "Durch {maguy_door} gelangt man in den Salon."
+            "Durch {maguy_door} gelangst du in den Salon."
         ),
         "exits": {"south": "saloon"},
         "acoustics": {"saloon": 0.55},
@@ -220,8 +221,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Maries Zimmer",
         "img": "maupiti_marie_room",
         "desc": (
-            "Maries Zimmer wirkt still und geheimnisvoll. Neben {marie_bed} stehen eine Kommode mit einer {marie_teacup}, "
-            "ein großes {marie_aquarium}, ein {marie_bookshelf} und ein {marie_window}. Unter dem Bett fällt dir eine {marie_floorboard} auf."
+            "Maries Zimmer wirkt still und geheimnisvoll. Neben {marie_bed} stehen eine Kommode, "
+            "ein großes {marie_aquarium}, ein {marie_bookshelf} und ein eingeschlagenes {marie_window}. Unter dem Bett fällt dir eine lockere {marie_floorboard} auf."
         ),
         "exits": {"southwest": "saloon"},
         "acoustics": {"saloon": 0.55, "anita_room": 0.45},
@@ -243,7 +244,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "img": "maupiti_sue_room",
         "desc": (
             "Ein helles Zimmer mit {sue_bed}, einem Blumentopf auf der Fensterbank und einer Kommode. "
-            "Durch {sue_door} erreicht man den Salon."
+            "Durch {sue_door} erreichst du den Salon."
         ),
         "exits": {"northwest": "saloon"},
         "acoustics": {"saloon": 0.55, "anita_room": 0.45},
@@ -254,7 +255,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "img": "maupiti_lucie_room",
         "desc": (
             "Ein verlassenes, staubiges Gästezimmer. Das Bett ist gemacht, nur ein schwacher Tabakgeruch hängt in der Luft. "
-            "Durch {lucie_door} gelangt man in den Salon."
+            "Durch {lucie_door} gelangst du in den Salon."
         ),
         "exits": {"southeast": "saloon"},
         "acoustics": {"saloon": 0.4},

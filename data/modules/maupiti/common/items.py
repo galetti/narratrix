@@ -319,7 +319,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "key_id": "lucie_key",
         "locked_msg": "Die Tür zu Lucies Zimmer ist fest verschlossen. Vielleicht weiß Maguy, wo der Schlüssel ist.",
         "acoustic_damping": 0.15,
-        "desc": "Eine fest verschlossene Holztür. Dahinter liegt das Zimmer der abgereisten Lucie.",
+        "desc": "Eine fest verschlossene Holztür mit einem kleinen Messingschild 'Lucie'.",
     },
     "lucie_key": {
         "id": "lucie_key",
@@ -342,7 +342,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "key_id": "pirate_cave_key",
         "locked_msg": "Ein massives Steintor versperrt den Weg in die Piratenhöhle.",
         "acoustic_damping": 0.1,
-        "desc": "Ein altes, mit Totenkopf-Zeichen versehenes Tor tief im Brunnen.",
+        "desc": "Ein altes, mit Totenkopfzeichen versehenes Tor tief im Brunnen.",
     },
     "pirate_cave_key": {
         "id": "pirate_cave_key",
@@ -436,7 +436,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "location": "kitchen",
         "type": TYPE_FIXTURE,
         "hiding_spot": True,
-        "desc": "Ein schwerer Leinen-Vorhang vor der Speisenische.",
+        "desc": "Ein schwerer Leinenvorhang vor dem Fenster.",
     },
     # --- Schlafzimmer-Verstecke & Maries Tatort ---
     "maguy_bed": {
@@ -588,7 +588,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "location": "marie_room",
         "type": TYPE_FIXTURE,
         "hiding_spot": True,
-        "desc": "Maries zerwühltes Bett. Unter dem Rahmen ist genug Raum, um sich im Notfall zu verstecken.",
+        "desc": "Maries zerwühltes Bett. Unter dem Rahmen ist genug Raum, um dich im Notfall zu verstecken.",
     },
     "marie_teacup": {
         "id": "marie_teacup",
@@ -622,16 +622,16 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     },
     "marie_window": {
         "id": "marie_window",
-        "name": "Eingeschlagenes Fenster",
-        "aliases": ["fenster", "glasscheibe"],
+        "name": "Fenster",
+        "aliases": ["fenster", "glasscheibe", "eingeschlagenes fenster"],
         "location": "marie_room",
         "type": TYPE_FIXTURE,
-        "desc": "Eine zerbrochene Fensterscheibe. Merkwürdig: Die Splitter liegen alle draußen auf dem Rasen – es wurde von innen eingeschlagen!",
+        "desc": "Eine zerbrochene Fensterscheibe. Sämtliche Splitter liegen draußen auf dem Rasen – ein klares Zeichen, dass das Fenster von innen eingeschlagen wurde.",
     },
     "marie_floorboard": {
         "id": "marie_floorboard",
-        "name": "Lockere Bodenplanke",
-        "aliases": ["bodenplanke", "diele", "planke", "boden"],
+        "name": "Bodenplanke",
+        "aliases": ["bodenplanke", "diele", "planke", "boden", "lockere bodenplanke"],
         "location": "marie_room",
         "type": TYPE_CONTAINER,
         "is_open": False,
@@ -772,6 +772,6 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "is_open": False,
         "is_locked": False,
         "hiding_spot": True,
-        "desc": "Eine mannshohe alte Terrakotta-Amphore, in der man sich verbergen könnte. Etwas raschelt im Dunkeln darin.",
+        "desc": "Eine mannshohe alte Terrakotta-Amphore, in der du dich verbergen kannst. Etwas raschelt im Dunkeln darin.",
     },
 }

@@ -51,7 +51,7 @@ ITEMS: dict[str, ObjectData] = {
         "resource_id": "dollars",
         "count": 20,
         "weight": 0.05,
-        "desc": "Sorgfältig gefaltete Scheine in Roys Schublade – Schwarzgeld, wie es aussieht.",
+        "desc": "Sorgfältig gefaltete Dollarscheine, tief in Roys Schublade versteckt.",
     },
     "dollars_anton_stash": {
         "id": "dollars_anton_stash",
@@ -63,7 +63,7 @@ ITEMS: dict[str, ObjectData] = {
         "resource_id": "dollars",
         "count": 10,
         "weight": 0.05,
-        "desc": "Kleingeld und ein paar Scheine, die Anton im Wandschrank versteckt hält.",
+        "desc": "Kleingeld und ein paar zerknitterte Dollarscheine aus Antons Wandschrank.",
     },
     "dollars_garden_cache": {
         "id": "dollars_garden_cache",
@@ -75,7 +75,7 @@ ITEMS: dict[str, ObjectData] = {
         "resource_id": "dollars",
         "count": 30,
         "weight": 0.05,
-        "desc": "Ein lederner Beutel mit Münzen und Scheinen, unter der losen Steinplatte versteckt.",
+        "desc": "Ein lederner Beutel mit Münzen und Scheinen.",
     },
     "dollars_pirate_cache": {
         "id": "dollars_pirate_cache",
@@ -107,10 +107,10 @@ ITEMS: dict[str, ObjectData] = {
             "ausgestellt für 'Jérôme Lange, Privatdetektiv'."
         ),
         "read_text": (
-            "»Lieber Monsieur Lange,\n"
+            "'Lieber Monsieur Lange,\n"
             "unser Kontor in Yokohama erwartet Ihre Ankunft mit der nächsten verlässlichen Passage. "
             "Kapitän Bob übernimmt auf der Brisban Ihre Überfahrt bis nach Japan; halten Sie dieses "
-            "Empfehlungsschreiben bei Ankunft für Konsul Morimoto bereit.«\n"
+            "Empfehlungsschreiben bei Ankunft für Konsul Morimoto bereit.'\n"
             "Darunter klebt ein feuchter Stempel der Hafenbehörde – Zyklon Harry hat deine Weiterreise "
             "vorerst auf Maupiti unterbrochen."
         ),
@@ -134,7 +134,7 @@ ITEMS: dict[str, ObjectData] = {
         "location": "saloon",
         "type": TYPE_ITEM,
         "weight": 0.3,
-        "desc": "Eine reißfeste, geflochtene Schnur, die am Wandnetz neben dem Klavier hängt.",
+        "desc": "Eine reißfeste, geflochtene Schnur aus dem Salon.",
     },
     "jewel_box": {
         "id": "jewel_box",
@@ -155,8 +155,8 @@ ITEMS: dict[str, ObjectData] = {
         "type": TYPE_ITEM,
         "weight": 0.02,
         "desc": (
-            "Ein gefalteter Brief in Bobs Handschrift. Zwischen den Zeilen wird deutlich, "
-            "dass er Marie vor etwas oder jemandem auf der Insel warnen wollte."
+            "Ein gefalteter Brief, unterschrieben mit 'Bob'. Zwischen den Zeilen klingt "
+            "eine deutliche Warnung vor jemandem auf der Insel an."
         ),
     },
     "marie_song_list": {
@@ -178,7 +178,7 @@ ITEMS: dict[str, ObjectData] = {
         "location": "marie_floorboard",
         "type": TYPE_ITEM,
         "weight": 0.05,
-        "desc": "Eine angelaufene Münze mit seltsamer Prägung, versteckt unter Maries lockerer Diele.",
+        "desc": "Eine angelaufene Münze mit seltsamer Prägung.",
     },
     "code_sheet_1": {
         "id": "code_sheet_1",
@@ -220,8 +220,8 @@ COMBINATIONS: list[RecipeData] = [
         "items": ["dollars", "bob"],
         "ingredients": {"dollars": 25},
         "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
-        "refusal": "Bob schiebt deine Hand beiseite: 'Behalte dein Geld. Ich rede nicht über Marie.'",
-        "message": "Bob mustert die Scheine, dann seufzt er und steckt sie ein: 'Sue hat gestern etwas am Nordstrand gesehen. Frag sie.'",
+        "refusal": "Bob schiebt deine Hand beiseite: 'Behalten Sie Ihr Geld, Jérôme. Ich lasse mich nicht kaufen.'",
+        "message": "Bob mustert die Scheine, dann seufzt er und steckt sie ein: 'Sue hat gestern etwas am Nordstrand gesehen. Fragen Sie sie.'",
         "effects": [
             {"type": "learn", "fact": "ep1_bribed_bob"},
             {"type": "learn", "fact": "ep1_bribed_bob_beach_hint"},
@@ -233,7 +233,7 @@ COMBINATIONS: list[RecipeData] = [
         "items": ["dollars", "anita"],
         "ingredients": {"dollars": 20},
         "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
-        "refusal": "Anita verschränkt die Arme: 'So billig kaufst du mich nicht.'",
+        "refusal": "Anita verschränkt die Arme: 'So billig kaufen Sie mich nicht.'",
         "message": "Anita lässt die Scheine in ihrer Bluse verschwinden: 'Bruce hat am Strand von den Vargas-Brüdern gesprochen.'",
         "effects": [
             {"type": "learn", "fact": "ep1_bribed_anita"},
@@ -246,8 +246,8 @@ COMBINATIONS: list[RecipeData] = [
         "items": ["dollars", "sue"],
         "ingredients": {"dollars": 12},
         "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
-        "refusal": "Sue schüttelt den Kopf: 'Ich will dein Geld nicht.'",
-        "message": "Sue zögert, nimmt dann ein paar Scheine: 'Frag Juste nach dem, was er am Nordstrand gesehen hat.'",
+        "refusal": "Sue schüttelt den Kopf: 'Ich will Ihr Geld nicht.'",
+        "message": "Sue zögert, nimmt dann ein paar Scheine: 'Fragen Sie Juste nach dem, was er am Nordstrand gesehen hat.'",
         "effects": [
             {"type": "learn", "fact": "ep1_bribed_sue"},
             {"type": "learn", "fact": "ep1_bribed_sue_juste_hint"},
@@ -259,8 +259,8 @@ COMBINATIONS: list[RecipeData] = [
         "items": ["dollars", "anton"],
         "ingredients": {"dollars": 15},
         "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
-        "refusal": "Anton schaut dich kalt an: 'Versuch das nicht noch einmal.'",
-        "message": "Anton nimmt das Geld ohne ein Wort: 'Ich war nicht die ganze Nacht auf Wache.'",
+        "refusal": "Anton schaut dich kalt an: 'Versuchen Sie das nicht noch einmal.'",
+        "message": "Anton steckt das Geld wortlos ein, dann murmelt er: 'Ich war nicht die ganze Nacht auf Wache.'",
         "effects": [
             {"type": "learn", "fact": "ep1_bribed_anton"},
             {"type": "learn", "fact": "ep1_bribed_anton_watch_hint"},

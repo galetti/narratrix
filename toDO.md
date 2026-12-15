@@ -3,8 +3,8 @@
 ## Maupiti Episode 1 (`ep1_disappearance`)
 
 ### 1. Einbruchsszene von Roy organischer gestalten (`events.py`, `npcs.py`)
-- [ ] **Trigger entkoppeln:** `ep1_roy_approaching_event` nicht im selben Zug wie den Fund des Schmuckkästchens (`ep1_clue_jewel_box`) auslösen, sondern an einen natürlichen Zeitpunkt/Zustand koppeln (z. B. Dämmerung / Zeitfortschritt oder nachdem der Spieler Maries Zimmer nach der ersten Spurensuche verlassen hat).
-- [ ] **Subtile Hinweise statt Spoiler & Tutorial:**
+- [x] **Trigger entkoppeln:** `ep1_roy_approaching_event` nicht im selben Zug wie den Fund des Schmuckkästchens (`ep1_clue_jewel_box`) auslösen, sondern an einen natürlichen Zeitpunkt/Zustand koppeln (z. B. Dämmerung / Zeitfortschritt oder nachdem der Spieler Maries Zimmer nach der ersten Spurensuche verlassen hat).
+- [x] **Subtile Hinweise statt Spoiler & Tutorial:**
   - In `ep1_roy_approaching_event` weder Roys Namen vorab verraten (*„Du hörst, wie Roy…“*) noch eine explizite Befehlsanleitung geben (*„verstecke dich dort rechtzeitig (z. B. unter Maries Bett)“*).
   - Widerspruch in `sound_msg` beheben (nicht *„macht sich am Bücherschrank zu schaffen“*, bevor der Einbrecher überhaupt im Raum ist).
   - Stattdessen subtile Hinweise einbauen, dass jemand abends/später zurückkehren könnte (z. B. Beobachtungen von Sue/Maguy, verdächtige Geräusche auf der Veranda/im Salon), sodass erst im Versteck die Identität (Roy) erkannt wird.
@@ -16,12 +16,12 @@
 
 ### 3. Tagesabläufe in Ep. 1 an `Schedule` annähern (`npcs.py`, `common/rooms.py`)
 *(Hinweis: Ambition & Dynamik der Vorlage nutzen, ohne starre 1:1-Kopie; strikt ohne `teleport_npc`)*
-- [ ] **Zeitfenster-basierte `schedule`/`override`-Blöcke** statt rein statischer Gewichtung einführen:
+- [x] **Zeitfenster-basierte `schedule`/`override`-Blöcke** statt rein statischer Gewichtung einführen:
   - **Mittagszeit (`13:00–13:30`):** Gemeinsame Zusammenkunft im `saloon` (Maguy, Sue, Anita, Bruce, Roy, Juste).
   - **Nachmittag (`14:00–15:30`):** Chris in `lucie_room` / `juste_hut`; Bewohner teilweise am `south_beach`.
   - **Abend (`18:00–18:30`):** Sue, Roy, Juste am `north_beach` (Algen-/Perücken-Beobachtung); Bob & Anita in `anita_room`; Chris vor dem Haus (belauscht vermeintlichen Streit); Roy ab `18:30` Richtung `marie_room`.
   - **Später Abend (`19:00–19:30`):** Juste in `juste_hut` (verbrennt Perücke -> Rauch sichtbar vom `pier`).
-- [ ] **Raum-Asset ergänzen (`common/rooms.py`):** Fehlendes `img` für `chris_cabin` ergänzen.
+- [x] **Raum-Asset ergänzen (`common/rooms.py`):** Fehlendes `img` für `chris_cabin` ergänzen.
 
 ### 4. Rätselketten & Indizien-Tiefe in Ep. 1 ausbauen (`items.py`, `events.py`, `common/items.py`)
 - [ ] **Klavier-Rätsel prüfen/angleichen:** `kitchen_ashtray` (vom Küchentisch) für `saloon_piano` nutzbar machen bzw. bewusst als Alternative/Verbesserung zur aktuellen `old_coin`-Lösung festlegen.
