@@ -1203,6 +1203,8 @@ class NarratrixEngineTests(unittest.TestCase):
 
         bob = next(n for n in game.npcs if n["id"] == "bob")
         bob["location"] = "saloon"
+        bob["path"] = []
+        bob["target_location"] = None
         parser.parse("rede mit bob")
         self.assertTrue(game.dialogue_active)
         DialogueHandler.step(game, "contradict_argument")
@@ -1226,6 +1228,8 @@ class NarratrixEngineTests(unittest.TestCase):
                 break
             parser.parse("warte")
         self.assertIn("ep1_saw_roy_breakin", game.knowledge)
+        self.assertIn("ep1_saw_intruder_boots", game.knowledge)
+        self.assertNotIn("ep1_roy_identified", game.knowledge)
         self.assertEqual(game.stability, 100)
         self.assertEqual(game.objects["marie_bookshelf"]["state"], "broken")
 
@@ -1234,6 +1238,7 @@ class NarratrixEngineTests(unittest.TestCase):
         parser.parse("nimm buch")
         self.assertEqual(game.objects["pirates_book"]["location"], "inventory")
         self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 4)
+        self.assertEqual(game.trees.states["ep1_roy_breakin"]["outcome"], "stealth_book_only")
 
         # 7. Maguy im Salon berichten -> Quest abgeschlossen mit stealth_witness
         parser.parse("sw")
@@ -1241,11 +1246,11 @@ class NarratrixEngineTests(unittest.TestCase):
         maguy["location"] = "saloon"
         parser.parse("rede mit maguy")
         self.assertTrue(game.dialogue_active)
-        DialogueHandler.step(game, "3")
+        DialogueHandler.step(game, "report_ep1_unknown")
         DialogueHandler.step(game, "tschüss")
         parser.parse("warte")
         self.assertEqual(game.quests.states["ep1_investigation"]["status"], "completed")
-        self.assertEqual(game.quests.states["ep1_investigation"]["outcome"], "stealth_witness")
+        self.assertEqual(game.quests.states["ep1_investigation"]["outcome"], "stealth_unidentified")
 
     def test_maupiti_ep1_p0_regressions(self) -> None:
         game = GameState(self.maupiti_ep1, silent=True)
@@ -1273,7 +1278,8 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertEqual(game.objects["bob_letter_to_marie"]["location"], "jewel_box")
         self.assertEqual(game.objects["marie_song_list"]["location"], "jewel_box")
 
-        # Bob anwesend: Einbruch wird aufgelöst, ohne Roy zu teleportieren.
+        # Bob anwesend: Roy wird erkannt, Schrank bleibt zu, Maguy öffnet ihn danach im Dialog.
+        game.trees.jump_to_node("ep1_roy_breakin", "approaching")
         game.add_knowledge("ep1_roy_approaching")
         game.objects["marie_door"].update({"is_locked": False, "is_open": False})
         for npc_id in ("roy", "bob"):
@@ -1281,9 +1287,10 @@ class NarratrixEngineTests(unittest.TestCase):
         game.tick(1)
         roy = next(n for n in game.npcs if n["id"] == "roy")
         self.assertIn("ep1_roy_breakin_done", game.knowledge)
-        self.assertIn("ep1_saw_roy_breakin", game.knowledge)
-        self.assertEqual(game.objects["pirates_book"]["location"], "marie_room")
-        self.assertEqual(game.objects["marie_bookshelf"]["state"], "broken")
+        self.assertIn("ep1_roy_identified", game.knowledge)
+        self.assertEqual(game.trees.states["ep1_roy_breakin"]["active_node"], "roy_known_no_book")
+        self.assertTrue(game.objects["marie_bookshelf"]["is_locked"])
+        self.assertEqual(game.objects["pirates_book"]["location"], "marie_bookshelf")
         self.assertTrue(game.objects["marie_door"]["is_open"])
         self.assertEqual(roy.get("target_location"), "pier")
         for _ in range(30):
@@ -1291,6 +1298,19 @@ class NarratrixEngineTests(unittest.TestCase):
             if roy["location"] == "pier":
                 break
         self.assertEqual(roy["location"], "pier")
+
+        # Folgepfad: Maguy schließt den Bücherschrank auf -> kein Softlock
+        game.location = "saloon"
+        maguy = next(n for n in game.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        parser.parse("rede mit maguy")
+        DialogueHandler.step(game, "roy_bookshelf_key")
+        DialogueHandler.step(game, "tschüss")
+        self.assertFalse(game.objects["marie_bookshelf"]["is_locked"])
+        game.location = "marie_room"
+        parser.parse("nimm buch")
+        self.assertEqual(game.objects["pirates_book"]["location"], "inventory")
+        self.assertEqual(game.trees.states["ep1_roy_breakin"]["outcome"], "bob_witness_key")
 
     def test_maupiti_ep1_roy_puzzle_organic_trigger_and_outcomes(self) -> None:
         # 1. Entkoppelter Trigger & keine Spoiler/Tutorial-Texte beim Verlassen von Maries Zimmer
@@ -1348,8 +1368,10 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertEqual(game.quests.states["ep1_investigation"]["status"], "completed")
         self.assertEqual(game.quests.states["ep1_investigation"]["outcome"], "evidence_only")
 
-        # 3. Ertappter Einbruch (caught): ep1_roy_identified gesetzt, ep1_saw_roy_breakin nicht, -25 Stabilitaet
+        # 3. Ertappter Einbruch (caught): kein ep1_roy_identified, -25 Stabilitaet, Buch in roy_drawer
         caught_game = GameState(self.maupiti_ep1, silent=True)
+        caught_parser = RuleBasedParser(caught_game)
+        caught_game.trees.jump_to_node("ep1_roy_breakin", "approaching")
         caught_game.add_knowledge("ep1_roy_approaching")
         caught_game.location = "marie_room"
         caught_game.objects["marie_door"].update({"is_locked": False, "is_open": True})
@@ -1359,9 +1381,19 @@ class NarratrixEngineTests(unittest.TestCase):
         bob["location"] = "pier"
         caught_game.tick(1)
         self.assertIn("ep1_roy_breakin_done", caught_game.knowledge)
-        self.assertIn("ep1_roy_identified", caught_game.knowledge)
+        self.assertNotIn("ep1_roy_identified", caught_game.knowledge)
         self.assertNotIn("ep1_saw_roy_breakin", caught_game.knowledge)
         self.assertEqual(caught_game.stability, 75)
+        self.assertEqual(caught_game.objects["pirates_book"]["location"], "roy_drawer")
+        self.assertEqual(caught_game.trees.states["ep1_roy_breakin"]["active_node"], "beaten_no_book_unknown")
+
+        # Folgepfad: Buch aus Roys Schublade holen -> Roy nachtraeglich ueberfuehrt
+        caught_game.location = "roy_cabin"
+        caught_parser.parse("öffne schublade")
+        caught_parser.parse("nimm buch")
+        self.assertEqual(caught_game.objects["pirates_book"]["location"], "inventory")
+        self.assertIn("ep1_roy_identified", caught_game.knowledge)
+        self.assertEqual(caught_game.trees.states["ep1_roy_breakin"]["outcome"], "recovered_from_roy")
 
     def test_maupiti_ep1_time_window_schedules_and_chris_cabin_asset(self) -> None:
         import os
@@ -1480,6 +1512,133 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertEqual(game.objects["dollars"]["count"], 10)
         self.assertIn("ep1_bribed_bob", game.knowledge)
         self.assertIn("test_bribe_followup_triggered", game.knowledge)
+
+    def test_maupiti_ep1_clues_contradictions_and_bribes_phase2(self) -> None:
+        game = GameState(self.maupiti_ep1, silent=True)
+        parser = RuleBasedParser(game)
+        game.add_knowledge("ep1_maguy_briefed")
+
+        # 1. Klavier-Alternative mit kitchen_ashtray
+        game.add_knowledge("ep1_overheard_piano_hint")
+        game.location = "kitchen"
+        parser.parse("nimm aschenbecher")
+        self.assertEqual(game.objects["kitchen_ashtray"]["location"], "inventory")
+        game.location = "saloon"
+        parser.parse("benutze aschenbecher mit klavier")
+        self.assertIn("ep1_piano_opened", game.knowledge)
+        self.assertEqual(game.objects["code_sheet_1"]["location"], "saloon_piano")
+
+        # 2. Neue Ep.-1-Indizien einsammeln (inkl. zeitgesteuerter Spawns ab 14:00 und 19:30)
+        game.location = "garden"
+        parser.parse("öffne steinplatte")
+        parser.parse("nimm zettel")
+        self.assertEqual(game.objects["garden_paper"]["location"], "inventory")
+
+        game.location = "bruce_cabin"
+        parser.parse("nimm logbuch")
+        parser.parse("nimm opiumpfeife")
+        self.assertEqual(game.objects["bamboo_log"]["location"], "inventory")
+        self.assertEqual(game.objects["opium_pipe"]["location"], "inventory")
+
+        game.location = "bamboo_hold"
+        parser.parse("nimm patronenhülse")
+        self.assertEqual(game.objects["bullet"]["location"], "inventory")
+
+        game.location = "anita_room"
+        parser.parse("öffne kommode")
+        parser.parse("nimm flugblatt")
+        parser.parse("nimm zeitung")
+        self.assertEqual(game.objects["pamphlet"]["location"], "inventory")
+        self.assertEqual(game.objects["newspaper"]["location"], "inventory")
+
+        game.location = "bob_cabin"
+        parser.parse("öffne kommode")
+        parser.parse("nimm briefe")
+        self.assertEqual(game.objects["lady_black_letters_1_3"]["location"], "inventory")
+
+        # 14:00 (time >= 240) -> cigarette_bud in lucie_room; 19:30 (time >= 570) -> burnt_wig in juste_hut
+        game.time = 240
+        game.tick(1)
+        self.assertEqual(game.objects["cigarette_bud"]["location"], "lucie_room")
+        game.time = 570
+        game.tick(1)
+        self.assertEqual(game.objects["burnt_wig"]["location"], "juste_hut")
+        game.location = "juste_hut"
+        parser.parse("nimm perücke")
+        self.assertEqual(game.objects["burnt_wig"]["location"], "inventory")
+
+        # 3. Maguy & marie_bookshelf: erst ausweichend, nach ep1_bob_contradicted offen
+        maguy = next(n for n in game.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        game.location = "saloon"
+        parser.parse("rede mit maguy")
+        DialogueHandler.step(game, "ask_bookshelf_early")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_maguy_bookshelf_refused", game.knowledge)
+        game.add_knowledge("ep1_bob_contradicted")
+        parser.parse("rede mit maguy")
+        DialogueHandler.step(game, "ask_bookshelf_after_bob")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_maguy_bookshelf_hint", game.knowledge)
+
+        # 4. Bob-Widerspruch #2 (Chris 18:00+ -> Bob) & Juste-Perücken-Widerspruch (Sue 18:00+ -> Juste)
+        game.time = 480  # 18:00
+        chris = next(n for n in game.npcs if n["id"] == "chris")
+        chris["location"] = "saloon"
+        parser.parse("rede mit chris")
+        DialogueHandler.step(game, "evening_argument_overheard")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_chris_heard_bob_anita", game.knowledge)
+
+        bob = next(n for n in game.npcs if n["id"] == "bob")
+        bob["location"] = "saloon"
+        bob["path"] = []
+        bob["target_location"] = None
+        parser.parse("rede mit bob")
+        DialogueHandler.step(game, "contradict_anita_visit")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_bob_contradicted_anita", game.knowledge)
+
+        sue = next(n for n in game.npcs if n["id"] == "sue")
+        sue["location"] = "saloon"
+        parser.parse("rede mit sue")
+        DialogueHandler.step(game, "beach_wig_sighting")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_sue_saw_juste_wig", game.knowledge)
+
+        juste = next(n for n in game.npcs if n["id"] == "juste")
+        juste["location"] = "saloon"
+        parser.parse("rede mit juste")
+        DialogueHandler.step(game, "confront_wig")
+        DialogueHandler.step(game, "confront_burnt_wig")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_juste_wig_contradicted", game.knowledge)
+        self.assertIn("ep1_juste_confessed_wig", game.knowledge)
+
+        # 5. Bestechung Phase 2 (Anton nachts, Sue abends, Anita mit garden_paper)
+        game.add_knowledge("ep1_bribed_anton")
+        game.add_knowledge("ep1_bribed_sue")
+        game.add_knowledge("ep1_bribed_anita")
+        game.time = 540  # 19:00 -> dark & 18:00..06:00
+        anton = next(n for n in game.npcs if n["id"] == "anton")
+        anton["location"] = "saloon"
+        anita = next(n for n in game.npcs if n["id"] == "anita")
+        anita["location"] = "saloon"
+
+        parser.parse("rede mit anton")
+        DialogueHandler.step(game, "bribe_night_bonus")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_anton_night_tip", game.knowledge)
+
+        parser.parse("rede mit sue")
+        DialogueHandler.step(game, "bribe_evening_bonus")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_sue_juste_smoke_tip", game.knowledge)
+
+        parser.parse("rede mit anita")
+        DialogueHandler.step(game, "bribe_smuggling_bonus")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_anita_smuggling_tip", game.knowledge)
 
     def test_parse_cli_args_module_shorthand_flags(self) -> None:
         from main_gui import parse_cli_args
@@ -2124,6 +2283,139 @@ class NarratrixEngineTests(unittest.TestCase):
         bad_noise["objects"]["saloon_piano"]["play_noise"] = -0.5
         with self.assertRaises(ConfigurationError):
             validate_game_config(bad_noise)
+
+    def test_narrative_tree_save_load_rollback_and_chapter_transfer(self) -> None:
+        ep1_cfg = validate_game_config(
+            {
+                "meta": {"title": "Ep1", "module": "tree_mod", "start_room": "r1"},
+                "rooms": {"r1": {"id": "r1", "name": "R1", "desc": "R1"}},
+                "objects": {},
+                "npcs": [],
+                "combinations": [],
+                "narrative_matrix": [],
+                "events": [],
+                "quests": {},
+                "narrative_trees": {
+                    "ep1_choice": {
+                        "start_node": "start",
+                        "carry_over": True,
+                        "nodes": {
+                            "start": {
+                                "branches": [
+                                    {
+                                        "id": "branch_a",
+                                        "to": "end_a",
+                                        "condition": {"type": "knowledge", "value": "pick_a"},
+                                    }
+                                ]
+                            },
+                            "end_a": {"terminal": True, "outcome": "a_chosen"},
+                        },
+                    }
+                },
+            }
+        )
+        game = GameState(ep1_cfg, silent=True)
+        game.knowledge.add("pick_a")
+        game.tick(1)
+        saved = game.serialize_state()
+        self.assertIn("trees", saved)
+        self.assertEqual(saved["trees"]["ep1_choice"]["outcome"], "a_chosen")
+
+        # Backward compatibility: save without 'trees' loads cleanly
+        legacy_saved = copy.deepcopy(saved)
+        legacy_saved.pop("trees", None)
+        self.assertTrue(game.deserialize_state(legacy_saved))
+        self.assertEqual(game.trees.states["ep1_choice"]["status"], "inactive")
+
+        # Reload full save
+        self.assertTrue(game.deserialize_state(saved))
+        self.assertEqual(game.trees.states["ep1_choice"]["status"], "completed")
+
+        # Rollback on invalid 'trees' payload
+        broken_saved = copy.deepcopy(saved)
+        broken_saved["trees"]["ep1_choice"]["active_node"] = "missing_node"
+        self.assertFalse(game.deserialize_state(broken_saved))
+        self.assertEqual(game.trees.states["ep1_choice"]["status"], "completed")
+
+        # Chapter transfer preserves carry_over tree for tree_state checks in Ep2
+        transfer = game.export_transfer_state()
+        ep2_cfg = validate_game_config(
+            {
+                "meta": {"title": "Ep2", "module": "tree_mod", "start_room": "r2"},
+                "rooms": {"r2": {"id": "r2", "name": "R2", "desc": "R2"}},
+                "objects": {},
+                "npcs": [],
+                "combinations": [],
+                "narrative_matrix": [],
+                "events": [],
+                "quests": {},
+                "narrative_trees": {
+                    "ep2_followup": {
+                        "start_node": "init",
+                        "nodes": {
+                            "init": {
+                                "branches": [
+                                    {
+                                        "id": "from_ep1",
+                                        "to": "done",
+                                        "condition": {
+                                            "type": "tree_state",
+                                            "tree": "ep1_choice",
+                                            "visited_branch": "branch_a",
+                                        },
+                                    }
+                                ]
+                            },
+                            "done": {"terminal": True, "outcome": "carried"},
+                        },
+                    }
+                },
+            }
+        )
+        game2 = GameState(ep2_cfg, silent=True, transfer_state=transfer)
+        game2.tick(1)
+        self.assertEqual(game2.trees.states["ep2_followup"]["outcome"], "carried")
+
+    def test_narrative_tree_negative_schema_validation(self) -> None:
+        base: dict[str, Any] = {
+            "meta": {"title": "Bad Tree", "start_room": "r1"},
+            "rooms": {"r1": {"id": "r1", "name": "R1", "desc": "R1"}},
+            "objects": {},
+            "npcs": [],
+            "combinations": [],
+            "narrative_matrix": [],
+            "events": [],
+            "quests": {},
+            "narrative_trees": {
+                "t1": {
+                    "start_node": "n1",
+                    "nodes": {"n1": {"branches": [{"id": "b1", "to": "n2"}]}, "n2": {"terminal": True}},
+                }
+            },
+        }
+        bad_start = copy.deepcopy(base)
+        bad_start["narrative_trees"]["t1"]["start_node"] = "missing"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_start)
+
+        bad_target = copy.deepcopy(base)
+        bad_target["narrative_trees"]["t1"]["nodes"]["n1"]["branches"][0]["to"] = "nowhere"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_target)
+
+        bad_dep = copy.deepcopy(base)
+        bad_dep["narrative_trees"]["t1"]["depends_on"] = ["t1"]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_dep)
+
+        bad_phase = copy.deepcopy(base)
+        bad_phase["narrative_trees"]["t1"]["nodes"]["n1"]["branches"][0]["condition"] = {
+            "type": "time_of_day",
+            "phase": "midnight_snack",
+        }
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_phase)
 
 
 if __name__ == "__main__":

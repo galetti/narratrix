@@ -492,11 +492,69 @@ QUESTS = {
 
 Use `validate_quest_state_graph(config)` from `engine/analysis.py` to statically verify there are no unreachable stages, dead-end loops, or asymmetric `exclusive_with` links.
 
+### Narrative Trees (`narrative_trees`)
+In addition to flat `narrative_matrix` events and journal `quests`, chapters can define **branching event trees** (`narrative_trees`) for mutually exclusive decisions, timed fallbacks, and multi-episode consequences:
+
+```python
+NARRATIVE_TREES = {
+    "ep1_roy_breakin": {
+        "title": "Der Einbruch in Maries Zimmer",
+        "start_node": "idle",
+        "auto_start": True,
+        "carry_over": True,          # Persist state across load_chapter
+        "depends_on": [],            # Optional topological ordering
+        "exclusive_with": [],        # Optional mutually exclusive trees
+        "nodes": {
+            "idle": {
+                "branches": [
+                    {
+                        "id": "start_approach",
+                        "priority": 100,
+                        "to": "approaching",
+                        "condition": {"type": "knowledge", "value": "clue_found"},
+                        "message": "Schritte nähern sich.",
+                        "effects": [{"type": "learn", "fact": "intruder_near"}],
+                    }
+                ],
+            },
+            "approaching": {
+                "branches": [
+                    {
+                        "id": "timeout",
+                        "priority": 10,
+                        "to": "resolved",
+                        "condition": {"type": "time_in_node", "op": ">=", "value": 15},
+                    }
+                ],
+            },
+            "resolved": {
+                "terminal": True,
+                "outcome": "timed_out",
+                "on_enter": {"message": "Die Situation ist geklärt."},
+            },
+        },
+    }
+}
+```
+
+- **Tree & Proximity Conditions:**
+  - `tree_state`: `{"type": "tree_state", "tree": "ep1_roy_breakin", "node": "...", "visited_node": "...", "visited_branch": "...", "outcome": "...", "status": "completed"}` (also works across episodes for `carry_over: True` trees).
+  - `time_of_day`: `{"type": "time_of_day", "phase": "night"}` (`morning`, `afternoon`, `evening`, `night`, `day`, `dark`) or `{"type": "time_of_day", "from": "18:30", "to": "06:00"}` (supports midnight wrap-around).
+  - `time_in_node`: `{"type": "time_in_node", "op": ">=", "value": 10}` (optional `"tree": "..."`; defaults to the currently evaluated tree).
+  - `npc_with_player`: `{"type": "npc_with_player", "npc": "bob"}`
+  - `npcs_together`: `{"type": "npcs_together", "npcs": ["bob", "roy"]}`
+- **Tree Effects:** `tree_start`, `tree_cancel`, `tree_jump` (e.g. `{"type": "tree_jump", "tree": "...", "node": "..."}`).
+- **Static Validation & Mermaid Export:** `python -m tools.validator --all` automatically checks reachability, non-terminal dead-ends, dependency cycles, `tree_state` references, and exclusive-branch producer/consumer deadlocks. Visualize trees via:
+  ```bash
+  python -m tools.validator --export-trees data.modules.maupiti.chapters.ep1_disappearance.config
+  ```
+
 ### Episode Chaining (`load_chapter`)
 When a `load_chapter` effect triggers, `GameState.export_transfer_state()` transfers:
 - All carried inventory items (including nested contents)
 - `knowledge`
 - `time` and `stability`
+- `trees` (`carry_over: True` narrative trees)
 
 > [!WARNING]
 > Prefix episode-specific knowledge flags (e.g. `ep1_quest_started`, `ep2_quest_started`) so flags from Episode 1 do not accidentally satisfy conditions in Episode 2.

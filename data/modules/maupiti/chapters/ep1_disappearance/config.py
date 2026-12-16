@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .events import EVENTS, QUESTS
+from .events import EVENTS, NARRATIVE_TREES, QUESTS
 from .items import COMBINATIONS, ITEMS
 from .npcs import NPCS
 from .rooms import ROOMS
@@ -30,5 +30,6 @@ CHAPTER_CONFIG: dict[str, Any] = {
     "narrative_matrix": EVENTS,
     "events": [],
     "quests": QUESTS,
+    "narrative_trees": NARRATIVE_TREES,
     "links": [],
 }

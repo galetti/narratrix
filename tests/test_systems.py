@@ -3097,5 +3097,330 @@ class HidingSpotAndClockTests(unittest.TestCase):
         )
 
 
+class TestNarrativeTrees(unittest.TestCase):
+    def _build_tree_config(self, **overrides: Any) -> dict[str, Any]:
+        cfg: dict[str, Any] = {
+            "meta": {"title": "Tree Test", "start_room": "room_a", "clock_start_minutes": 1110},
+            "rooms": {
+                "room_a": {"id": "room_a", "name": "Raum A", "desc": "A", "exits": {"ost": "room_b"}},
+                "room_b": {"id": "room_b", "name": "Raum B", "desc": "B", "exits": {"west": "room_a"}},
+            },
+            "objects": {},
+            "npcs": [
+                {"id": "npc_1", "name": "Eins", "location": "room_b", "desc": "NPC 1"},
+                {"id": "npc_2", "name": "Zwei", "location": "room_a", "desc": "NPC 2"},
+            ],
+            "combinations": [],
+            "narrative_matrix": [],
+            "events": [],
+            "quests": {},
+            "narrative_trees": {},
+        }
+        cfg.update(overrides)
+        return validate_game_config(cfg)
+
+    def test_exclusive_branches_priority_on_enter_and_terminal(self) -> None:
+        cfg = self._build_tree_config(
+            narrative_trees={
+                "main_tree": {
+                    "title": "Hauptbaum",
+                    "start_node": "start",
+                    "auto_start": True,
+                    "nodes": {
+                        "start": {
+                            "branches": [
+                                {
+                                    "id": "high_prio",
+                                    "priority": 100,
+                                    "to": "win_node",
+                                    "condition": {"type": "knowledge", "value": "go"},
+                                    "effects": [{"type": "learn", "fact": "chose_high"}],
+                                },
+                                {
+                                    "id": "low_prio",
+                                    "priority": 10,
+                                    "to": "lose_node",
+                                    "condition": {"type": "knowledge", "value": "go"},
+                                    "effects": [{"type": "learn", "fact": "chose_low"}],
+                                },
+                            ],
+                        },
+                        "win_node": {
+                            "terminal": True,
+                            "outcome": "high_win",
+                            "on_enter": {"effects": [{"type": "learn", "fact": "entered_win"}]},
+                        },
+                        "lose_node": {"terminal": True, "outcome": "low_lose"},
+                    },
+                }
+            }
+        )
+        game = GameState(cfg, silent=True)
+        self.assertEqual(game.trees.states["main_tree"]["active_node"], "start")
+        game.knowledge.add("go")
+        game.tick(1)
+        state = game.trees.states["main_tree"]
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(state["active_node"], "win_node")
+        self.assertEqual(state["outcome"], "high_win")
+        self.assertEqual(state["choices"], ["high_prio"])
+        self.assertIn("chose_high", game.knowledge)
+        self.assertIn("entered_win", game.knowledge)
+        self.assertNotIn("chose_low", game.knowledge)
+
+    def test_dependency_ordered_fixpoint_evaluation_in_same_tick(self) -> None:
+        cfg = self._build_tree_config(
+            narrative_trees={
+                # Intentionally listed before base_tree to verify topological sorting
+                "dependent_tree": {
+                    "start_node": "wait",
+                    "depends_on": ["base_tree"],
+                    "nodes": {
+                        "wait": {
+                            "branches": [
+                                {
+                                    "id": "react",
+                                    "to": "done",
+                                    "condition": {
+                                        "type": "tree_state",
+                                        "tree": "base_tree",
+                                        "visited_branch": "advance",
+                                    },
+                                    "effects": [{"type": "learn", "fact": "dependent_reacted"}],
+                                }
+                            ]
+                        },
+                        "done": {"terminal": True, "outcome": "reacted"},
+                    },
+                },
+                "base_tree": {
+                    "start_node": "init",
+                    "nodes": {
+                        "init": {
+                            "branches": [
+                                {
+                                    "id": "advance",
+                                    "to": "finished",
+                                    "condition": {"type": "knowledge", "value": "trigger_base"},
+                                }
+                            ]
+                        },
+                        "finished": {"terminal": True, "outcome": "base_done"},
+                    },
+                },
+            }
+        )
+        game = GameState(cfg, silent=True)
+        game.knowledge.add("trigger_base")
+        game.tick(1)
+        self.assertEqual(game.trees.states["base_tree"]["status"], "completed")
+        self.assertEqual(game.trees.states["dependent_tree"]["status"], "completed")
+        self.assertIn("dependent_reacted", game.knowledge)
+
+    def test_exclusive_with_and_tree_effects(self) -> None:
+        cfg = self._build_tree_config(
+            narrative_trees={
+                "tree_a": {
+                    "start_node": "a1",
+                    "auto_start": True,
+                    "exclusive_with": ["tree_b"],
+                    "nodes": {
+                        "a1": {
+                            "branches": [
+                                {
+                                    "id": "jump_b",
+                                    "to": "a2",
+                                    "condition": {"type": "knowledge", "value": "start_b"},
+                                    "effects": [{"type": "tree_start", "tree": "tree_b"}],
+                                }
+                            ]
+                        },
+                        "a2": {"branches": []},
+                    },
+                },
+                "tree_b": {
+                    "start_node": "b1",
+                    "auto_start": False,
+                    "nodes": {
+                        "b1": {
+                            "branches": [
+                                {
+                                    "id": "to_b2",
+                                    "to": "b2",
+                                    "condition": {"type": "knowledge", "value": "never"},
+                                }
+                            ]
+                        },
+                        "b2": {"terminal": True},
+                    },
+                },
+            }
+        )
+        game = GameState(cfg, silent=True)
+        self.assertEqual(game.trees.states["tree_a"]["status"], "active")
+        self.assertEqual(game.trees.states["tree_b"]["status"], "inactive")
+        game.knowledge.add("start_b")
+        game.tick(1)
+        self.assertEqual(game.trees.states["tree_a"]["status"], "cancelled")
+        self.assertEqual(game.trees.states["tree_b"]["status"], "active")
+
+        game.effects.process({"type": "tree_jump", "tree": "tree_b", "node": "b2"})
+        self.assertEqual(game.trees.states["tree_b"]["status"], "completed")
+
+        game.effects.process({"type": "tree_start", "tree": "tree_b"})  # already completed -> no-op
+        game.effects.process({"type": "tree_cancel", "tree": "tree_b"})  # already completed -> no-op
+
+    def test_new_conditions_time_of_day_time_in_node_and_npc_proximity(self) -> None:
+        cfg = self._build_tree_config(
+            narrative_trees={
+                "timer_tree": {
+                    "start_node": "waiting",
+                    "nodes": {
+                        "waiting": {
+                            "branches": [
+                                {
+                                    "id": "timeout",
+                                    "to": "timed_out",
+                                    "condition": {"type": "time_in_node", "op": ">=", "value": 5},
+                                }
+                            ]
+                        },
+                        "timed_out": {"terminal": True, "outcome": "expired"},
+                    },
+                }
+            }
+        )
+        # clock_start_minutes = 1110 -> 18:30 (dark/evening)
+        game = GameState(cfg, silent=True)
+        ev = game.events
+        self.assertTrue(ev.evaluate_condition({"type": "time_of_day", "phase": "dark"}))
+        self.assertTrue(ev.evaluate_condition({"type": "time_of_day", "phase": "evening"}))
+        self.assertFalse(ev.evaluate_condition({"type": "time_of_day", "phase": "morning"}))
+        # Midnight wrap-around: 23:00 to 02:00
+        self.assertFalse(ev.evaluate_condition({"type": "time_of_day", "from": "23:00", "to": "02:00"}))
+        game.tick(300)  # 18:30 + 5h = 23:30
+        self.assertTrue(ev.evaluate_condition({"type": "time_of_day", "from": "23:00", "to": "02:00"}))
+        self.assertTrue(ev.evaluate_condition({"type": "time_of_day", "phase": "night"}))
+
+        # time_in_node triggered during ticks
+        self.assertEqual(game.trees.states["timer_tree"]["status"], "completed")
+        self.assertEqual(game.trees.states["timer_tree"]["outcome"], "expired")
+
+        # npc_with_player & npcs_together
+        game.location = "room_a"
+        game.npcs[0]["location"] = "room_b"
+        game.npcs[1]["location"] = "room_a"
+        self.assertTrue(ev.evaluate_condition({"type": "npc_with_player", "npc": "npc_2"}))
+        self.assertFalse(ev.evaluate_condition({"type": "npc_with_player", "npc": "npc_1"}))
+        self.assertFalse(ev.evaluate_condition({"type": "npcs_together", "npcs": ["npc_1", "npc_2"]}))
+        game.npcs[0]["location"] = "room_a"
+        self.assertTrue(ev.evaluate_condition({"type": "npcs_together", "npcs": ["npc_1", "npc_2"]}))
+
+    def test_static_narrative_tree_validator_and_mermaid_export(self) -> None:
+        from engine.analysis import (
+            export_narrative_trees_mermaid,
+            validate_narrative_trees,
+        )
+
+        # 1. Unreachable node + non-terminal dead-end
+        cfg_dead = self._build_tree_config(
+            narrative_trees={
+                "t_dead": {
+                    "title": "Dead End Tree",
+                    "start_node": "n0",
+                    "nodes": {
+                        "n0": {"branches": []},  # non-terminal dead-end
+                        "orphan": {"terminal": True},  # unreachable
+                    },
+                }
+            }
+        )
+        issues_dead = validate_narrative_trees(cfg_dead)
+        self.assertTrue(any("Sackgasse" in msg for msg in issues_dead))
+        self.assertTrue(any("Unerreichbare Knoten" in msg for msg in issues_dead))
+
+        # 2. Circular dependency between trees
+        cfg_cycle = self._build_tree_config(
+            narrative_trees={
+                "t1": {
+                    "start_node": "s1",
+                    "depends_on": ["t2"],
+                    "nodes": {"s1": {"terminal": True}},
+                },
+                "t2": {
+                    "start_node": "s2",
+                    "depends_on": ["t1"],
+                    "nodes": {"s2": {"terminal": True}},
+                },
+            }
+        )
+        issues_cycle = validate_narrative_trees(cfg_cycle)
+        self.assertTrue(any("Zirkuläre Baum-Abhängigkeit" in msg for msg in issues_cycle))
+
+        # 3. Invalid tree_state reference in another section
+        cfg_bad_ref = self._build_tree_config(
+            narrative_trees={
+                "t_ref": {
+                    "start_node": "s",
+                    "nodes": {
+                        "s": {"branches": [{"id": "b_ok", "to": "e"}]},
+                        "e": {"terminal": True, "outcome": "ok"},
+                    },
+                }
+            },
+            events=[
+                {
+                    "id": "ev_bad",
+                    "trigger": "condition",
+                    "condition": {
+                        "type": "tree_state",
+                        "tree": "t_ref",
+                        "node": "nonexistent_node",
+                    },
+                }
+            ],
+        )
+        issues_ref = validate_narrative_trees(cfg_bad_ref)
+        self.assertTrue(any("unbekannten Knoten 'nonexistent_node'" in msg for msg in issues_ref))
+
+        # 4. Producer/Consumer exclusivity deadlock across sibling branches
+        cfg_excl = self._build_tree_config(
+            narrative_trees={
+                "t_excl": {
+                    "start_node": "root",
+                    "nodes": {
+                        "root": {
+                            "branches": [
+                                {
+                                    "id": "path_a",
+                                    "to": "node_a",
+                                    "effects": [{"type": "learn", "fact": "only_in_a"}],
+                                },
+                                {"id": "path_b", "to": "node_b"},
+                            ]
+                        },
+                        "node_a": {"terminal": True},
+                        "node_b": {
+                            "branches": [
+                                {
+                                    "id": "impossible",
+                                    "to": "node_a",
+                                    "condition": {"type": "knowledge", "value": "only_in_a"},
+                                }
+                            ]
+                        },
+                    },
+                }
+            }
+        )
+        issues_excl = validate_narrative_trees(cfg_excl)
+        self.assertTrue(any("exklusiven Alternativzweig" in msg for msg in issues_excl))
+
+        # 5. Mermaid export on clean tree
+        mermaid = export_narrative_trees_mermaid(cfg_cycle)
+        self.assertIn("flowchart TD", mermaid)
+        self.assertIn("depends_on", mermaid)
+
+
 if __name__ == "__main__":
     unittest.main()

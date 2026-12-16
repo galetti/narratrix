@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import deque
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from engine.constants import ATTR_NAME
+from engine.constants import ATTR_NAME, LOC_VOID
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -244,3 +244,316 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
     walk(config.get("npcs", []), "npcs")
 
     return issues
+
+
+def _collect_tree_refs_in_condition(condition: Any) -> set[str]:
+    refs: set[str] = set()
+    if isinstance(condition, dict):
+        if condition.get("type") == "tree_state":
+            tid = condition.get("tree") or condition.get("id")
+            if isinstance(tid, str) and tid:
+                refs.add(tid)
+        for sub in condition.get("conditions", []):
+            refs.update(_collect_tree_refs_in_condition(sub))
+    return refs
+
+
+def _extract_produced_from_payload(payload: Any) -> tuple[set[str], set[str]]:
+    facts: set[str] = set()
+    items: set[str] = set()
+    if not isinstance(payload, dict):
+        return facts, items
+    effects = payload.get("effects", payload.get("effect", []))
+    if not isinstance(effects, list):
+        effects = [effects]
+    for eff in effects:
+        if not isinstance(eff, dict):
+            continue
+        etype = eff.get("type")
+        if etype == "learn":
+            val = eff.get("fact") or eff.get("value")
+            if isinstance(val, str) and val:
+                facts.add(val)
+        elif etype in {"spawn_item", "receive_item"}:
+            item_id = eff.get("item") or eff.get("item_id")
+            if isinstance(item_id, str) and item_id:
+                items.add(item_id)
+    return facts, items
+
+
+def _extract_required_positive(condition: Any) -> tuple[set[str], set[str]]:
+    facts: set[str] = set()
+    items: set[str] = set()
+    if not isinstance(condition, dict) or condition.get("not"):
+        return facts, items
+    ctype = condition.get("type")
+    if ctype == "knowledge":
+        val = condition.get("value")
+        if isinstance(val, str) and val:
+            facts.add(val)
+    elif ctype == "inventory":
+        val = condition.get("item") or condition.get("value")
+        if isinstance(val, str) and val:
+            items.add(val)
+    elif ctype in {"all", "complex"}:
+        if ctype == "complex" and str(condition.get("operator", "AND")).upper() != "AND":
+            return facts, items
+        for sub in condition.get("conditions", []):
+            sf, si = _extract_required_positive(sub)
+            facts.update(sf)
+            items.update(si)
+    return facts, items
+
+
+def _collect_external_producers(config: dict[str, Any], skip_tree_id: str) -> tuple[set[str], set[str]]:
+    ext_facts: set[str] = set()
+    ext_items: set[str] = set()
+
+    def walk_payloads(node: Any) -> None:
+        if isinstance(node, dict):
+            f, i = _extract_produced_from_payload(node)
+            ext_facts.update(f)
+            ext_items.update(i)
+            for val in node.values():
+                walk_payloads(val)
+        elif isinstance(node, list):
+            for item in node:
+                walk_payloads(item)
+
+    for obj_id, obj in config.get("objects", {}).items():
+        if isinstance(obj, dict) and obj.get("location") not in {None, "", LOC_VOID}:
+            ext_items.add(obj_id)
+
+    for section in ("events", "narrative_matrix", "combinations", "npcs"):
+        walk_payloads(config.get(section, []))
+    for tid, tdef in config.get("narrative_trees", {}).items():
+        if tid != skip_tree_id:
+            walk_payloads(tdef)
+    return ext_facts, ext_items
+
+
+def validate_narrative_trees(config: dict[str, Any]) -> list[str]:
+    """Statically analyze narrative_trees for reachability, dead-ends, cycles, and exclusivity deadlocks."""
+    issues: list[str] = []
+    trees: dict[str, dict[str, Any]] = config.get("narrative_trees", {})
+    if not isinstance(trees, dict):
+        return ["'narrative_trees' muss ein Dict sein."]
+
+    all_nodes_by_tree: dict[str, set[str]] = {}
+    all_branches_by_tree: dict[str, set[str]] = {}
+    all_outcomes_by_tree: dict[str, set[str]] = {}
+    dep_graph: dict[str, set[str]] = {tid: set() for tid in trees}
+
+    for tree_id, tree_def in trees.items():
+        nodes = tree_def.get("nodes", {})
+        if not isinstance(nodes, dict) or not nodes:
+            issues.append(f"Ereignisbaum '{tree_id}': Keine Knoten definiert.")
+            continue
+        all_nodes_by_tree[tree_id] = set(nodes)
+        branch_ids: set[str] = set()
+        outcomes: set[str] = set()
+
+        start_node = tree_def.get("start_node")
+        if start_node not in nodes:
+            issues.append(f"Ereignisbaum '{tree_id}': Startknoten '{start_node}' fehlt.")
+            continue
+
+        # 1. Reachability BFS & Dead-End Check
+        visited: set[str] = {start_node}
+        queue: deque[str] = deque([start_node])
+        while queue:
+            curr = queue.popleft()
+            node_def = nodes[curr]
+            branches = node_def.get("branches", [])
+            if not node_def.get("terminal") and not branches:
+                issues.append(
+                    f"Ereignisbaum '{tree_id}': Nicht-terminaler Knoten '{curr}' ist eine Sackgasse (keine branches)."
+                )
+            for branch in branches:
+                target = branch.get("to")
+                if target in nodes and target not in visited:
+                    visited.add(target)
+                    queue.append(target)
+
+        unreachable = sorted(set(nodes) - visited)
+        if unreachable:
+            issues.append(
+                f"Ereignisbaum '{tree_id}': Unerreichbare Knoten ab '{start_node}': {unreachable}."
+            )
+
+        for node_def in nodes.values():
+            if isinstance(node_def.get("outcome"), str):
+                outcomes.add(node_def["outcome"])
+            for branch in node_def.get("branches", []):
+                bid = branch.get("id")
+                if isinstance(bid, str) and bid:
+                    branch_ids.add(bid)
+                for ref_tid in _collect_tree_refs_in_condition(branch.get("condition")):
+                    if ref_tid in trees and ref_tid != tree_id:
+                        dep_graph[tree_id].add(ref_tid)
+
+        for dep in tree_def.get("depends_on", []):
+            if dep in trees and dep != tree_id:
+                dep_graph[tree_id].add(dep)
+
+        all_branches_by_tree[tree_id] = branch_ids
+        all_outcomes_by_tree[tree_id] = outcomes
+
+        # 2. Producer <-> Consumer Exclusivity Check within this tree
+        ext_facts, ext_items = _collect_external_producers(config, tree_id)
+        tree_facts: set[str] = set()
+        tree_items: set[str] = set()
+        for ndef in nodes.values():
+            f, i = _extract_produced_from_payload(ndef.get("on_enter"))
+            tree_facts.update(f)
+            tree_items.update(i)
+            for br in ndef.get("branches", []):
+                bf, bi = _extract_produced_from_payload(br)
+                tree_facts.update(bf)
+                tree_items.update(bi)
+
+        # Compute facts/items producible along at least one path from start_node to each node
+        reach_facts: dict[str, set[str]] = {nid: set() for nid in nodes}
+        reach_items: dict[str, set[str]] = {nid: set() for nid in nodes}
+        sf, si = _extract_produced_from_payload(nodes[start_node].get("on_enter"))
+        reach_facts[start_node].update(sf)
+        reach_items[start_node].update(si)
+
+        changed = True
+        while changed:
+            changed = False
+            for nid, ndef in nodes.items():
+                if nid not in visited:
+                    continue
+                for br in ndef.get("branches", []):
+                    target = br.get("to")
+                    if target not in nodes:
+                        continue
+                    bf, bi = _extract_produced_from_payload(br)
+                    tf, ti = _extract_produced_from_payload(nodes[target].get("on_enter"))
+                    new_f = reach_facts[nid] | bf | tf
+                    new_i = reach_items[nid] | bi | ti
+                    if not new_f.issubset(reach_facts[target]) or not new_i.issubset(reach_items[target]):
+                        reach_facts[target].update(new_f)
+                        reach_items[target].update(new_i)
+                        changed = True
+
+        for nid in visited:
+            for b_idx, br in enumerate(nodes[nid].get("branches", [])):
+                req_f, req_i = _extract_required_positive(br.get("condition"))
+                avail_f = ext_facts | reach_facts[nid]
+                avail_i = ext_items | reach_items[nid]
+                for fact in sorted(req_f):
+                    if fact in tree_facts and fact not in avail_f:
+                        issues.append(
+                            f"Ereignisbaum '{tree_id}' Knoten '{nid}' Branch '{br.get('id', b_idx)}': "
+                            f"Benötigtes Wissen '{fact}' wird nur in einem exklusiven Alternativzweig erzeugt."
+                        )
+                for item_id in sorted(req_i):
+                    if item_id in tree_items and item_id not in avail_i:
+                        issues.append(
+                            f"Ereignisbaum '{tree_id}' Knoten '{nid}' Branch '{br.get('id', b_idx)}': "
+                            f"Benötigtes Item '{item_id}' wird nur in einem exklusiven Alternativzweig erzeugt."
+                        )
+
+    # 3. Tree-to-tree dependency cycle check (0=unvisited, 1=visiting, 2=done)
+    color: dict[str, int] = {tid: 0 for tid in trees}
+
+    def dfs_cycle(tid: str, stack: list[str]) -> None:
+        color[tid] = 1
+        for dep in sorted(dep_graph.get(tid, ())):
+            if color.get(dep) == 1:
+                cycle = " -> ".join(stack[stack.index(dep):] + [dep])
+                issues.append(f"Zirkuläre Baum-Abhängigkeit erkannt: {cycle}.")
+            elif color.get(dep) == 0:
+                dfs_cycle(dep, stack + [dep])
+        color[tid] = 2
+
+    for tid in sorted(trees):
+        if color[tid] == 0:
+            dfs_cycle(tid, [tid])
+
+    # 4. tree_state reference validation across chapter sections
+    def check_tree_condition(condition: Any, context: str) -> None:
+        if not isinstance(condition, dict):
+            return
+        ctype = condition.get("type")
+        if ctype in {"all", "any", "complex"}:
+            for idx, sub in enumerate(condition.get("conditions", [])):
+                check_tree_condition(sub, f"{context}.conditions[{idx}]")
+            return
+        if ctype == "tree_state":
+            tid = condition.get("tree") or condition.get("id")
+            if not isinstance(tid, str) or tid not in trees:
+                return  # May reference a carried-over tree from a previous episode
+            for n_key in ("node", "visited_node"):
+                if n_key in condition and condition[n_key] not in all_nodes_by_tree.get(tid, set()):
+                    issues.append(
+                        f"{context}: tree_state verweist auf unbekannten Knoten '{condition[n_key]}' in Baum '{tid}'."
+                    )
+            if "visited_branch" in condition and condition["visited_branch"] not in all_branches_by_tree.get(tid, set()):
+                issues.append(
+                    f"{context}: tree_state verweist auf unbekannten Branch '{condition['visited_branch']}' in Baum '{tid}'."
+                )
+            if "outcome" in condition and condition["outcome"] not in all_outcomes_by_tree.get(tid, set()):
+                issues.append(
+                    f"{context}: tree_state verweist auf unbekanntes Outcome '{condition['outcome']}' in Baum '{tid}'."
+                )
+
+    def walk_conditions(node: Any, context: str) -> None:
+        if isinstance(node, dict):
+            if "condition" in node:
+                check_tree_condition(node["condition"], context)
+            if "conditions" in node and isinstance(node["conditions"], list):
+                for idx, sub in enumerate(node["conditions"]):
+                    check_tree_condition(sub, f"{context}.conditions[{idx}]")
+            for key, val in node.items():
+                if key not in {"condition", "conditions"}:
+                    walk_conditions(val, f"{context}.{key}")
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                walk_conditions(item, f"{context}[{idx}]")
+
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees"):
+        walk_conditions(config.get(section, {}), section)
+
+    return issues
+
+
+def export_narrative_trees_mermaid(config: dict[str, Any]) -> str:
+    """Export all narrative_trees of a chapter as a Mermaid flowchart TD diagram."""
+    trees: dict[str, dict[str, Any]] = config.get("narrative_trees", {})
+    if not isinstance(trees, dict) or not trees:
+        return "flowchart TD\n    empty[\"Keine narrative_trees definiert\"]"
+
+    lines: list[str] = ["flowchart TD"]
+    for tree_id, tree_def in trees.items():
+        title = str(tree_def.get("title", tree_id)).replace('"', "'")
+        lines.append(f'    subgraph {tree_id}["{title}"]')
+        nodes = tree_def.get("nodes", {})
+        for node_id, node_def in nodes.items():
+            nid = f"{tree_id}__{node_id}"
+            label = node_id
+            if node_def.get("terminal"):
+                outcome = node_def.get("outcome")
+                label = f"{node_id} (END: {outcome})" if outcome else f"{node_id} (END)"
+            lines.append(f'        {nid}["{label}"]')
+        for node_id, node_def in nodes.items():
+            src = f"{tree_id}__{node_id}"
+            for idx, branch in enumerate(node_def.get("branches", [])):
+                dst = f"{tree_id}__{branch.get('to')}"
+                b_label = str(branch.get("id", f"branch_{idx}")).replace('"', "'")
+                lines.append(f'        {src} -->|"{b_label}"| {dst}')
+        lines.append("    end")
+
+    for tree_id, tree_def in trees.items():
+        start_node = tree_def.get("start_node")
+        if not start_node:
+            continue
+        for dep in tree_def.get("depends_on", []):
+            if dep in trees:
+                dep_start = trees[dep].get("start_node")
+                if dep_start:
+                    lines.append(f"    {dep}__{dep_start} -. depends_on .-> {tree_id}__{start_node}")
+
+    return "\n".join(lines)

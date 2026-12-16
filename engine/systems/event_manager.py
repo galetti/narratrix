@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine.constants import LOC_INVENTORY, STATE_BROKEN, STATE_SABOTAGED
+from engine.constants import LOC_INVENTORY, LOC_VOID, STATE_BROKEN, STATE_SABOTAGED
 from engine.handlers.common import CommonHandler
 from engine.schema import ConditionSpec, EventData
 from engine.strings import Texts
@@ -13,6 +13,48 @@ if TYPE_CHECKING:
 
 class EventManager:
     MAX_TRIGGER_DEPTH: int = 16
+    TIME_PHASES: dict[str, tuple[int, int]] = {
+        "morning": (360, 720),
+        "afternoon": (720, 1080),
+        "evening": (1080, 1260),
+        "night": (1260, 360),
+        "day": (360, 1110),
+        "dark": (1110, 360),
+    }
+
+    @staticmethod
+    def _parse_hhmm(value: Any) -> int | None:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return int(value) % 1440
+        if not isinstance(value, str) or ":" not in value:
+            return None
+        parts = value.strip().split(":", 1)
+        try:
+            hours = int(parts[0])
+            minutes = int(parts[1])
+        except ValueError:
+            return None
+        if not (0 <= hours < 24 and 0 <= minutes < 60):
+            return None
+        return hours * 60 + minutes
+
+    @staticmethod
+    def _minute_in_range(minute: int, start_min: int, end_min: int) -> bool:
+        if start_min == end_min:
+            return True
+        if start_min < end_min:
+            return start_min <= minute < end_min
+        return minute >= start_min or minute < end_min
+
+    def _find_npc(self, npc_id: Any) -> dict[str, Any] | None:
+        return next(
+            (
+                entry
+                for entry in self.game.npcs
+                if entry.get("id") == npc_id or entry.get("name") == npc_id
+            ),
+            None,
+        )
 
     def __init__(self, game: GameState) -> None:
         self.game: GameState = game
@@ -281,10 +323,131 @@ class EventManager:
                 result = self.game.hidden_in == target_id
             else:
                 result = bool(self.game.hidden_in)
+        elif condition_type == "tree_state":
+            tree_id = condition.get("tree") or condition.get("id")
+            tree_state = (
+                self.game.trees.states.get(tree_id, {})
+                if isinstance(tree_id, str)
+                else {}
+            )
+            matches = bool(tree_state)
+            if "status" in condition:
+                matches = matches and tree_state.get("status") == condition.get("status")
+            if "node" in condition:
+                matches = matches and tree_state.get("active_node") == condition.get("node")
+            if "visited_node" in condition:
+                matches = matches and condition.get("visited_node") in tree_state.get(
+                    "history", []
+                )
+            if "visited_branch" in condition:
+                matches = matches and condition.get("visited_branch") in tree_state.get(
+                    "choices", []
+                )
+            if "outcome" in condition:
+                matches = matches and tree_state.get("outcome") == condition.get("outcome")
+            result = matches
+        elif condition_type == "time_of_day":
+            clock_start = self.game.config.get("meta", {}).get("clock_start_minutes", 0)
+            try:
+                base_min = int(clock_start) if clock_start is not None else 0
+            except (TypeError, ValueError):
+                base_min = 0
+            current_min = (base_min + int(self.game.time)) % 1440
+            phase = condition.get("phase")
+            if isinstance(phase, str) and phase in self.TIME_PHASES:
+                start_min, end_min = self.TIME_PHASES[phase]
+                result = self._minute_in_range(current_min, start_min, end_min)
+            else:
+                start_min = self._parse_hhmm(condition.get("from"))
+                end_min = self._parse_hhmm(condition.get("to"))
+                if start_min is None or end_min is None:
+                    return False
+                result = self._minute_in_range(current_min, start_min, end_min)
+        elif condition_type == "time_in_node":
+            tree_id = condition.get("tree") or condition.get("id")
+            elapsed = float(
+                self.game.trees.get_time_in_node(
+                    tree_id if isinstance(tree_id, str) else None
+                )
+            )
+            try:
+                target_min = float(condition.get("value", 0))
+            except (TypeError, ValueError):
+                return False
+            op = str(condition.get("op", ">="))
+            result = self._compare_numeric(elapsed, target_min, op, 1e-6)
+        elif condition_type == "npc_with_player":
+            npc = self._find_npc(condition.get("npc"))
+            result = bool(npc and npc.get("location") == self.game.location)
+        elif condition_type == "npcs_together":
+            npc_list = condition.get("npcs", [])
+            if not isinstance(npc_list, list) or len(npc_list) < 2:
+                return False
+            locations: list[str] = []
+            for npc_ref in npc_list:
+                npc = self._find_npc(npc_ref)
+                loc = npc.get("location") if npc else None
+                if not isinstance(loc, str) or not loc or loc == LOC_VOID:
+                    locations = []
+                    break
+                locations.append(loc)
+            result = len(locations) == len(npc_list) and len(set(locations)) == 1
         else:
             return False
 
         return not result if negate else result
+
+    def emit_narrative_payload(self, payload: dict[str, Any]) -> None:
+        origin = payload.get("origin_id")
+        if "description" in payload and (not origin or origin == self.game.location):
+            if payload.get("title"):
+                self.game.log("event", payload["title"])
+            self.game.log("story", payload["description"])
+
+        if "sound_msg" in payload:
+            source_volume = max(0.0, float(payload.get("volume", 1.0)))
+            if origin:
+                self.game.ai.notify_noise(origin, source_volume)
+
+            if origin and origin != self.game.location:
+                propagated, direction = self.game.acoustics.get_audibility_info(
+                    origin, self.game.location
+                )
+                heard_volume = min(1.0, propagated * source_volume)
+                if heard_volume > 0.05:
+                    prefix = Texts.LISTEN_PREFIX_QUIET if heard_volume < 0.3 else ""
+                    if heard_volume > 0.8:
+                        prefix = Texts.LISTEN_PREFIX_LOUD
+                    formatted_direction = (
+                        direction[0].upper() + direction[1:]
+                        if direction
+                        else Texts.LISTEN_SOMEWHERE
+                    )
+                    msg = (
+                        payload["muffled_msg"]
+                        if heard_volume < 0.3 and "muffled_msg" in payload
+                        else payload["sound_msg"]
+                    )
+                    self.game.log(
+                        "event",
+                        Texts.LISTEN_HEAR_SOUND.format(
+                            direction=formatted_direction, prefix=prefix, sound=msg
+                        ),
+                    )
+            elif origin == self.game.location and "description" not in payload:
+                self.game.log("event", payload["sound_msg"])
+
+        if "message" in payload:
+            self.game.log("info", payload["message"])
+        if "quest_start" in payload:
+            self.game.quests.start_quest(payload["quest_start"])
+        if "quest_update" in payload:
+            q_payload = payload["quest_update"]
+            self.game.quests.update_quest(q_payload["id"], q_payload["stage"])
+        if "quest_complete" in payload:
+            self.game.quests.complete_quest(payload["quest_complete"])
+        if "effects" in payload:
+            self.game.effects.process(payload["effects"])
 
     def _execute_event(self, event: EventData) -> None:
         if self._trigger_depth >= self.MAX_TRIGGER_DEPTH:
@@ -301,57 +464,7 @@ class EventManager:
         try:
             event["triggered"] = True
             event["last_triggered_at"] = self.game.time
-
-            origin = event.get("origin_id")
-            if "description" in event and (not origin or origin == self.game.location):
-                if event.get("title"):
-                    self.game.log("event", event["title"])
-                self.game.log("story", event["description"])
-
-            if "sound_msg" in event:
-                source_volume = max(0.0, float(event.get("volume", 1.0)))
-                if origin:
-                    self.game.ai.notify_noise(origin, source_volume)
-
-                if origin and origin != self.game.location:
-                    propagated, direction = self.game.acoustics.get_audibility_info(
-                        origin, self.game.location
-                    )
-                    heard_volume = min(1.0, propagated * source_volume)
-                    if heard_volume > 0.05:
-                        prefix = Texts.LISTEN_PREFIX_QUIET if heard_volume < 0.3 else ""
-                        if heard_volume > 0.8:
-                            prefix = Texts.LISTEN_PREFIX_LOUD
-                        formatted_direction = (
-                            direction[0].upper() + direction[1:]
-                            if direction
-                            else Texts.LISTEN_SOMEWHERE
-                        )
-                        msg = (
-                            event["muffled_msg"]
-                            if heard_volume < 0.3 and "muffled_msg" in event
-                            else event["sound_msg"]
-                        )
-                        self.game.log(
-                            "event",
-                            Texts.LISTEN_HEAR_SOUND.format(
-                                direction=formatted_direction, prefix=prefix, sound=msg
-                            ),
-                        )
-                elif origin == self.game.location and "description" not in event:
-                    self.game.log("event", event["sound_msg"])
-
-            if "message" in event:
-                self.game.log("info", event["message"])
-            if "quest_start" in event:
-                self.game.quests.start_quest(event["quest_start"])
-            if "quest_update" in event:
-                payload = event["quest_update"]
-                self.game.quests.update_quest(payload["id"], payload["stage"])
-            if "quest_complete" in event:
-                self.game.quests.complete_quest(event["quest_complete"])
-            if "effects" in event:
-                self.game.effects.process(event["effects"])
+            self.emit_narrative_payload(dict(event))
         finally:
             self._trigger_depth -= 1
             if event_id is not None:

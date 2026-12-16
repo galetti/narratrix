@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from engine.schema import EventData, QuestDefinitionData
+from engine.schema import EventData, NarrativeTreeData, QuestDefinitionData
 
 QUESTS: dict[str, QuestDefinitionData] = {
     "ep1_investigation": {
@@ -17,9 +17,246 @@ QUESTS: dict[str, QuestDefinitionData] = {
         "transitions": {0: [1], 1: [2], 2: [3], 3: [4]},
         "outcomes": {
             "stealth_witness": "Du hast Roy beim Einbruch auf frischer Tat überführt und das Piratenbuch gesichert.",
+            "stealth_unidentified": "Du hast den Einbruch beobachtet und das Piratenbuch gesichert – die Identität des Täters bleibt jedoch noch im Dunkeln.",
             "evidence_only": "Du hast das Piratenbuch nach dem Einbruch gesichert.",
         },
         "exclusive_with": [],
+    }
+}
+
+NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
+    "ep1_roy_breakin": {
+        "title": "Der Einbruch in Maries Zimmer",
+        "start_node": "idle",
+        "auto_start": True,
+        "carry_over": True,
+        "nodes": {
+            "idle": {
+                "branches": [
+                    {
+                        "id": "start_approach",
+                        "priority": 100,
+                        "to": "approaching",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "quest_state", "quest": "ep1_investigation", "stage": 2},
+                                {"type": "knowledge", "value": "ep1_bob_contradicted"},
+                                {"type": "location", "value": "marie_room", "not": True},
+                            ],
+                        },
+                        "origin_id": "in_front_of_maguys",
+                        "volume": 0.9,
+                        "sound_msg": "Auf der Veranda vor dem Haus knarren schwere Schritte – jemand schleicht Richtung Salon!",
+                        "muffled_msg": "Aus Richtung der Veranda dringen gedämpfte, eilige Schritte.",
+                        "message": (
+                            "Unruhe vor dem Gästehaus: Eine dunkle Gestalt streift über die Veranda und hält auf Maries Zimmer zu. "
+                            "Wenn du erfahren willst, wer dahintersteckt, solltest du den Eindringling unbemerkt beobachten."
+                        ),
+                        "quest_update": {"id": "ep1_investigation", "stage": 3},
+                        "effects": [{"type": "learn", "fact": "ep1_roy_approaching"}],
+                    }
+                ],
+            },
+            "approaching": {
+                "branches": [
+                    {
+                        "id": "bob_blocks_roy",
+                        "priority": 100,
+                        "to": "roy_known_no_book",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "location", "value": "marie_room"},
+                                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+                                {"type": "npc_location", "npc": "bob", "location": "marie_room"},
+                            ],
+                        },
+                        "message": (
+                            "Bob tritt hinter dir aus dem Schatten und erkennt den Eindringling sofort: "
+                            "'Roy! Was treibst du hier?' Roy hält am verschlossenen Bücherschrank inne, "
+                            "stößt einen Fluch aus und stürmt an Bob vorbei hinaus. Der Schrank bleibt unversehrt!"
+                        ),
+                        "effects": [
+                            {"type": "learn", "fact": "ep1_saw_roy_breakin"},
+                            {"type": "learn", "fact": "ep1_roy_identified"},
+                            {"type": "learn", "fact": "ep1_roy_breakin_done"},
+                            {
+                                "type": "update_object",
+                                "target": "marie_door",
+                                "updates": {"is_open": True},
+                            },
+                            {"type": "move_npc", "npc": "roy", "room": "pier"},
+                        ],
+                    },
+                    {
+                        "id": "stealth_hidden",
+                        "priority": 90,
+                        "to": "book_found_culprit_unknown",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "location", "value": "marie_room"},
+                                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+                                {"type": "npc_location", "npc": "bob", "location": "marie_room", "not": True},
+                                {"type": "hidden", "item": "marie_bed"},
+                            ],
+                        },
+                        "message": (
+                            "Aus deinem Versteck unter dem Bett siehst du im Halbdunkel nur schwere Seemannsstiefel "
+                            "und eine dunkle Silhouette. Der Eindringling schlägt die Glasscheibe des Bücherschranks ein, "
+                            "greift nach etwas und verschwindet hastig. Ein Buch ('Die Piraten') fällt dabei auf den Boden!"
+                        ),
+                        "effects": [
+                            {"type": "learn", "fact": "ep1_saw_roy_breakin"},
+                            {"type": "learn", "fact": "ep1_saw_intruder_boots"},
+                            {"type": "learn", "fact": "ep1_roy_breakin_done"},
+                            {
+                                "type": "update_object",
+                                "target": "marie_bookshelf",
+                                "updates": {
+                                    "state": "broken",
+                                    "is_open": True,
+                                    "is_locked": False,
+                                    "desc": "Der Bücherschrank hat eingeschlagene Glastüren; Glassplitter funkeln zwischen den alten Abenteuerromanen.",
+                                },
+                            },
+                            {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
+                            {
+                                "type": "update_object",
+                                "target": "marie_door",
+                                "updates": {"is_open": True},
+                            },
+                            {"type": "move_npc", "npc": "roy", "room": "pier"},
+                        ],
+                    },
+                    {
+                        "id": "caught_exposed",
+                        "priority": 80,
+                        "to": "beaten_no_book_unknown",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "location", "value": "marie_room"},
+                                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+                                {"type": "npc_location", "npc": "bob", "location": "marie_room", "not": True},
+                                {"type": "hidden", "not": True},
+                            ],
+                        },
+                        "message": (
+                            "Im Halbdunkel stößt du ungedeckt auf den Eindringling am zerschlagenen Bücherschrank! "
+                            "Bevor du sein Gesicht erkennen kannst, schlägt er dich nieder – ein stechender Geruch "
+                            "nach Diesel und kaltem Fisch hängt in der Luft, während schwere Schritte eilig Richtung "
+                            "Pier davonjagen. Das Buch ist verschwunden."
+                        ),
+                        "effects": [
+                            {"type": "learn", "fact": "ep1_roy_breakin_done"},
+                            {"type": "damage_stability", "value": 25},
+                            {
+                                "type": "update_object",
+                                "target": "marie_bookshelf",
+                                "updates": {
+                                    "state": "broken",
+                                    "is_open": True,
+                                    "is_locked": False,
+                                    "desc": "Der Bücherschrank hat eingeschlagene Glastüren; Glassplitter funkeln zwischen den alten Abenteuerromanen.",
+                                },
+                            },
+                            {"type": "spawn_item", "item": "pirates_book", "location": "roy_drawer"},
+                            {
+                                "type": "update_object",
+                                "target": "marie_door",
+                                "updates": {"is_open": True},
+                            },
+                            {"type": "move_npc", "npc": "roy", "room": "pier"},
+                        ],
+                    },
+                    {
+                        "id": "missed_outside",
+                        "priority": 50,
+                        "to": "book_found_culprit_unknown",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "location", "value": "marie_room", "not": True},
+                                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+                                {"type": "time_in_node", "op": ">=", "value": 1},
+                            ],
+                        },
+                        "message": (
+                            "Aus Maries Zimmer klirrt Glas, dann wird es wieder still – der Eindringling ist offenbar bereits geflohen."
+                        ),
+                        "effects": [
+                            {"type": "learn", "fact": "ep1_roy_breakin_done"},
+                            {
+                                "type": "update_object",
+                                "target": "marie_bookshelf",
+                                "updates": {
+                                    "state": "broken",
+                                    "is_open": True,
+                                    "is_locked": False,
+                                    "desc": "Der Bücherschrank hat eingeschlagene Glastüren; Glassplitter funkeln zwischen den alten Abenteuerromanen.",
+                                },
+                            },
+                            {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
+                            {
+                                "type": "update_object",
+                                "target": "marie_door",
+                                "updates": {"is_open": True},
+                            },
+                            {"type": "move_npc", "npc": "roy", "room": "pier"},
+                        ],
+                    },
+                ],
+            },
+            "roy_known_no_book": {
+                "branches": [
+                    {
+                        "id": "secured_via_maguy_key",
+                        "priority": 100,
+                        "to": "resolved_bob_witness",
+                        "condition": {"type": "inventory", "item": "pirates_book"},
+                    }
+                ],
+            },
+            "book_found_culprit_unknown": {
+                "branches": [
+                    {
+                        "id": "secured_after_stealth_or_miss",
+                        "priority": 100,
+                        "to": "resolved_stealth_book",
+                        "condition": {"type": "inventory", "item": "pirates_book"},
+                    }
+                ],
+            },
+            "beaten_no_book_unknown": {
+                "branches": [
+                    {
+                        "id": "recovered_from_roy_drawer",
+                        "priority": 100,
+                        "to": "resolved_recovered_from_roy",
+                        "condition": {"type": "inventory", "item": "pirates_book"},
+                        "message": (
+                            "Das Piratenbuch lag in Roys Schublade versteckt – damit ist klar, "
+                            "wer dich in Maries Zimmer niedergeschlagen hat!"
+                        ),
+                        "effects": [{"type": "learn", "fact": "ep1_roy_identified"}],
+                    }
+                ],
+            },
+            "resolved_bob_witness": {
+                "terminal": True,
+                "outcome": "bob_witness_key",
+            },
+            "resolved_stealth_book": {
+                "terminal": True,
+                "outcome": "stealth_book_only",
+            },
+            "resolved_recovered_from_roy": {
+                "terminal": True,
+                "outcome": "recovered_from_roy",
+            },
+        },
     }
 }
 
@@ -100,209 +337,6 @@ EVENTS: list[EventData] = [
         "effects": [{"type": "spawn_item", "item": "code_sheet_1", "location": "saloon_piano"}],
     },
     {
-        "id": "ep1_roy_approaching_event",
-        "trigger": "condition",
-        "condition": {
-            "type": "all",
-            "conditions": [
-                {"type": "quest_state", "quest": "ep1_investigation", "stage": 2},
-                {"type": "knowledge", "value": "ep1_bob_contradicted"},
-                {"type": "location", "value": "marie_room", "not": True},
-            ],
-        },
-        "origin_id": "in_front_of_maguys",
-        "volume": 0.9,
-        "sound_msg": "Auf der Veranda vor dem Haus knarren schwere Schritte – jemand schleicht Richtung Salon!",
-        "muffled_msg": "Aus Richtung der Veranda dringen gedämpfte, eilige Schritte.",
-        "message": (
-            "Unruhe vor dem Gästehaus: Eine dunkle Gestalt streift über die Veranda und hält auf Maries Zimmer zu. "
-            "Wenn du erfahren willst, wer dahintersteckt, solltest du den Eindringling unbemerkt beobachten."
-        ),
-        "effects": [
-            {"type": "learn", "fact": "ep1_roy_approaching"},
-            {"type": "quest_update", "id": "ep1_investigation", "stage": 3},
-        ],
-    },
-    {
-        "id": "ep1_roy_breakin_bob_present",
-        "trigger": "condition",
-        "condition": {
-            "type": "all",
-            "conditions": [
-                {"type": "knowledge", "value": "ep1_roy_approaching"},
-                {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
-                {"type": "location", "value": "marie_room"},
-                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
-                {"type": "npc_location", "npc": "bob", "location": "marie_room"},
-            ],
-        },
-        "message": (
-            "Bob tritt hinter dir aus dem Schatten und erkennt den Eindringling: 'Roy! Was treibst du hier?' "
-            "Roy schlägt die Glasscheibe des Bücherschranks ein, reißt etwas an sich und stürmt an Bob vorbei hinaus. "
-            "Ein Buch ('Die Piraten') fällt dabei auf den Boden!"
-        ),
-        "effects": [
-            {"type": "learn", "fact": "ep1_saw_roy_breakin"},
-            {"type": "learn", "fact": "ep1_roy_identified"},
-            {"type": "learn", "fact": "ep1_roy_breakin_done"},
-            {
-                "type": "update_object",
-                "target": "marie_bookshelf",
-                "updates": {
-                    "state": "broken",
-                    "is_open": True,
-                    "is_locked": False,
-                    "desc": "Der Bücherschrank hat eingeschlagene Glastüren; Glassplitter funkeln zwischen den alten Abenteuerromanen.",
-                },
-            },
-            {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
-            {
-                "type": "update_object",
-                "target": "marie_door",
-                "updates": {"is_open": True},
-            },
-            {"type": "move_npc", "npc": "roy", "room": "pier"},
-        ],
-    },
-    {
-        "id": "ep1_roy_breakin_stealth",
-        "trigger": "condition",
-        "condition": {
-            "type": "all",
-            "conditions": [
-                {"type": "knowledge", "value": "ep1_roy_approaching"},
-                {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
-                {"type": "location", "value": "marie_room"},
-                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
-                {"type": "npc_location", "npc": "bob", "location": "marie_room", "not": True},
-                {"type": "hidden", "item": "marie_bed"},
-            ],
-        },
-        "message": (
-            "Aus deinem Versteck unter dem Bett beobachtest du, wie Roy das Zimmer betritt, "
-            "die Glasscheibe des Bücherschranks einschlägt, etwas an sich nimmt und hastig verschwindet. "
-            "Ein Buch ('Die Piraten') fällt dabei auf den Boden!"
-        ),
-        "effects": [
-            {"type": "learn", "fact": "ep1_saw_roy_breakin"},
-            {"type": "learn", "fact": "ep1_roy_identified"},
-            {"type": "learn", "fact": "ep1_roy_breakin_done"},
-            {
-                "type": "update_object",
-                "target": "marie_bookshelf",
-                "updates": {
-                    "state": "broken",
-                    "is_open": True,
-                    "is_locked": False,
-                    "desc": "Der Bücherschrank hat eingeschlagene Glastüren; Glassplitter funkeln zwischen den alten Abenteuerromanen.",
-                },
-            },
-            {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
-            {
-                "type": "update_object",
-                "target": "marie_door",
-                "updates": {"is_open": True},
-            },
-            {"type": "move_npc", "npc": "roy", "room": "pier"},
-        ],
-    },
-    {
-        "id": "ep1_roy_breakin_caught",
-        "trigger": "condition",
-        "condition": {
-            "type": "all",
-            "conditions": [
-                {"type": "knowledge", "value": "ep1_roy_approaching"},
-                {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
-                {"type": "location", "value": "marie_room"},
-                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
-                {"type": "npc_location", "npc": "bob", "location": "marie_room", "not": True},
-                {"type": "hidden", "not": True},
-            ],
-        },
-        "message": (
-            "Roy steht plötzlich vor dir am zerschlagenen Bücherschrank! "
-            "Bevor du reagieren kannst, stößt er dich nieder und flieht aus dem Zimmer!"
-        ),
-        "effects": [
-            {"type": "learn", "fact": "ep1_roy_identified"},
-            {"type": "learn", "fact": "ep1_roy_breakin_done"},
-            {"type": "damage_stability", "value": 25},
-            {
-                "type": "update_object",
-                "target": "marie_bookshelf",
-                "updates": {
-                    "state": "broken",
-                    "is_open": True,
-                    "is_locked": False,
-                    "desc": "Der Bücherschrank hat eingeschlagene Glastüren; Glassplitter funkeln zwischen den alten Abenteuerromanen.",
-                },
-            },
-            {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
-            {
-                "type": "update_object",
-                "target": "marie_door",
-                "updates": {"is_open": True},
-            },
-            {"type": "move_npc", "npc": "roy", "room": "pier"},
-        ],
-    },
-    {
-        "id": "ep1_roy_breakin_missed",
-        "trigger": "condition",
-        "condition": {
-            "type": "all",
-            "conditions": [
-                {"type": "knowledge", "value": "ep1_roy_at_bookshelf"},
-                {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
-                {"type": "location", "value": "marie_room", "not": True},
-                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
-            ],
-        },
-        "message": (
-            "In Maries Zimmer wird es wieder still – der Einbrecher ist offenbar bereits geflohen."
-        ),
-        "effects": [
-            {"type": "learn", "fact": "ep1_roy_breakin_done"},
-            {
-                "type": "update_object",
-                "target": "marie_bookshelf",
-                "updates": {
-                    "state": "broken",
-                    "is_open": True,
-                    "is_locked": False,
-                    "desc": "Der Bücherschrank hat eingeschlagene Glastüren; Glassplitter funkeln zwischen den alten Abenteuerromanen.",
-                },
-            },
-            {"type": "spawn_item", "item": "pirates_book", "location": "marie_room"},
-            {
-                "type": "update_object",
-                "target": "marie_door",
-                "updates": {"is_open": True},
-            },
-            {"type": "move_npc", "npc": "roy", "room": "pier"},
-        ],
-    },
-    {
-        "id": "ep1_roy_at_bookshelf",
-        "trigger": "condition",
-        "condition": {
-            "type": "all",
-            "conditions": [
-                {"type": "knowledge", "value": "ep1_roy_approaching"},
-                {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
-                {"type": "location", "value": "marie_room", "not": True},
-                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
-            ],
-        },
-        "message": (
-            "Aus Richtung von Maries Zimmer klirrt Glas – dort macht sich gerade jemand zu schaffen!"
-        ),
-        "effects": [
-            {"type": "learn", "fact": "ep1_roy_at_bookshelf"},
-        ],
-    },
-    {
         "id": "ep1_found_pirates_book",
         "trigger": "condition",
         "condition": {
@@ -327,10 +361,26 @@ EVENTS: list[EventData] = [
                 {"type": "quest_state", "quest": "ep1_investigation", "stage": 4},
                 {"type": "knowledge", "value": "ep1_reported_to_maguy"},
                 {"type": "knowledge", "value": "ep1_saw_roy_breakin"},
+                {"type": "knowledge", "value": "ep1_roy_identified"},
             ],
         },
         "message": "Episode 1 abgeschlossen: Du hast Roy beim Einbruch überführt und wichtige Beweise gesichert!",
         "effects": [{"type": "quest_complete", "id": "ep1_investigation", "outcome": "stealth_witness"}],
+    },
+    {
+        "id": "ep1_complete_stealth_unknown",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "quest_state", "quest": "ep1_investigation", "stage": 4},
+                {"type": "knowledge", "value": "ep1_reported_to_maguy"},
+                {"type": "knowledge", "value": "ep1_saw_roy_breakin"},
+                {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
+            ],
+        },
+        "message": "Episode 1 abgeschlossen: Du hast den Einbruch beobachtet und das Piratenbuch gesichert!",
+        "effects": [{"type": "quest_complete", "id": "ep1_investigation", "outcome": "stealth_unidentified"}],
     },
     {
         "id": "ep1_complete_evidence",
@@ -361,5 +411,17 @@ EVENTS: list[EventData] = [
             "Über Justes Hütte steigt dichter, dunkler Rauch in den Abendhimmel – "
             "dort verbrennt jemand etwas."
         ),
+    },
+    {
+        "id": "ep1_spawn_cigarette_bud",
+        "trigger": "time",
+        "trigger_time": 240,
+        "effects": [{"type": "spawn_item", "item": "cigarette_bud", "location": "lucie_room"}],
+    },
+    {
+        "id": "ep1_spawn_burnt_wig",
+        "trigger": "time",
+        "trigger_time": 570,
+        "effects": [{"type": "spawn_item", "item": "burnt_wig", "location": "juste_hut"}],
     },
 ]

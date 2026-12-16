@@ -33,6 +33,7 @@ from engine.systems.ai import AISystem
 from engine.systems.crafting import CraftResult, CraftingSystem
 from engine.systems.dialogue_system import DialogueSystem
 from engine.systems.effect_processor import EffectProcessingError, EffectProcessor
+from engine.systems.narrative_tree import NarrativeTreeManager
 from engine.systems.event_manager import EventManager
 from engine.systems.object_behavior import ObjectBehaviorSystem
 from engine.systems.pathfinder import Pathfinder
@@ -106,12 +107,18 @@ class GameState:
             for event in self.events.events:
                 if event.get("id") in fired_ids:
                     event["triggered"] = True
+        self.trees: NarrativeTreeManager = NarrativeTreeManager(self)
+        self.trees.load_definitions(
+            config.get("narrative_trees", {}),
+            transfer_trees=transfer_state.get("trees") if transfer_state else None,
+        )
 
         if not self.silent:
             intro = config.get("meta", {}).get("intro")
             if isinstance(intro, str) and intro.strip():
                 self.log("story", intro.strip())
             self.events.update()
+            self.trees.update()
 
     def export_transfer_state(self) -> dict[str, Any]:
         """Export carried inventory items, knowledge, time, and stability for chapter linking."""
@@ -138,6 +145,7 @@ class GameState:
                 "stability": self.stability,
                 "inventory_objects": held,
                 "fired_common_event_ids": fired_ids,
+                "trees": self.trees.export_transfer_trees(),
                 "recent_logs": list(self.logs[-5:]),
             }
 
@@ -498,8 +506,10 @@ class GameState:
 
             try:
                 self.events.update()
+                self.trees.update()
                 self.object_behavior.update(minutes)
                 self.ai.process_all_npcs(minutes)
+                self.trees.update()
             except (EffectProcessingError, KeyError, ValueError, TypeError, RuntimeError) as exc:
                 logger.exception("Simulationsfehler: %s", exc)
                 self.log("error", Texts.STATE_SIM_ERROR.format(error=exc))
@@ -542,6 +552,7 @@ class GameState:
                 "objects": copy.deepcopy(self.objects),
                 "npcs": [self._clean_npc_for_save(npc) for npc in self.npcs],
                 "quests": copy.deepcopy(self.quests.get_save_data()),
+                "trees": copy.deepcopy(self.trees.serialize()),
                 "events": copy.deepcopy(self.events.events),
                 "combinations": copy.deepcopy(self.combinations),
             }
@@ -551,6 +562,7 @@ class GameState:
     ) -> bool:
         with self.lock:
             old_quest_states = copy.deepcopy(self.quests.states)
+            old_tree_states = copy.deepcopy(self.trees.states)
             try:
                 if not isinstance(data, dict):
                     raise ValueError("Spielstand muss ein JSON-Objekt sein.")
@@ -625,6 +637,8 @@ class GameState:
                     obj.setdefault(ATTR_MATTER, MATTER_SOLID)
 
                 self.quests.load_save_data(raw_quests)
+                validated_trees = self.trees.validate_serialized(data.get("trees", {}))
+                self.trees.load_save_data(validated_trees)
 
                 saved_events = {
                     event["id"]: event
@@ -665,5 +679,6 @@ class GameState:
                 return True
             except (KeyError, ValueError, TypeError, AttributeError) as exc:
                 self.quests.states = old_quest_states
+                self.trees.states = old_tree_states
                 logger.error("Laden fehlgeschlagen: %s", exc)
                 return False

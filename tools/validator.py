@@ -9,7 +9,11 @@ PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from engine.analysis import validate_quest_state_graph
+from engine.analysis import (
+    export_narrative_trees_mermaid,
+    validate_narrative_trees,
+    validate_quest_state_graph,
+)
 from engine.schema import ConfigurationError, validate_game_config
 from engine.story_loader import StoryLoader
 
@@ -39,6 +43,12 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
     if graph_errors:
         for err in graph_errors:
             print(f"❌ QUEST-GRAPH: {err}")
+        return 1
+
+    tree_errors = validate_narrative_trees(config)
+    if tree_errors:
+        for err in tree_errors:
+            print(f"❌ NARRATIVE-TREE: {err}")
         return 1
 
     valid_placeholders = set(config["objects"]) | set(config["rooms"])
@@ -75,12 +85,14 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
                 warnings.append(f"NPC '{npc['id']}': Bild '{image_id}' fehlt.")
 
     meta = config["meta"]
+    tree_count = len(config.get("narrative_trees", {}))
+    tree_suffix = f", {tree_count} Bäume" if tree_count else ""
     print(
         f"✅ {meta.get('name', chapter_source)}: "
         f"{len(config['rooms'])} Räume, {len(config['objects'])} Objekte, "
         f"{len(config['npcs'])} NPCs, "
         f"{len(config['narrative_matrix']) + len(config['events'])} Events, "
-        f"{len(config['combinations'])} Rezepte."
+        f"{len(config['combinations'])} Rezepte{tree_suffix}."
     )
     for warning in warnings:
         print(f"⚠️  {warning}")
@@ -108,7 +120,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source", nargs="?", help="Kapitel-Importpfad oder JSON-Datei")
     parser.add_argument("--module", help="Alle Kapitel eines bestimmten Moduls validieren")
     parser.add_argument("--all", action="store_true", help="Alle entdeckten Module validieren")
+    parser.add_argument(
+        "--export-trees",
+        action="store_true",
+        help="Ereignisbäume des Kapitels als Mermaid-Diagramm ausgeben",
+    )
     args = parser.parse_args(argv)
+
+    if args.export_trees:
+        target = args.source or DEFAULT_CHAPTER
+        config = StoryLoader.load_chapter(target, raise_on_error=True)
+        if config is None:
+            print(f"❌ Kapitel '{target}' konnte nicht geladen werden.")
+            return 1
+        print(export_narrative_trees_mermaid(config))
+        return 0
 
     if args.all:
         return validate_all_modules()

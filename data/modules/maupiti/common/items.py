@@ -415,10 +415,11 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     "kitchen_ashtray": {
         "id": "kitchen_ashtray",
         "name": "Aschenbecher",
-        "aliases": ["aschenbecher", "ashtray"],
+        "aliases": ["aschenbecher", "ashtray", "glasaschenbecher"],
         "location": "kitchen",
-        "type": TYPE_SURFACE,
-        "desc": "Ein voller Glasaschenbecher auf dem Küchentisch.",
+        "type": TYPE_ITEM,
+        "weight": 0.4,
+        "desc": "Ein schwerer Glasaschenbecher mit robuster Kante.",
     },
     "kitchen_cupboard": {
         "id": "kitchen_cupboard",

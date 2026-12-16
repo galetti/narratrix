@@ -303,6 +303,55 @@ class ActiveQuestInfo(TypedDict):
     stage_desc: str
 
 
+class NarrativePayloadData(TypedDict, total=False):
+    title: str
+    description: str
+    sound_msg: str
+    muffled_msg: str
+    volume: float
+    origin_id: str
+    message: str
+    quest_start: str
+    quest_update: dict[str, Any]
+    quest_complete: str
+    effects: EffectData | list[EffectData]
+
+
+class NarrativeBranchData(NarrativePayloadData, total=False):
+    id: str
+    to: str
+    priority: int
+    condition: ConditionSpec
+
+
+class NarrativeNodeData(TypedDict, total=False):
+    desc: str
+    terminal: bool
+    outcome: str
+    on_enter: NarrativePayloadData
+    branches: list[NarrativeBranchData]
+
+
+class NarrativeTreeData(TypedDict, total=False):
+    title: str
+    desc: str
+    start_node: str
+    auto_start: bool
+    carry_over: bool
+    depends_on: list[str]
+    exclusive_with: list[str]
+    nodes: dict[str, NarrativeNodeData]
+
+
+class NarrativeTreeStateData(TypedDict, total=False):
+    status: str
+    active_node: str | None
+    entered_at: int
+    outcome: str | None
+    history: list[str]
+    choices: list[str]
+
+
 class RecipeData(TypedDict, total=False):
     id: str
     verb: str
@@ -392,6 +441,7 @@ class GameConfigData(TypedDict, total=False):
     matrix: list[EventData]
     events: list[EventData]
     quests: dict[str, QuestDefinitionData]
+    narrative_trees: dict[str, NarrativeTreeData]
     links: list[dict[str, str]]
     language: str
     show_knowledge_notifications: bool
@@ -423,11 +473,17 @@ SUPPORTED_CONDITIONS: set[str] = {
     "inventory",
     "resource",
     "hidden",
+    "tree_state",
+    "time_of_day",
+    "time_in_node",
+    "npc_with_player",
+    "npcs_together",
     "all",
     "any",
     "complex",
 }
 VALID_SCALE_WEIGHT_OPS: set[str] = {"==", ">=", "<=", ">", "<"}
+VALID_TIME_PHASES: set[str] = {"morning", "afternoon", "evening", "night", "day", "dark"}
 SUPPORTED_EFFECTS: set[str] = {
     "move_npc",
     "teleport_npc",
@@ -448,6 +504,9 @@ SUPPORTED_EFFECTS: set[str] = {
     "quest_update",
     "quest_complete",
     "quest_fail",
+    "tree_start",
+    "tree_cancel",
+    "tree_jump",
     "load_chapter",
 }
 
@@ -721,6 +780,47 @@ def _validate_condition(
                 isinstance(item_ref, str) and item_ref in object_ids,
                 f"{context}: Bedingung 'hidden' verweist auf unbekanntes Objekt '{item_ref}'.",
             )
+    elif condition_type == "tree_state":
+        tree_ref = condition.get("tree") or condition.get("id")
+        _require(
+            isinstance(tree_ref, str) and bool(tree_ref),
+            f"{context}: Bedingung 'tree_state' benötigt gültige 'tree'-ID.",
+        )
+    elif condition_type == "time_of_day":
+        phase = condition.get("phase")
+        if phase is not None:
+            _require(
+                isinstance(phase, str) and phase in VALID_TIME_PHASES,
+                f"{context}: Bedingung 'time_of_day' hat unbekannte Phase '{phase}'.",
+            )
+        else:
+            _require(
+                "from" in condition and "to" in condition,
+                f"{context}: Bedingung 'time_of_day' benötigt 'phase' oder 'from'/'to'.",
+            )
+    elif condition_type == "time_in_node":
+        value = condition.get("value")
+        _require(
+            "value" in condition and isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0,
+            f"{context}: Bedingung 'time_in_node' benötigt nicht-negativen Wert 'value'.",
+        )
+        if "op" in condition:
+            _require(
+                condition.get("op") in VALID_SCALE_WEIGHT_OPS,
+                f"{context}: Bedingung 'time_in_node' hat ungültigen Operator '{condition.get('op')}'.",
+            )
+    elif condition_type == "npc_with_player":
+        npc_ref = condition.get("npc")
+        _require(
+            isinstance(npc_ref, str) and npc_ref in npc_ids,
+            f"{context}: Bedingung 'npc_with_player' verweist auf unbekannten NPC '{npc_ref}'.",
+        )
+    elif condition_type == "npcs_together":
+        npc_list = condition.get("npcs")
+        _require(
+            isinstance(npc_list, list) and len(npc_list) >= 2 and all(isinstance(n, str) and n in npc_ids for n in npc_list),
+            f"{context}: Bedingung 'npcs_together' benötigt mindestens 2 gültige NPC-IDs.",
+        )
     elif condition_type == "stability" and "op" in condition:
         _require(
             condition.get("op") in {"<", "<=", ">", ">=", "==", "!="},
@@ -1033,6 +1133,49 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 f"Quest '{quest_id}': Ungültige exclusive_with-Referenz '{other_id}'.",
             )
 
+    raw_trees = config.get("narrative_trees", {})
+    _require(isinstance(raw_trees, dict), "'narrative_trees' muss ein Dict sein.")
+    for tree_id, tree_def in raw_trees.items():
+        _require(isinstance(tree_id, str) and bool(tree_id), "Ereignisbaum ohne gültige ID.")
+        _require(isinstance(tree_def, dict), f"Ereignisbaum '{tree_id}' muss ein Dict sein.")
+        nodes = tree_def.get("nodes")
+        _require(isinstance(nodes, dict) and bool(nodes), f"Ereignisbaum '{tree_id}': nodes fehlen.")
+        start_node = tree_def.get("start_node")
+        _require(
+            isinstance(start_node, str) and start_node in nodes,
+            f"Ereignisbaum '{tree_id}': start_node '{start_node}' fehlt in nodes.",
+        )
+        for dep_key in ("depends_on", "exclusive_with"):
+            if dep_key in tree_def:
+                dep_list = tree_def[dep_key]
+                _require(
+                    isinstance(dep_list, list) and all(isinstance(d, str) for d in dep_list),
+                    f"Ereignisbaum '{tree_id}': {dep_key} muss eine Liste von Baum-IDs sein.",
+                )
+        for node_id, node_def in nodes.items():
+            _require(isinstance(node_id, str) and bool(node_id), f"Ereignisbaum '{tree_id}': ungültige Knoten-ID.")
+            _require(isinstance(node_def, dict), f"Ereignisbaum '{tree_id}' Knoten '{node_id}' muss Dict sein.")
+            branches = node_def.get("branches", [])
+            _require(isinstance(branches, list), f"Ereignisbaum '{tree_id}' Knoten '{node_id}': branches muss Liste sein.")
+            for b_idx, branch in enumerate(branches):
+                _require(isinstance(branch, dict), f"Ereignisbaum '{tree_id}' Knoten '{node_id}' Branch #{b_idx} muss Dict sein.")
+                target = branch.get("to")
+                _require(
+                    isinstance(target, str) and target in nodes,
+                    f"Ereignisbaum '{tree_id}' Knoten '{node_id}' Branch #{b_idx}: Zielknoten '{target}' fehlt.",
+                )
+    for tree_id, tree_def in raw_trees.items():
+        for dep_id in tree_def.get("depends_on", []):
+            _require(
+                dep_id in raw_trees and dep_id != tree_id,
+                f"Ereignisbaum '{tree_id}': Ungültige depends_on-Referenz '{dep_id}'.",
+            )
+        for excl_id in tree_def.get("exclusive_with", []):
+            _require(
+                excl_id in raw_trees and excl_id != tree_id,
+                f"Ereignisbaum '{tree_id}': Ungültige exclusive_with-Referenz '{excl_id}'.",
+            )
+
     raw_matrix = config.get("narrative_matrix", [])
     raw_events = config.get("events", [])
     _require(isinstance(raw_matrix, list), "'narrative_matrix' muss eine Liste sein.")
@@ -1049,6 +1192,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         "quests": quests,
         "event_ids": event_ids,
     }
+
     for event in events:
         event_id = event["id"]
         trigger = event.get("trigger", "manual")
@@ -1227,6 +1371,17 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             except (TypeError, ValueError):
                 raise ConfigurationError(f"{context}: Quest-Stage fehlt.")
             _require(stage in quests[quest_id]["stages"], f"{context}: Quest-Stage {stage} fehlt.")
+        elif effect_type in {"tree_start", "tree_cancel"}:
+            tree_id = effect.get("tree") or effect.get("id")
+            _require(tree_id in raw_trees, f"{context}: Ereignisbaum '{tree_id}' fehlt.")
+        elif effect_type == "tree_jump":
+            tree_id = effect.get("tree") or effect.get("id")
+            node_id = effect.get("node") or effect.get("target")
+            _require(tree_id in raw_trees, f"{context}: Ereignisbaum '{tree_id}' fehlt.")
+            _require(
+                isinstance(node_id, str) and node_id in raw_trees[tree_id]["nodes"],
+                f"{context}: Ereignisbaum '{tree_id}' Knoten '{node_id}' fehlt.",
+            )
 
     def walk_content(node: Any, context: str) -> None:
         if isinstance(node, dict):
@@ -1254,6 +1409,36 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         elif isinstance(node, list):
             for index, value in enumerate(node):
                 walk_content(value, f"{context}[{index}]")
+
+    for tree_id, tree_def in raw_trees.items():
+        for node_id, node_def in tree_def.get("nodes", {}).items():
+            on_enter = node_def.get("on_enter")
+            if isinstance(on_enter, dict):
+                walk_content(on_enter, f"Ereignisbaum '{tree_id}' Knoten '{node_id}'.on_enter")
+            for b_idx, branch in enumerate(node_def.get("branches", [])):
+                b_ctx = f"Ereignisbaum '{tree_id}' Knoten '{node_id}' Branch #{b_idx}"
+                if "origin_id" in branch:
+                    _require(
+                        branch["origin_id"] in room_ids,
+                        f"{b_ctx}: Origin '{branch['origin_id']}' fehlt.",
+                    )
+                if "quest_start" in branch:
+                    _require(
+                        branch["quest_start"] in quests,
+                        f"{b_ctx}: quest_start '{branch['quest_start']}' fehlt.",
+                    )
+                if "quest_complete" in branch:
+                    _require(
+                        branch["quest_complete"] in quests,
+                        f"{b_ctx}: quest_complete '{branch['quest_complete']}' fehlt.",
+                    )
+                if "quest_update" in branch:
+                    q_payload = branch["quest_update"]
+                    _require(
+                        isinstance(q_payload, dict) and q_payload.get("id") in quests,
+                        f"{b_ctx}: quest_update verweist auf fehlende Quest.",
+                    )
+                walk_content(branch, b_ctx)
 
     for event in events:
         for key in ("effects", "listen_effects"):

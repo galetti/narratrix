@@ -221,6 +221,26 @@ class EffectProcessor:
                 )
             return
 
+        if effect_type == "tree_start":
+            tree_id = effect.get("tree") or effect.get("id")
+            if tree_id:
+                self.game.trees.start_tree(tree_id)
+            return
+
+        if effect_type == "tree_cancel":
+            tree_id = effect.get("tree") or effect.get("id")
+            if tree_id:
+                self.game.trees.cancel_tree(tree_id)
+            return
+
+        if effect_type == "tree_jump":
+            tree_id = effect.get("tree") or effect.get("id")
+            node_id = effect.get("node") or effect.get("target")
+            if not tree_id or not node_id:
+                raise EffectProcessingError("tree_jump benötigt 'tree' und 'node'.")
+            self.game.trees.jump_to_node(tree_id, node_id)
+            return
+
         if effect_type == "load_chapter":
             target = effect.get("chapter") or effect.get("target")
             if not target:

@@ -198,6 +198,92 @@ ITEMS: dict[str, ObjectData] = {
         "weight": 0.6,
         "desc": "Ein abgegriffenes Buch über die Piraten von Maupiti. Mehrere Stellen über den alten Brunnen sind unterstrichen.",
     },
+    "garden_paper": {
+        "id": "garden_paper",
+        "name": "Zerknitterter Notizzettel",
+        "aliases": ["notizzettel", "notiz", "zettel", "papier", "drug traffic"],
+        "location": "garden_stone_slab",
+        "type": TYPE_ITEM,
+        "weight": 0.02,
+        "desc": "Ein feuchtes, zerknittertes Stück Papier mit flüchtig hingekritzelten Zeilen.",
+        "read_text": "'Drug traffic – Bamboo hold / nächste Übergabe nach dem Sturm.'",
+    },
+    "bamboo_log": {
+        "id": "bamboo_log",
+        "name": "Logbuch der Bamboo",
+        "aliases": ["logbuch", "bordbuch", "buch", "bamboo log"],
+        "location": "bruce_desk",
+        "type": TYPE_ITEM,
+        "weight": 0.5,
+        "desc": "Das abgegriffene Bordbuch von Kapitän Bruce. Mehrere Einträge über die Fahrt vor Maupiti sind hastig durchgestrichen.",
+        "read_text": "Einträge zu Treibstoff und Kurs wirken geschönt; für die letzte Nacht fehlt jede Positionsangabe.",
+    },
+    "opium_pipe": {
+        "id": "opium_pipe",
+        "name": "Opiumpfeife",
+        "aliases": ["pfeife", "opium", "opiumpfeife", "opium pipe"],
+        "location": "bruce_desk",
+        "type": TYPE_ITEM,
+        "weight": 0.2,
+        "desc": "Eine dunkle Holzpfeife mit süßlich-harzigem Rückstand im Kopf.",
+    },
+    "bullet": {
+        "id": "bullet",
+        "name": "Patronenhülse",
+        "aliases": ["patrone", "patronenhuelse", "patronenhülse", "huelse", "hülse", "kugel", "messinghuelse"],
+        "location": "bamboo_hold",
+        "type": TYPE_ITEM,
+        "weight": 0.03,
+        "desc": "Eine abgefeuerte Messinghülse mit matten Kratzspuren am Rand.",
+    },
+    "pamphlet": {
+        "id": "pamphlet",
+        "name": "Politisches Flugblatt",
+        "aliases": ["flugblatt", "pamphlet", "protestblatt", "blatt"],
+        "location": "anita_dresser",
+        "type": TYPE_ITEM,
+        "weight": 0.03,
+        "desc": "Ein scharf formuliertes Flugblatt gegen koloniale Ausbeutung und Schmuggel im Südpazifik.",
+        "read_text": "Anita prangert darin korrupte Schiffskapitäne und geheime Warenlieferungen in der Bucht an.",
+    },
+    "newspaper": {
+        "id": "newspaper",
+        "name": "Alte Zeitung",
+        "aliases": ["zeitung", "newspaper", "blatt", "paris"],
+        "location": "anita_dresser",
+        "type": TYPE_ITEM,
+        "weight": 0.1,
+        "desc": "Eine zerknitterte französische Übersee-Zeitung mit rot angestrichenen Randnotizen.",
+        "read_text": "Ein Artikel berichtet über den mysteriösen Tod einer jungen Frau in Paris und eine verschwundene Mitwisserin.",
+    },
+    "lady_black_letters_1_3": {
+        "id": "lady_black_letters_1_3",
+        "name": "Briefe der 'Lady in Black'",
+        "aliases": ["briefe", "brief", "lady in black", "schwarze dame", "liebesbriefe", "dreierpack briefe"],
+        "location": "bob_dresser",
+        "type": TYPE_ITEM,
+        "weight": 0.05,
+        "desc": "Drei auf parfümiertem Briefpapier geschriebene Briefe, unterzeichnet mit 'Lady in Black'.",
+        "read_text": "Leidenschaftliche, aber fordernde Zeilen an Bob: Er solle sich auf Maupiti endlich entscheiden und das alte Schweigen brechen.",
+    },
+    "cigarette_bud": {
+        "id": "cigarette_bud",
+        "name": "Zigarettenkippe",
+        "aliases": ["kippe", "zigarettenkippe", "zigarettenstummel", "zigarette", "stummel"],
+        "location": LOC_VOID,
+        "type": TYPE_ITEM,
+        "weight": 0.01,
+        "desc": "Eine frisch ausgedrückte Zigarettenkippe derselben starken Marke, die Chris auf der Bamboo raucht.",
+    },
+    "burnt_wig": {
+        "id": "burnt_wig",
+        "name": "Angesengte Perücke",
+        "aliases": ["peruecke", "perücke", "verbrannte peruecke", "verbrannte perücke", "haar", "haare"],
+        "location": LOC_VOID,
+        "type": TYPE_ITEM,
+        "weight": 0.15,
+        "desc": "Eine halb verkohlte dunkle Frauenperücke mit starkem Brandgeruch.",
+    },
 }
 
 COMBINATIONS: list[RecipeData] = [
@@ -207,6 +293,19 @@ COMBINATIONS: list[RecipeData] = [
         "condition": {"type": "knowledge", "value": "ep1_overheard_piano_hint"},
         "message": (
             "Mit der alten Münze hebelst du geschickt die Frontblende des Klaviers auf – "
+            "das verborgene Resonanzfach springt auf!"
+        ),
+        "effects": [
+            {"type": "update_object", "target": "saloon_piano", "updates": {"is_open": True}},
+            {"type": "learn", "fact": "ep1_piano_opened"},
+        ],
+    },
+    {
+        "verb": "use",
+        "items": ["kitchen_ashtray", "saloon_piano"],
+        "condition": {"type": "knowledge", "value": "ep1_overheard_piano_hint"},
+        "message": (
+            "Mit der schweren Kante des Glasaschenbechers drückst du die klemmende Frontblende des Klaviers auf – "
             "das verborgene Resonanzfach springt auf!"
         ),
         "effects": [

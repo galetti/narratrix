@@ -30,6 +30,7 @@ def _empty_common_config() -> dict[str, Any]:
         "events": [],
         "combinations": [],
         "quests": {},
+        "narrative_trees": {},
     }
 
 
@@ -196,6 +197,9 @@ class StoryLoader:
             quests = copy.deepcopy(common_data.get("quests", {}))
             quests.update(copy.deepcopy(chapter_data.get("quests", {})))
 
+            narrative_trees = copy.deepcopy(common_data.get("narrative_trees", {}))
+            narrative_trees.update(copy.deepcopy(chapter_data.get("narrative_trees", {})))
+
             meta = copy.deepcopy(chapter_data.get("meta", {}))
             meta["module"] = module_id
             StoryLoader._process_links(chapter_data.get("links", []), rooms)
@@ -266,6 +270,7 @@ class StoryLoader:
                 "events": events,
                 "npcs": npcs,
                 "quests": quests,
+                "narrative_trees": narrative_trees,
             }
             if raw_ui_mode is not None:
                 full_config["ui_mode"] = raw_ui_mode

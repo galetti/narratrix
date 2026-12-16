@@ -65,6 +65,67 @@ NPCS: list[NPCData] = [
                     "text": "Das war Lucies Zimmer. Sie ist vor einigen Tagen abgereist, seitdem halte ich es verschlossen.",
                     "effect": {"type": "learn", "fact": "ep1_knows_lucie_left"},
                 },
+                "ask_bookshelf_early": {
+                    "label": "Nach Maries abgeschlossenem Bücherschrank fragen",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                            {"type": "knowledge", "value": "ep1_maguy_unlocked_bookshelf", "not": True},
+                            {"type": "knowledge", "value": "ep1_maguy_bookshelf_refused", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Maries Bücherschrank? Den hält sie immer verschlossen, Monsieur Lange. "
+                        "Ich respektiere ihre Privatsphäre – lassen Sie ihn bitte in Ruhe."
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_maguy_bookshelf_refused"},
+                },
+                "ask_bookshelf_after_bob": {
+                    "label": "Noch einmal wegen Maries Bücherschrank nachhaken",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_bookshelf_refused"},
+                            {"type": "knowledge", "value": "ep1_bob_contradicted"},
+                            {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                            {"type": "knowledge", "value": "ep1_maguy_unlocked_bookshelf", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Wenn Bob Ihnen jetzt hilft und die Lage wirklich so ernst ist... nun gut: "
+                        "Marie bewahrte dort oben neben ihren Notizen ein altes Buch über die Piraten der Insel auf. "
+                        "Den Schlüssel habe ich selbst gut weggelegt, aber halten Sie ein Auge auf das Zimmer."
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_maguy_bookshelf_hint"},
+                },
+                "roy_bookshelf_key": {
+                    "label": "Berichten, dass Roy vor Maries Bücherschrank gestellt wurde",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {
+                                "type": "tree_state",
+                                "tree": "ep1_roy_breakin",
+                                "node": "roy_known_no_book",
+                            },
+                            {"type": "knowledge", "value": "ep1_maguy_unlocked_bookshelf", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Roy hat sich an Maries Bücherschrank zu schaffen gemacht?! "
+                        "Hier ist der Schlüssel – sehen Sie nach, was er dort gesucht hat!"
+                    ),
+                    "effects": [
+                        {
+                            "type": "update_object",
+                            "target": "marie_bookshelf",
+                            "updates": {"is_locked": False, "is_open": True},
+                        },
+                        {"type": "learn", "fact": "ep1_maguy_unlocked_bookshelf"},
+                    ],
+                },
                 "report_ep1": {
                     "label": "Maguy von Roys Einbruch und dem Piratenbuch berichten",
                     "condition": {
@@ -75,7 +136,7 @@ NPCS: list[NPCData] = [
                         ],
                     },
                     "text": (
-                        "Mein Gott – Roy hat den Bücherschrank zerschlagen?! "
+                        "Mein Gott – Roy war es also, der hinter Maries Bücherschrank her war?! "
                         "Dann ist Marie in größerer Gefahr, als wir dachten. Ruhen Sie sich nicht aus – uns läuft die Zeit davon!"
                     ),
                     "effect": {"type": "learn", "fact": "ep1_reported_to_maguy"},
@@ -355,6 +416,38 @@ NPCS: list[NPCData] = [
                     ),
                     "effect": {"type": "learn", "fact": "ep1_sue_bob_argument"},
                 },
+                "beach_wig_sighting": {
+                    "label": "Was ist heute Abend am Nordstrand passiert?",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {"type": "time_of_day", "from": "18:00", "to": "06:00"},
+                            {"type": "knowledge", "value": "ep1_sue_saw_juste_wig", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Juste stand am Nordstrand im flachen Wasser und hat eine tropfnasse dunkle Perücke "
+                        "aus seinen Fischernetzen gezogen! Er sah völlig verängstigt aus und ist damit weggerannt."
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_sue_saw_juste_wig"},
+                },
+                "bribe_evening_bonus": {
+                    "label": "Noch einmal nach abendlichen Beobachtungen an der Küste fragen",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_bribed_sue"},
+                            {"type": "time_of_day", "from": "18:00", "to": "06:00"},
+                            {"type": "knowledge", "value": "ep1_sue_juste_smoke_tip", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Psst... sehen Sie doch mal abends Richtung Justes Hütte! "
+                        "Über seinem Dach steigt seltsamer Rauch auf, als würde er dort etwas loswerden wollen."
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_sue_juste_smoke_tip"},
+                },
                 "hidden_guesthouse": {
                     "label": "Nach dem Gästehaus fragen",
                     "hidden": True,
@@ -595,6 +688,22 @@ NPCS: list[NPCData] = [
                     ),
                     "effect": {"type": "learn", "fact": "ep1_bob_contradicted"},
                 },
+                "contradict_anita_visit": {
+                    "label": "Konfrontieren: Chris hat Sie abends in Anitas Zimmer gehört!",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_chris_heard_bob_anita"},
+                            {"type": "knowledge", "value": "ep1_bob_contradicted_anita", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Dieser Schnüffler von der Bamboo... ja, ich war bei Anita! "
+                        "Ein Glas ist mir aus der Hand gerutscht, weil ich ihr wegen der Briefe aus Paris "
+                        "auf den Zahn gefühlt habe. Sie weiß mehr über Marie, als sie zugibt!"
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_bob_contradicted_anita"},
+                },
                 "hidden_extortion_letter": {
                     "label": "Nach dem Erpresserbrief fragen",
                     "hidden": True,
@@ -737,6 +846,16 @@ NPCS: list[NPCData] = [
                         "aber warum sollte sie es dort verbergen?"
                     ),
                 },
+                "hidden_lady_black": {
+                    "label": "Bob auf die Briefe der 'Lady in Black' ansprechen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "lady_black_letters_1_3"},
+                    "keywords": ["lady in black", "schwarze dame", "liebesbriefe", "parfüm", "parfuem"],
+                    "text": (
+                        "Bob weicht deinem Blick aus und presst die Kiefer aufeinander: "
+                        "'Woher haben Sie diese Briefe?! Das geht nur mich und... eine alte Geschichte an.'"
+                    ),
+                },
                 "hidden_roy_breakin": {
                     "label": "Bob von Roys Einbruch erzählen",
                     "hidden": True,
@@ -795,6 +914,22 @@ NPCS: list[NPCData] = [
                     "label": "Nach Bruce und der Bamboo fragen",
                     "text": "Unser Laderaum ist beschädigt, und Bruce ist völlig am Ende. Irgendetwas stimmt hier nicht.",
                     "effect": {"type": "learn", "fact": "ep1_chris_bruce_nervous"},
+                },
+                "evening_argument_overheard": {
+                    "label": "Haben Sie am Abend vor dem Gästehaus etwas gehört?",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {"type": "time_of_day", "from": "18:00", "to": "06:00"},
+                            {"type": "knowledge", "value": "ep1_chris_heard_bob_anita", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Gegen 18 Uhr stand ich vor dem Haus und habe aus Anitas Zimmer laute Stimmen "
+                        "und klirrendes Glas gehört. Kapitän Bob war dort drin – ziemlich aufgelöst."
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_chris_heard_bob_anita"},
                 },
                 "hidden_roy": {
                     "label": "Nach Roy fragen",
@@ -897,6 +1032,16 @@ NPCS: list[NPCData] = [
                     "text": (
                         "Auf diesem Kahn braucht man starke Nerven – und reichlich Tabak. "
                         "Schade, dass meine Streichhölzer langsam feucht werden."
+                    ),
+                },
+                "hidden_cigarette_bud": {
+                    "label": "Chris auf die Zigarettenkippe aus Lucies Zimmer ansprechen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "cigarette_bud"},
+                    "keywords": ["kippe", "zigarettenkippe", "stummel", "lucies zimmer"],
+                    "text": (
+                        "Chris zieht die Augenbrauen zusammen und schnippt Asche weg: "
+                        "'Ja, meine Marke. Ich habe nur nachgesehen, ob in diesem Haus noch jemand lebt.'"
                     ),
                 },
                 "hidden_roy_breakin": {
@@ -1170,6 +1315,44 @@ NPCS: list[NPCData] = [
                         "'Bruce hat am Strand von den Vargas-Brüdern gesprochen.'"
                     ),
                 },
+                "bribe_smuggling_bonus": {
+                    "label": "Nach den Hintergründen der Schmuggel-Notizen fragen",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_bribed_anita"},
+                            {
+                                "type": "any",
+                                "conditions": [
+                                    {"type": "inventory", "item": "pamphlet"},
+                                    {"type": "inventory", "item": "garden_paper"},
+                                ],
+                            },
+                            {"type": "knowledge", "value": "ep1_anita_smuggling_tip", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Sie haben also die Zettel gefunden... Gut: Die Bamboo transportiert nicht nur Fisch. "
+                        "Bruce und Roy schmuggeln hier im Schatten des Zyklons verbotene Fracht."
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_anita_smuggling_tip"},
+                },
+                "hidden_pamphlet_newspaper": {
+                    "label": "Anita auf Flugblatt und Pariser Zeitung ansprechen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "inventory", "item": "pamphlet"},
+                            {"type": "inventory", "item": "newspaper"},
+                        ],
+                    },
+                    "keywords": ["flugblatt", "pamphlet", "zeitung", "paris"],
+                    "text": (
+                        "Anita hebt stolz das Kinn: 'Jemand muss aussprechen, was auf diesen Inseln "
+                        "vor sich geht! Und was in Paris geschah, geht Sie überhaupt nichts an.'"
+                    ),
+                },
                 "hidden_sue": {
                     "label": "Nach Sue fragen",
                     "hidden": True,
@@ -1330,6 +1513,22 @@ NPCS: list[NPCData] = [
                         "'Ich war nicht die ganze Nacht auf Wache.'"
                     ),
                 },
+                "bribe_night_bonus": {
+                    "label": "Noch einmal nach seinen nächtlichen Beobachtungen am Pier fragen",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_bribed_anton"},
+                            {"type": "time_of_day", "phase": "dark"},
+                            {"type": "knowledge", "value": "ep1_anton_night_tip", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Im Dunkeln sieht man vom Deck aus mehr, Monsieur Lange: "
+                        "Roy schleicht sich nachts immer wieder mit einer Taschenlampe zum Laderaum der Bamboo."
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_anton_night_tip"},
+                },
                 "hidden_bob": {
                     "label": "Nach Kapitän Bob fragen",
                     "hidden": True,
@@ -1467,6 +1666,26 @@ NPCS: list[NPCData] = [
                     "text": (
                         "Der Sturm hat unseren Laderaum aufgerissen, verdammt noch mal! "
                         "Und Sie haben da unten nichts verloren – bleiben Sie von meiner Luke weg!"
+                    ),
+                },
+                "hidden_opium_pipe": {
+                    "label": "Bruce auf die Opiumpfeife ansprechen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "opium_pipe"},
+                    "keywords": ["opium", "pfeife", "opiumpfeife"],
+                    "text": (
+                        "Bruce fährt fahrig über sein Gesicht: 'Lassen Sie die Finger von meinen Sachen! "
+                        "Manchmal braucht ein Mann etwas, um die Stimmen im Kopf zum Schweigen zu bringen.'"
+                    ),
+                },
+                "hidden_bamboo_log": {
+                    "label": "Bruce auf die Lücken im Logbuch der Bamboo ansprechen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "bamboo_log"},
+                    "keywords": ["logbuch", "bordbuch", "eintraege", "einträge"],
+                    "text": (
+                        "'Im Sturm hat niemand Zeit für saubere Schreibarbeit!' faucht Bruce nervös. "
+                        "'Schließen Sie das Buch und verschwinden Sie aus meiner Kajüte!'"
                     ),
                 },
                 "hidden_roy": {
@@ -1607,6 +1826,52 @@ NPCS: list[NPCData] = [
                         "Juste steckt das Geld weg und murmelt: "
                         "'Die Algen am Nordstrand waren gelb. Gelb wie eine Perücke.'"
                     ),
+                },
+                "confront_wig": {
+                    "label": "Konfrontieren: Sue hat Sie am Nordstrand mit einer Perücke gesehen!",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_sue_saw_juste_wig"},
+                            {"type": "knowledge", "value": "ep1_juste_wig_contradicted", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Das Mädchen redet zu viel! Es war... es war nur verheddertes Seegras! "
+                        "Kein Mensch sollte so etwas in meine Netze werfen – es bringt Unglück!"
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_juste_wig_contradicted"},
+                },
+                "confront_burnt_wig": {
+                    "label": "Juste die angesengte Perücke aus seiner Hütte zeigen",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "inventory", "item": "burnt_wig"},
+                            {"type": "knowledge", "value": "ep1_juste_confessed_wig", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Juste weicht erschrocken zurück: 'Sie haben sie gefunden! Ja, ich habe sie ins Feuer "
+                        "geworfen! Sie lag im Netz am Nordstrand – ein böses Omen, sage ich Ihnen!'"
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_juste_confessed_wig"},
+                },
+                "bribe_wig_bonus": {
+                    "label": "Gegen Bezahlung nach der ganzen Wahrheit über die Perücke fragen",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_bribed_juste"},
+                            {"type": "knowledge", "value": "ep1_sue_saw_juste_wig"},
+                            {"type": "knowledge", "value": "ep1_juste_confessed_wig", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Juste seufzt schwer und zählt die Scheine: 'Also gut, Monsieur – ich habe die dunkle "
+                        "Perücke aus dem Netz gezogen und in meiner Hütte verbrannt, um den Fluch zu brechen.'"
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_juste_confessed_wig"},
                 },
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
