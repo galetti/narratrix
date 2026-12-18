@@ -20,6 +20,7 @@ Apply these rules when modifying `engine/llm_bridge.py`, `engine/systems/llm_gro
   - Chat-Historien für OpenAI-/Gemma-Templates müssen strikt `user`/`assistant` alternieren, und JSON-`content: null` muss `None` statt `"None"` liefern.
 - **Guardrail-sichere KI-Personas:** Für In-Game-Computer-/KI-Charaktere (wie `C.O.R.E.`) `personality` als Bordrechner- oder Telemetrie-Interface beschreiben, damit lokale Modelle keine Meta-Floskeln wie „Als KI ...“ / „As an AI ...“ erzeugen, die vom `sanitize_reply()`-Filter blockiert werden.
 - **Remote-Comms-Grounding:** `remote_comms`-NPCs werden in `build_world_context()` auf `game.location` geerdet.
+- **Transaktions-Schutz im Fakten-Grounding:** `_known_facts_for_npc()` darf keine Dialog-Einträge mit `"transaction"` in die LLM-Fakten aufnehmen, damit bezahlte Hinweise (z. B. Bestechungen) nicht vor der Bezahlung vom LLM verraten werden.
 
 ## 2. GUI-Architektur, Theming & Cross-Platform
 
@@ -33,6 +34,8 @@ Apply these rules when modifying `engine/llm_bridge.py`, `engine/systems/llm_gro
 - **Charakterbilder mit transparentem Hintergrund:** NPC-Porträts immer als PNG mit transparentem Hintergrund (Alpha-Kanal / freigestellt) erstellen, damit sie beim Dialog-Compositing sauber über Raumbildern liegen.
 - **Immersive Standard-Konfiguration:** Debug- und Spoiler-Anzeigen (`show_knowledge_notifications`, `show_quest_hud`) werden über `data/config.json` (`system`) gesteuert und bleiben standardmäßig deaktiviert (`false`).
 - **Pixel-Clipping im Header:** Textspalten und Buttons neben dynamischen Panels (Minimap, Raumbild) strikt per `set_clip` und pixelgenauer Kürzung auf `text_right_limit` begrenzen, um Überlappungen zu verhindern.
+- **Split-Pane-Hit-Testing & Panel-Verankerung (Cinematic Mode):** Maus-Hit-Tests für Log-Zeilen (`_get_row_index_at_y`) müssen sowohl X als auch Y gegen `self._log_pane_rect` prüfen, damit Klicks in die Medienspalte keine Log-Auswahl auslösen. Eingabezeilen-Overlays (z. B. Lade-Spinner) orientieren sich an `self._last_input_rect` statt starr an der Gesamtbreite `w`.
+- **Pixel-Art-Skalierung:** Raum- und Porträt-Grafiken in `main_gui.py` per Nearest-Neighbor (`pygame.transform.scale`) statt `pygame.transform.smoothscale` skalieren, um den Pixel-Art-Stil scharf zu halten.
 
 ## 3. Headless-GUI-Tests
 

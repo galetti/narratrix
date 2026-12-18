@@ -62,6 +62,7 @@ class DialogueSystem:
         self.game.dialogue_partner = None
         self._conversation_history.clear()
         self.game.events.update()
+        self.game.trees.update()
 
     def refresh_topics(self) -> None:
         """Zeigt die Themen für den aktuellen NPC erneut an."""
@@ -116,6 +117,7 @@ class DialogueSystem:
                     effects_processed = True
             if effects_processed or transaction_succeeded:
                 self.game.events.update()
+                self.game.trees.update()
 
             # Nach der Interaktion Topics neu laden (Status könnte sich geändert haben)
             self.refresh_topics()

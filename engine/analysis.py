@@ -557,3 +557,226 @@ def export_narrative_trees_mermaid(config: dict[str, Any]) -> str:
                     lines.append(f"    {dep}__{dep_start} -. depends_on .-> {tree_id}__{start_node}")
 
     return "\n".join(lines)
+
+
+def _extract_load_chapter_targets(config: dict[str, Any]) -> list[tuple[str, Any]]:
+    """Collect (context, target) pairs for all load_chapter effects in a chapter config."""
+    targets: list[tuple[str, Any]] = []
+
+    def walk(node: Any, context: str) -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "load_chapter":
+                target = node.get("chapter") if "chapter" in node else node.get("target")
+                targets.append((context, target))
+            for key, val in node.items():
+                walk(val, f"{context}.{key}")
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                walk(item, f"{context}[{idx}]")
+
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees"):
+        if section in config:
+            walk(config[section], section)
+    return targets
+
+
+def _collect_tree_state_conditions(config: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Collect (context, condition_dict) pairs for all tree_state conditions in a chapter config."""
+    collected: list[tuple[str, dict[str, Any]]] = []
+
+    def inspect_condition(cond: Any, context: str) -> None:
+        if not isinstance(cond, dict):
+            return
+        ctype = cond.get("type")
+        if ctype in {"all", "any", "complex"}:
+            for idx, sub in enumerate(cond.get("conditions", [])):
+                inspect_condition(sub, f"{context}.conditions[{idx}]")
+            return
+        if ctype == "tree_state":
+            collected.append((context, cond))
+
+    def walk(node: Any, context: str) -> None:
+        if isinstance(node, dict):
+            if "condition" in node:
+                inspect_condition(node["condition"], f"{context}.condition")
+            if "conditions" in node and isinstance(node["conditions"], list):
+                for idx, sub in enumerate(node["conditions"]):
+                    inspect_condition(sub, f"{context}.conditions[{idx}]")
+            for key, val in node.items():
+                if key not in {"condition", "conditions"}:
+                    walk(val, f"{context}.{key}")
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                walk(item, f"{context}[{idx}]")
+
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees"):
+        if section in config:
+            walk(config[section], section)
+    return collected
+
+
+def validate_module_chapter_graph(
+    start_chapter: str,
+    chapters: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Validate chapter reachability, load_chapter targets, and cross-chapter tree_state refs."""
+    if start_chapter not in chapters:
+        return [
+            f"Modul-Kapitelgraph: Startkapitel '{start_chapter}' ist nicht in chapters registriert."
+        ]
+
+    issues: list[str] = []
+    edges: dict[str, set[str]] = {cid: set() for cid in chapters}
+
+    for cid, cfg in chapters.items():
+        for ctx, target in _extract_load_chapter_targets(cfg):
+            if not isinstance(target, str) or not target or target not in chapters:
+                issues.append(
+                    f"Kapitel '{cid}' ({ctx}): load_chapter verweist auf nicht im Modul registriertes Kapitel '{target}'."
+                )
+            else:
+                edges[cid].add(target)
+
+    # Reachability BFS from start_chapter
+    visited: set[str] = {start_chapter}
+    queue: deque[str] = deque([start_chapter])
+    while queue:
+        curr = queue.popleft()
+        for nxt in sorted(edges.get(curr, ())):
+            if nxt not in visited:
+                visited.add(nxt)
+                queue.append(nxt)
+
+    for cid in sorted(set(chapters) - visited):
+        issues.append(
+            f"Modul-Kapitelgraph: Kapitel '{cid}' ist ab Startkapitel '{start_chapter}' nicht über load_chapter erreichbar."
+        )
+
+    # Compute ancestor chapters for every reachable chapter
+    ancestors: dict[str, set[str]] = {cid: set() for cid in visited}
+    changed = True
+    while changed:
+        changed = False
+        for src in visited:
+            for dst in edges.get(src, ()):
+                if dst in visited:
+                    new_anc = (ancestors[src] | {src}) - {dst}
+                    if not new_anc.issubset(ancestors[dst]):
+                        ancestors[dst].update(new_anc)
+                        changed = True
+
+    local_trees: dict[str, dict[str, Any]] = {
+        cid: (cfg.get("narrative_trees") if isinstance(cfg.get("narrative_trees"), dict) else {})
+        for cid, cfg in chapters.items()
+    }
+
+    for cid in sorted(visited):
+        for ctx, cond in _collect_tree_state_conditions(chapters[cid]):
+            tid = cond.get("tree") or cond.get("id")
+            if not isinstance(tid, str) or not tid:
+                continue
+            if tid in local_trees[cid]:
+                continue
+
+            defining_ancestors = [
+                anc for anc in sorted(ancestors[cid]) if tid in local_trees[anc]
+            ]
+            if not defining_ancestors:
+                issues.append(
+                    f"Kapitel '{cid}' ({ctx}): tree_state verweist auf unbekannten Baum '{tid}' "
+                    f"(weder lokal noch in einem Vorgängerkapitel definiert)."
+                )
+                continue
+
+            carry_defs = [
+                local_trees[anc][tid]
+                for anc in defining_ancestors
+                if local_trees[anc][tid].get("carry_over") is True
+            ]
+            if not carry_defs:
+                issues.append(
+                    f"Kapitel '{cid}' ({ctx}): tree_state verweist auf Vorgänger-Baum '{tid}', "
+                    f"aber dort fehlt 'carry_over': True."
+                )
+                continue
+
+            valid_nodes: set[str] = set()
+            valid_branches: set[str] = set()
+            valid_outcomes: set[str] = set()
+            for tdef in carry_defs:
+                nodes = tdef.get("nodes", {})
+                if isinstance(nodes, dict):
+                    valid_nodes.update(nodes.keys())
+                    for ndef in nodes.values():
+                        if isinstance(ndef, dict):
+                            if isinstance(ndef.get("outcome"), str):
+                                valid_outcomes.add(ndef["outcome"])
+                            for br in ndef.get("branches", []):
+                                if isinstance(br, dict) and isinstance(br.get("id"), str) and br["id"]:
+                                    valid_branches.add(br["id"])
+
+            for n_key in ("node", "visited_node"):
+                if n_key in cond and cond[n_key] not in valid_nodes:
+                    issues.append(
+                        f"Kapitel '{cid}' ({ctx}): tree_state verweist auf unbekannten Knoten "
+                        f"'{cond[n_key]}' in Vorgänger-Baum '{tid}'."
+                    )
+            if "visited_branch" in cond and cond["visited_branch"] not in valid_branches:
+                issues.append(
+                    f"Kapitel '{cid}' ({ctx}): tree_state verweist auf unbekannten Branch "
+                    f"'{cond['visited_branch']}' in Vorgänger-Baum '{tid}'."
+                )
+            if "outcome" in cond and cond["outcome"] not in valid_outcomes:
+                issues.append(
+                    f"Kapitel '{cid}' ({ctx}): tree_state verweist auf unbekanntes Outcome "
+                    f"'{cond['outcome']}' in Vorgänger-Baum '{tid}'."
+                )
+
+    return issues
+
+
+def export_module_chapter_graph_mermaid(
+    start_chapter: str,
+    chapters: dict[str, dict[str, Any]],
+) -> str:
+    """Export module chapters and load_chapter transitions as a Mermaid flowchart TD diagram."""
+    if not chapters:
+        return 'flowchart TD\n    empty["Keine Kapitel definiert"]'
+
+    edges: dict[str, list[str]] = {cid: [] for cid in chapters}
+    for cid, cfg in chapters.items():
+        seen: set[str] = set()
+        for _, target in _extract_load_chapter_targets(cfg):
+            if isinstance(target, str) and target and target not in seen:
+                seen.add(target)
+                edges[cid].append(target)
+
+    node_ids: dict[str, str] = {
+        cid: f"ch_{idx}" for idx, cid in enumerate(chapters)
+    }
+
+    lines: list[str] = ["flowchart TD"]
+    for cid, cfg in chapters.items():
+        nid = node_ids[cid]
+        meta = cfg.get("meta", {}) if isinstance(cfg, dict) else {}
+        fallback_title = cid.rsplit(".", 2)[-2] if "." in cid else cid
+        title = str(meta.get("name") or fallback_title).replace('"', "'")
+        tags: list[str] = []
+        if cid == start_chapter:
+            tags.append("START")
+        if not edges[cid]:
+            tags.append("END")
+        label = f"{title} ({', '.join(tags)})" if tags else title
+        lines.append(f'    {nid}["{label}"]')
+
+    for cid, targets in edges.items():
+        src = node_ids[cid]
+        for target in targets:
+            dst = node_ids.get(target)
+            if dst is None:
+                safe_t = target.replace('"', "'")
+                dst = f'missing_{abs(hash(target))}'
+                lines.append(f'    {dst}["MISSING: {safe_t}"]')
+            lines.append(f"    {src} -->|load_chapter| {dst}")
+
+    return "\n".join(lines)

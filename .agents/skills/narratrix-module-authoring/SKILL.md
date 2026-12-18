@@ -18,6 +18,7 @@ Check these invariants whenever designing, editing, or validating modules and ch
 - **Höhenebenen (Elevation):** Objekte und NPCs mit `level > 0` müssen beim Raumwechsel (`_list_room_items`) und bei `schaue` mit Höhenangaben (`oben/unten auf Ebene X`) transparent visualisiert werden.
 - **Verbindliche IDs:** In allen Kapiteln müssen Dictionary-Keys und das interne `id`-Feld strikt übereinstimmen.
 - **Rezept-Verben (`COMBINATIONS`):** In `items.py` dürfen Rezepte laut Schema ausschließlich die Verben `"use"` oder `"break"` verwenden. Synonyme Aktionen (*reparieren*, *anwenden*, *schlagen*) mappt der Dispatcher automatisch auf diese beiden Basistypen.
+- **Transaktions-Konsistenz (`items.py` vs. `npcs.py`):** Wenn ein Rezept in `COMBINATIONS` sowohl über `give`/`use` als auch über eine Dialog-`transaction` erreichbar ist, müssen `condition`-Gates und Hinweistexte (`message` vs. `text`) zwischen `items.py` und `npcs.py` konsistent gehalten werden.
 
 ## 2. Room Network, Modules & Episodes
 

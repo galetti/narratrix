@@ -2417,6 +2417,148 @@ class NarratrixEngineTests(unittest.TestCase):
         with self.assertRaises(ConfigurationError):
             validate_game_config(bad_phase)
 
+    def test_maupiti_three_arcs_and_optional_ep1b_chapter_chain(self) -> None:
+        from engine.handlers.dialogue import DialogueHandler
+
+        ep1_cfg = StoryLoader.load_chapter(MAUPITI_EP1, raise_on_error=True)
+        ep1b_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep1b_bamboo_heist.config",
+            raise_on_error=True,
+        )
+        ep2_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep2_night.config",
+            raise_on_error=True,
+        )
+        assert ep1_cfg is not None and ep1b_cfg is not None and ep2_cfg is not None
+
+        # Arc 1: Roy escapes with book -> ep1b_bamboo_heist -> ep2_night
+        g1 = GameState(copy.deepcopy(ep1_cfg), silent=True)
+        g1.tick(1)
+        g1.trees.jump_to_node("ep1_roy_breakin", "approaching")
+        g1.add_knowledge("ep1_roy_approaching")
+        g1.location = "marie_room"
+        g1.objects["marie_door"].update({"is_locked": False, "is_open": True})
+        next(n for n in g1.npcs if n["id"] == "roy")["location"] = "marie_room"
+        next(n for n in g1.npcs if n["id"] == "bob")["location"] = "pier"
+        g1.tick(1)
+        self.assertEqual(g1.trees.states["ep1_roy_breakin"]["active_node"], "beaten_no_book_unknown")
+
+        g1.location = "saloon"
+        next(n for n in g1.npcs if n["id"] == "maguy")["location"] = "saloon"
+        RuleBasedParser(g1).parse("rede mit maguy")
+        DialogueHandler.step(g1, "report_ep1_ambushed")
+        DialogueHandler.step(g1, "tschüss")
+        g1.tick(1)
+        self.assertEqual(
+            g1.pending_chapter_load,
+            "data.modules.maupiti.chapters.ep1b_bamboo_heist.config",
+        )
+        self.assertEqual(
+            g1.quests.states["ep1_investigation"]["outcome"],
+            "ambushed_book_stolen",
+        )
+
+        transfer_1b = g1.export_transfer_state()
+        g1b = GameState(copy.deepcopy(ep1b_cfg), silent=True, transfer_state=transfer_1b)
+        p1b = RuleBasedParser(g1b)
+        g1b.location = "pier"
+        next(n for n in g1b.npcs if n["id"] == "chris")["location"] = "pier"
+        p1b.parse("rede mit chris")
+        DialogueHandler.step(g1b, "ask_roy_return")
+        DialogueHandler.step(g1b, "tschüss")
+        self.assertEqual(g1b.objects["roy_drawer_key"]["location"], "inventory")
+
+        g1b.location = "roy_cabin"
+        p1b.parse("schließe schublade auf")
+        p1b.parse("öffne schublade")
+        p1b.parse("nimm buch")
+        self.assertEqual(g1b.objects["pirates_book"]["location"], "inventory")
+        self.assertEqual(
+            g1b.trees.states["ep1b_bamboo_recovery"]["outcome"],
+            "recovered_from_bamboo",
+        )
+        self.assertEqual(
+            g1b.pending_chapter_load,
+            "data.modules.maupiti.chapters.ep2_night.config",
+        )
+
+        transfer_2_from_1b = g1b.export_transfer_state()
+        g2_arc1 = GameState(
+            copy.deepcopy(ep2_cfg),
+            silent=True,
+            transfer_state=transfer_2_from_1b,
+        )
+        g2_arc1.tick(1)
+        self.assertIn("from_bamboo_heist", g2_arc1.trees.states["ep2_night_arc"]["choices"])
+        next(n for n in g2_arc1.npcs if n["id"] == "maguy")["location"] = "saloon"
+        RuleBasedParser(g2_arc1).parse("rede mit maguy")
+        DialogueHandler.step(g2_arc1, "arc_bamboo_heist")
+        DialogueHandler.step(g2_arc1, "tschüss")
+        self.assertIn("ep2_maguy_night_briefed", g2_arc1.knowledge)
+
+        # Arc 2: Roy drops book (stealth_hidden) -> direct to ep2_night
+        g2 = GameState(copy.deepcopy(ep1_cfg), silent=True)
+        g2.tick(1)
+        g2.trees.jump_to_node("ep1_roy_breakin", "approaching")
+        g2.add_knowledge("ep1_roy_approaching")
+        g2.quests.states["ep1_investigation"]["stage"] = 3
+        g2.location = "marie_room"
+        g2.objects["marie_door"].update({"is_locked": False, "is_open": True})
+        g2.hidden_in = "marie_bed"
+        next(n for n in g2.npcs if n["id"] == "roy")["location"] = "marie_room"
+        next(n for n in g2.npcs if n["id"] == "bob")["location"] = "pier"
+        g2.tick(1)
+        g2.hidden_in = None
+        RuleBasedParser(g2).parse("nimm buch")
+        g2.location = "saloon"
+        next(n for n in g2.npcs if n["id"] == "maguy")["location"] = "saloon"
+        RuleBasedParser(g2).parse("rede mit maguy")
+        DialogueHandler.step(g2, "report_ep1_unknown")
+        DialogueHandler.step(g2, "tschüss")
+        g2.tick(1)
+        self.assertEqual(g2.pending_chapter_load, "data.modules.maupiti.chapters.ep2_night.config")
+        g2_arc2 = GameState(
+            copy.deepcopy(ep2_cfg),
+            silent=True,
+            transfer_state=g2.export_transfer_state(),
+        )
+        g2_arc2.tick(1)
+        self.assertIn("from_stealth_unknown", g2_arc2.trees.states["ep2_night_arc"]["choices"])
+
+        # Arc 3: Roy never breaks bookshelf (bob_blocks_roy) -> direct to ep2_night
+        g3 = GameState(copy.deepcopy(ep1_cfg), silent=True)
+        g3.tick(1)
+        g3.trees.jump_to_node("ep1_roy_breakin", "approaching")
+        g3.add_knowledge("ep1_roy_approaching")
+        g3.quests.states["ep1_investigation"]["stage"] = 3
+        g3.location = "marie_room"
+        g3.objects["marie_door"].update({"is_locked": False, "is_open": True})
+        next(n for n in g3.npcs if n["id"] == "roy")["location"] = "marie_room"
+        next(n for n in g3.npcs if n["id"] == "bob")["location"] = "marie_room"
+        g3.tick(1)
+        self.assertNotEqual(g3.objects["marie_bookshelf"].get("state"), "broken")
+        self.assertTrue(g3.objects["marie_bookshelf"].get("is_locked"))
+        g3.location = "saloon"
+        next(n for n in g3.npcs if n["id"] == "maguy")["location"] = "saloon"
+        RuleBasedParser(g3).parse("rede mit maguy")
+        DialogueHandler.step(g3, "roy_bookshelf_key")
+        DialogueHandler.step(g3, "tschüss")
+        g3.location = "marie_room"
+        RuleBasedParser(g3).parse("nimm buch")
+        g3.location = "saloon"
+        RuleBasedParser(g3).parse("rede mit maguy")
+        DialogueHandler.step(g3, "report_ep1")
+        DialogueHandler.step(g3, "tschüss")
+        g3.tick(1)
+        self.assertEqual(g3.pending_chapter_load, "data.modules.maupiti.chapters.ep2_night.config")
+        g2_arc3 = GameState(
+            copy.deepcopy(ep2_cfg),
+            silent=True,
+            transfer_state=g3.export_transfer_state(),
+        )
+        g2_arc3.tick(1)
+        self.assertIn("from_bob_witness", g2_arc3.trees.states["ep2_night_arc"]["choices"])
+
 
 if __name__ == "__main__":
     unittest.main()

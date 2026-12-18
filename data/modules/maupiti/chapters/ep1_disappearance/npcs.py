@@ -157,6 +157,23 @@ NPCS: list[NPCData] = [
                     ),
                     "effect": {"type": "learn", "fact": "ep1_reported_to_maguy"},
                 },
+                "report_ep1_ambushed": {
+                    "label": "Maguy vom Überfall und dem gestohlenen Piratenbuch berichten",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "tree_state", "tree": "ep1_roy_breakin", "node": "beaten_no_book_unknown"},
+                            {"type": "knowledge", "value": "ep1_found_pirates_book", "not": True},
+                            {"type": "knowledge", "value": "ep1_reported_ambush", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Heilige Jungfrau – er hat Sie niedergeschlagen und Maries Buch gestohlen?! "
+                        "Diesel und kalter Fisch… das kann nur jemand von der Bamboo sein! "
+                        "Gehen Sie sofort zum Pier, bevor der Kerl die Beweise verschwinden lässt!"
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1_reported_ambush"},
+                },
                 "hidden_bob": {
                     "label": "Nach Kapitän Bob fragen",
                     "hidden": True,

@@ -13,6 +13,8 @@ MODULE_CONFIG: dict[str, Any] = {
     "start_chapter": "data.modules.maupiti.chapters.ep1_disappearance.config",
     "chapters": [
         "data.modules.maupiti.chapters.ep1_disappearance.config",
+        "data.modules.maupiti.chapters.ep1b_bamboo_heist.config",
+        "data.modules.maupiti.chapters.ep2_night.config",
     ],
     "theme": {
         "color_bg": "#0d1b2a",

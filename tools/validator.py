@@ -4,13 +4,16 @@ import argparse
 from pathlib import Path
 import re
 import sys
+from typing import Any
 
 PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from engine.analysis import (
+    export_module_chapter_graph_mermaid,
     export_narrative_trees_mermaid,
+    validate_module_chapter_graph,
     validate_narrative_trees,
     validate_quest_state_graph,
 )
@@ -99,6 +102,39 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
     return 0
 
 
+def _load_module_chapters(mod_cfg: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    chapters = list(mod_cfg.get("chapters") or [mod_cfg["start_chapter"]])
+    loaded: dict[str, dict[str, Any]] = {}
+    for chapter in chapters:
+        cfg = StoryLoader.load_chapter(chapter, raise_on_error=True)
+        if cfg is None:
+            raise ConfigurationError(f"Kapitel '{chapter}' konnte nicht geladen werden.")
+        loaded[chapter] = cfg
+    return loaded
+
+
+def validate_module(mod_id: str, mod_cfg: dict[str, Any]) -> int:
+    chapters = list(mod_cfg.get("chapters") or [mod_cfg["start_chapter"]])
+    exit_code = 0
+    for chapter in chapters:
+        if validate_integrity(chapter) != 0:
+            exit_code = 1
+
+    if exit_code == 0:
+        try:
+            loaded_chapters = _load_module_chapters(mod_cfg)
+        except (ConfigurationError, ImportError, OSError, ValueError) as exc:
+            print(f"❌ KAPITEL-GRAPH: {exc}")
+            return 1
+        graph_errors = validate_module_chapter_graph(mod_cfg["start_chapter"], loaded_chapters)
+        if graph_errors:
+            for err in graph_errors:
+                print(f"❌ KAPITEL-GRAPH: {err}")
+            return 1
+        print(f"✅ Modul-Kapitelgraph '{mod_id}': {len(loaded_chapters)} Kapitel erreichbar.")
+    return exit_code
+
+
 def validate_all_modules() -> int:
     modules = StoryLoader.discover_modules()
     if not modules:
@@ -107,11 +143,9 @@ def validate_all_modules() -> int:
 
     exit_code = 0
     for mod_id, mod_cfg in modules.items():
-        chapters = list(mod_cfg.get("chapters") or [mod_cfg["start_chapter"]])
         print(f"=== Modul '{mod_id}' ({mod_cfg.get('title', mod_id)}) ===")
-        for chapter in chapters:
-            if validate_integrity(chapter) != 0:
-                exit_code = 1
+        if validate_module(mod_id, mod_cfg) != 0:
+            exit_code = 1
     return exit_code
 
 
@@ -125,7 +159,28 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Ereignisbäume des Kapitels als Mermaid-Diagramm ausgeben",
     )
+    parser.add_argument(
+        "--export-chapters",
+        action="store_true",
+        help="Kapitelgraph eines Moduls (--module) als Mermaid-Diagramm ausgeben",
+    )
     args = parser.parse_args(argv)
+
+    if args.export_chapters:
+        if not args.module:
+            print("❌ --export-chapters benötigt --module <modul_id>.")
+            return 1
+        mod_cfg = StoryLoader.get_module(args.module)
+        if not mod_cfg:
+            print(f"❌ Unbekanntes Modul: {args.module}")
+            return 1
+        try:
+            loaded_chapters = _load_module_chapters(mod_cfg)
+        except (ConfigurationError, ImportError, OSError, ValueError) as exc:
+            print(f"❌ Kapitel konnten nicht geladen werden: {exc}")
+            return 1
+        print(export_module_chapter_graph_mermaid(mod_cfg["start_chapter"], loaded_chapters))
+        return 0
 
     if args.export_trees:
         target = args.source or DEFAULT_CHAPTER
@@ -143,11 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         if not mod_cfg:
             print(f"❌ Unbekanntes Modul: {args.module}")
             return 1
-        exit_code = 0
-        for chapter in list(mod_cfg.get("chapters") or [mod_cfg["start_chapter"]]):
-            if validate_integrity(chapter) != 0:
-                exit_code = 1
-        return exit_code
+        return validate_module(args.module, mod_cfg)
     return validate_integrity(args.source or DEFAULT_CHAPTER)
 
 

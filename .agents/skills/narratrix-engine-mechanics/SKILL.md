@@ -15,6 +15,7 @@ Apply these invariants whenever changing files under `engine/` or writing engine
 - **String-Zentralisierung (Lokalisierung):** Alle spielerseitigen System- und Feedback-Texte innerhalb von `engine/` müssen zentral in `engine/strings.py` (`Texts`, inkl. `Texts.direction_name` und `Texts.direction_from`) gepflegt werden – keine hartcodierten deutschen UI-/Ausgabestrings in Handlern oder Systemmodulen.
 - **Zweiseitige Verbindungstüren (Two-Way Doors):** Türen mit `linked_exit`, die zwei Räume verbinden, müssen aus beiden Räumen symmetrisch erreichbar, auflösbar (`Resolver`), bewegungsrelevant (`MovementHandler`), schallrelevant (`AcousticSystem`/`Listen`) und pfadfindungsfähig (`Pathfinder`) sein – selbst wenn die Entität physisch nur im Ursprungsraum definiert ist.
 - **Remote-Comms-NPCs (`remote_comms`):** Keine NPC-ID-Sonderfälle in der Engine; deklarativ über `"remote_comms": True` und `location: LOC_VOID` in `NPCData`. Sie bleiben über `Resolver.find_mentioned_npc` und `DialogueHandler.talk` global ansprechbar, erscheinen nicht in physischen Raumlisten (`present_npcs`) und werden in `build_world_context()` auf `game.location` geerdet.
+- **Öffenbare & lesbare Items (`openable`, `read_text`):** Nicht-Container-Objekte (z. B. Briefe) werden über `"openable": True`, `"is_open": False`, optional `"open_desc"` und `"read_text"` abgebildet. `ExplorationHandler.read` prüft bei gesetztem `read_text`, ob ein `openable`/Container-Objekt geöffnet ist (`READ_CLOSED`), und fällt ohne `read_text` sauber auf `look` zurück.
 
 ## 2. Containers, Physics, Scales & Zero-G
 
@@ -35,6 +36,7 @@ Apply these invariants whenever changing files under `engine/` or writing engine
   - `_mark_broken()` sichert `_orig_desc`, damit `fix` die Originalbeschreibung wiederherstellt; `STATE_BROKEN` sperrt Werkzeuge (Reparatur, `reach`, `acoustic_boost`), `climbable`-Objekte und Waagen.
 - **Akustik:** `AcousticsSystem.get_audibility_through_neighbor()` erzwingt `transmission > 0.01` zwingend *vor* `tool_bonus` entlang eingehender Kanten (`neighbor -> listener`).
 - **Events:** `EventManager` erzwingt Zyklus-/Tiefen-Schutz (`_active_events`, `MAX_TRIGGER_DEPTH`) sowie Short-Circuit bei `game_over`/`pending_chapter_load`.
+- **Dialog-Transaktionen & Events:** Nach erfolgreicher `transaction`-Ausführung in `DialogueSystem.handle_selection()` stets `game.events.update()` ausführen – auch wenn das Dialog-Entry keine eigenen `effect`/`effects` besitzt.
 - **NPC-Befehle & Autonomie in der Engine:** Keine hartcodierten NPC-IDs in `engine/`. Laufende `active_order`-Zustände (`move`, `goto`, `follow`, `stay`) werden in `AISystem.process_all_npcs()` verarbeitet, im Savegame persistiert und automatisch beendet, sobald `OrderHandler.is_npc_obedient()` nicht mehr erfüllt ist (z. B. nach Quest-Abschluss). Prioritätskette: `active_order` → `overrides` → `schedule` (`mandatory: True`) → Behavior Tree.
 
 ## 4. Persistence, Parsers & Resolver
@@ -46,6 +48,7 @@ Apply these invariants whenever changing files under `engine/` or writing engine
   - Alle Himmelsrichtungs-Kürzel (`n`, `s`, `w`, `o`, `u`, `d`) sowie Bindestrich-Kommandos müssen sowohl im `SpacyParser` als auch im `RuleBasedParser` fehlerfrei verarbeitet werden.
   - Adressierte NPC-Befehle müssen in beiden Parsern über `OrderHandler.extract_addressed_order()` **vor** Satzzeichenbereinigung und Spacy-Verb-Extraktion abgefangen werden.
   - **Resolver-Invariante:** Zielauflösungen mit `FILTER_ROOM` und `FILTER_RECURSIVE` müssen stets sowohl Raumobjekte als auch anwesende NPCs (`game.npcs`) erfassen.
+  - **Ressourcen-Ambiguität bei `give` / Crafting:** Trägt der Spieler mehrere Stapel mit derselben nicht-leeren `resource_id` im Inventar, lösen `CraftingSystem` und `InventoryHandler.give()` eine `AmbiguityError` über die gemeinsame `resource_id` automatisch auf.
   - Kletter-Befehle müssen gängige Präpositionen (`auf`, `in`, `runter`, `hoch`) tolerant behandeln.
   - **Physische Verb-Semantik:** Verben bilden direkte Spieleraktionen ab, statt mehrstufige Geräte-Interaktionen magisch abzukürzen (z. B. `wiege` vs. `lege <item> auf <waage>`; unpassende Kombinationen geben einen freundlichen Befehlshinweis).
 

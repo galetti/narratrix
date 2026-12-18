@@ -19,6 +19,7 @@ QUESTS: dict[str, QuestDefinitionData] = {
             "stealth_witness": "Du hast Roy beim Einbruch auf frischer Tat überführt und das Piratenbuch gesichert.",
             "stealth_unidentified": "Du hast den Einbruch beobachtet und das Piratenbuch gesichert – die Identität des Täters bleibt jedoch noch im Dunkeln.",
             "evidence_only": "Du hast das Piratenbuch nach dem Einbruch gesichert.",
+            "ambushed_book_stolen": "Du wurdest beim Einbruch niedergeschlagen und der Täter entkam mit dem Piratenbuch Richtung Bamboo.",
         },
         "exclusive_with": [],
     }
@@ -365,7 +366,10 @@ EVENTS: list[EventData] = [
             ],
         },
         "message": "Episode 1 abgeschlossen: Du hast Roy beim Einbruch überführt und wichtige Beweise gesichert!",
-        "effects": [{"type": "quest_complete", "id": "ep1_investigation", "outcome": "stealth_witness"}],
+        "effects": [
+            {"type": "quest_complete", "id": "ep1_investigation", "outcome": "stealth_witness"},
+            {"type": "load_chapter", "chapter": "data.modules.maupiti.chapters.ep2_night.config"},
+        ],
     },
     {
         "id": "ep1_complete_stealth_unknown",
@@ -380,7 +384,10 @@ EVENTS: list[EventData] = [
             ],
         },
         "message": "Episode 1 abgeschlossen: Du hast den Einbruch beobachtet und das Piratenbuch gesichert!",
-        "effects": [{"type": "quest_complete", "id": "ep1_investigation", "outcome": "stealth_unidentified"}],
+        "effects": [
+            {"type": "quest_complete", "id": "ep1_investigation", "outcome": "stealth_unidentified"},
+            {"type": "load_chapter", "chapter": "data.modules.maupiti.chapters.ep2_night.config"},
+        ],
     },
     {
         "id": "ep1_complete_evidence",
@@ -394,7 +401,26 @@ EVENTS: list[EventData] = [
             ],
         },
         "message": "Episode 1 abgeschlossen: Das Piratenbuch ist in deinem Besitz, auch wenn der Einbrecher entkommen ist.",
-        "effects": [{"type": "quest_complete", "id": "ep1_investigation", "outcome": "evidence_only"}],
+        "effects": [
+            {"type": "quest_complete", "id": "ep1_investigation", "outcome": "evidence_only"},
+            {"type": "load_chapter", "chapter": "data.modules.maupiti.chapters.ep2_night.config"},
+        ],
+    },
+    {
+        "id": "ep1_complete_ambushed",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "tree_state", "tree": "ep1_roy_breakin", "node": "beaten_no_book_unknown"},
+                {"type": "knowledge", "value": "ep1_reported_ambush"},
+            ],
+        },
+        "message": "Episode 1 abgeschlossen: Der Einbrecher ist mit dem Piratenbuch entkommen – die Spur aus Diesel und kaltem Fisch führt direkt zur Bamboo!",
+        "effects": [
+            {"type": "quest_complete", "id": "ep1_investigation", "outcome": "ambushed_book_stolen"},
+            {"type": "load_chapter", "chapter": "data.modules.maupiti.chapters.ep1b_bamboo_heist.config"},
+        ],
     },
     {
         "id": "ep1_juste_smoke_at_pier",

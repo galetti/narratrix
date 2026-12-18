@@ -3422,5 +3422,195 @@ class TestNarrativeTrees(unittest.TestCase):
         self.assertIn("depends_on", mermaid)
 
 
+class TestModuleChapterGraphValidation(unittest.TestCase):
+    @staticmethod
+    def _chapter(
+        name: str,
+        *,
+        events: list[dict[str, Any]] | None = None,
+        narrative_trees: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "meta": {"name": name},
+            "events": events or [],
+            "narrative_matrix": [],
+            "combinations": [],
+            "npcs": [],
+            "narrative_trees": narrative_trees or {},
+        }
+
+    def test_linear_and_branching_optional_chapters_pass(self) -> None:
+        from engine.analysis import validate_module_chapter_graph
+
+        # 1. Linear campaign: ep1 -> ep2 -> ep3
+        linear = {
+            "ep1": self._chapter(
+                "Ep1",
+                events=[{"id": "go_2", "effects": [{"type": "load_chapter", "chapter": "ep2"}]}],
+            ),
+            "ep2": self._chapter(
+                "Ep2",
+                events=[{"id": "go_3", "effects": [{"type": "load_chapter", "chapter": "ep3"}]}],
+            ),
+            "ep3": self._chapter("Ep3"),
+        }
+        self.assertEqual(validate_module_chapter_graph("ep1", linear), [])
+
+        # 2. Branching campaign with optional side chapter & multiple endings
+        branching = {
+            "ep1": self._chapter(
+                "Ep1",
+                narrative_trees={
+                    "arc": {
+                        "start_node": "start",
+                        "nodes": {
+                            "start": {
+                                "branches": [
+                                    {
+                                        "id": "take_side",
+                                        "to": "done",
+                                        "effects": [{"type": "load_chapter", "chapter": "ep1_side"}],
+                                    },
+                                    {
+                                        "id": "skip_side",
+                                        "to": "done",
+                                        "effects": [{"type": "load_chapter", "chapter": "ep2"}],
+                                    },
+                                ]
+                            },
+                            "done": {"terminal": True},
+                        },
+                    }
+                },
+            ),
+            "ep1_side": self._chapter(
+                "Ep1 Side",
+                events=[{"id": "side_to_2", "effects": [{"type": "load_chapter", "chapter": "ep2"}]}],
+            ),
+            "ep2": self._chapter(
+                "Ep2",
+                events=[
+                    {"id": "good", "effects": [{"type": "load_chapter", "chapter": "ep3_good"}]},
+                    {"id": "bad", "effects": [{"type": "load_chapter", "chapter": "ep3_bad"}]},
+                ],
+            ),
+            "ep3_good": self._chapter("Good Ending"),
+            "ep3_bad": self._chapter("Bad Ending"),
+        }
+        self.assertEqual(validate_module_chapter_graph("ep1", branching), [])
+
+    def test_unregistered_target_and_unreachable_chapter_fail(self) -> None:
+        from engine.analysis import validate_module_chapter_graph
+
+        chapters = {
+            "ep1": self._chapter(
+                "Ep1",
+                events=[{"id": "bad_jump", "effects": [{"type": "load_chapter", "chapter": "missing_ep"}]}],
+            ),
+            "ep_orphan": self._chapter("Orphan"),
+        }
+        issues = validate_module_chapter_graph("ep1", chapters)
+        self.assertTrue(any("missing_ep" in msg for msg in issues))
+        self.assertTrue(any("ep_orphan" in msg and "nicht über load_chapter erreichbar" in msg for msg in issues))
+
+    def test_cross_chapter_tree_state_validation(self) -> None:
+        from engine.analysis import validate_module_chapter_graph
+
+        ep1_tree = {
+            "start_node": "s",
+            "carry_over": True,
+            "nodes": {
+                "s": {"branches": [{"id": "b_save", "to": "saved"}]},
+                "saved": {"terminal": True, "outcome": "ally_saved"},
+            },
+        }
+        valid_chapters = {
+            "ep1": self._chapter(
+                "Ep1",
+                narrative_trees={"ep1_arc": ep1_tree},
+                events=[{"id": "next", "effects": [{"type": "load_chapter", "chapter": "ep2"}]}],
+            ),
+            "ep2": self._chapter(
+                "Ep2",
+                events=[
+                    {
+                        "id": "check_ep1",
+                        "condition": {
+                            "type": "tree_state",
+                            "tree": "ep1_arc",
+                            "visited_node": "saved",
+                            "visited_branch": "b_save",
+                            "outcome": "ally_saved",
+                        },
+                    }
+                ],
+            ),
+        }
+        self.assertEqual(validate_module_chapter_graph("ep1", valid_chapters), [])
+
+        # Missing carry_over: True
+        no_carry = {
+            "ep1": self._chapter(
+                "Ep1",
+                narrative_trees={
+                    "ep1_arc": {
+                        "start_node": "s",
+                        "carry_over": False,
+                        "nodes": {
+                            "s": {"branches": [{"id": "b_save", "to": "saved"}]},
+                            "saved": {"terminal": True, "outcome": "ally_saved"},
+                        },
+                    }
+                },
+                events=[{"id": "next", "effects": [{"type": "load_chapter", "chapter": "ep2"}]}],
+            ),
+            "ep2": valid_chapters["ep2"],
+        }
+        issues_no_carry = validate_module_chapter_graph("ep1", no_carry)
+        self.assertTrue(any("carry_over" in msg for msg in issues_no_carry))
+
+        # Unknown tree and invalid outcome/branch/node
+        bad_refs = {
+            "ep1": valid_chapters["ep1"],
+            "ep2": self._chapter(
+                "Ep2",
+                events=[
+                    {"id": "c1", "condition": {"type": "tree_state", "tree": "unknown_tree"}},
+                    {
+                        "id": "c2",
+                        "condition": {
+                            "type": "tree_state",
+                            "tree": "ep1_arc",
+                            "node": "nope",
+                            "visited_branch": "bad_br",
+                            "outcome": "bad_out",
+                        },
+                    },
+                ],
+            ),
+        }
+        issues_bad_refs = validate_module_chapter_graph("ep1", bad_refs)
+        self.assertTrue(any("unknown_tree" in msg for msg in issues_bad_refs))
+        self.assertTrue(any("nope" in msg for msg in issues_bad_refs))
+        self.assertTrue(any("bad_br" in msg for msg in issues_bad_refs))
+        self.assertTrue(any("bad_out" in msg for msg in issues_bad_refs))
+
+    def test_export_module_chapter_graph_mermaid(self) -> None:
+        from engine.analysis import export_module_chapter_graph_mermaid
+
+        chapters = {
+            "ep1": self._chapter(
+                "Arrival",
+                events=[{"id": "go", "effects": [{"type": "load_chapter", "chapter": "ep2"}]}],
+            ),
+            "ep2": self._chapter("Finale"),
+        }
+        mermaid = export_module_chapter_graph_mermaid("ep1", chapters)
+        self.assertIn("flowchart TD", mermaid)
+        self.assertIn("Arrival (START)", mermaid)
+        self.assertIn("Finale (END)", mermaid)
+        self.assertIn("load_chapter", mermaid)
+
+
 if __name__ == "__main__":
     unittest.main()

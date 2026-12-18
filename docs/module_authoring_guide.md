@@ -556,6 +556,11 @@ When a `load_chapter` effect triggers, `GameState.export_transfer_state()` trans
 - `time` and `stability`
 - `trees` (`carry_over: True` narrative trees)
 
+`load_chapter` works as a regular effect in events, dialogues, combinations, and `narrative_trees` branches, enabling linear campaigns, optional side-chapters, and multiple ending chapters. Running `python -m tools.validator --all` (or `--module <id>`) automatically validates the module-level chapter graph (reachability from `start_chapter`, valid `load_chapter` targets, and cross-chapter `tree_state` references against `carry_over: True` ancestor trees). Visualize a module's chapter graph via:
+```bash
+python -m tools.validator --module deep_zero --export-chapters
+```
+
 > [!WARNING]
 > Prefix episode-specific knowledge flags (e.g. `ep1_quest_started`, `ep2_quest_started`) so flags from Episode 1 do not accidentally satisfy conditions in Episode 2.
 
