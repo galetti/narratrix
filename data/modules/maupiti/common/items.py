@@ -203,7 +203,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     "roy_radio": {
         "id": "roy_radio",
         "name": "Altes Radiogerät",
-        "aliases": ["radio", "radiogeraet", "radiogerät", "funkgeraet"],
+        "aliases": ["radio", "radiogeraet", "radiogerät", "funkgeraet", "funkgerät", "funk", "kurzwellenradio"],
         "location": "roy_cabin",
         "type": TYPE_SCENERY,
         "desc": "Ein klobiges Kurzwellenradio mit verstellter Frequenzskala – aktuell ist nur leises Rauschen zu hören.",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from engine.constants import LOC_VOID
 from engine.schema import EventData, NarrativeTreeData, QuestDefinitionData
 
 QUESTS: dict[str, QuestDefinitionData] = {
@@ -211,6 +212,17 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                             {"type": "spawn_item", "item": "medaillon", "location": "north_beach"},
                             {"type": "spawn_item", "item": "juste_key", "location": "pier"},
                             {"type": "spawn_item", "item": "chess_book", "location": "roy_cabin"},
+                            {
+                                "type": "update_object",
+                                "target": "roy_radio",
+                                "updates": {
+                                    "desc": (
+                                        "Das alte Kurzwellenradio ist noch warm vom Betrieb. Die Skala steht "
+                                        "auf einer markierten Seefunkfrequenz, und ein Fetzen Störgeräusch "
+                                        "knistert nach der verschlüsselten Durchsage."
+                                    )
+                                },
+                            },
                             {"type": "learn", "fact": "ep2_murder_clues_spawned"},
                             {"type": "learn", "fact": "ep2_roy_radio_active"},
                         ],
@@ -261,7 +273,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                 "updates": {
                                     "desc": (
                                         "Bei Ebbe liegt der Grund des Gezeitenteichs fast trocken: "
-                                        "Am Uferfels zeichnet sich die Inschrift 'Walassou' ab."
+                                        "Am Uferfels zeichnet sich die Inschrift „Walassou“ ab."
                                     )
                                 },
                             },
@@ -324,7 +336,18 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                             "Mit dem ersten Morgenlicht erreicht dich eine Schreckensnachricht: "
                             "Der alte Juste liegt tot in seiner Hütte!"
                         ),
-                        "effects": [{"type": "learn", "fact": "ep2_juste_murdered"}],
+                        "effects": [
+                            {"type": "spawn_item", "item": "juste_body", "location": "juste_hut"},
+                            {
+                                "type": "update_object",
+                                "target": "juste",
+                                "updates": {
+                                    "location": LOC_VOID,
+                                    "schedule": [],
+                                },
+                            },
+                            {"type": "learn", "fact": "ep2_juste_murdered"},
+                        ],
                     },
                 ],
             },

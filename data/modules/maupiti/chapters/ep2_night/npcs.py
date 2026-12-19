@@ -27,7 +27,7 @@ NPCS: list[NPCData] = [
         "dialogue": {
             "default": {
                 "greeting": "Guten Abend, Monsieur Lange. Die Nacht legt sich über Maupiti, und im Haus liegt Spannung in der Luft.",
-                "default": "Sehen Sie sich im Salon um – vorhin wurde hier ein seltsamer Brief für Anita abgelegt.",
+                "default": "Diese Nacht hat zu viele Schatten, Monsieur Lange. Fragen Sie ruhig konkret nach, wenn Sie etwas herausgefunden haben.",
                 "arc_bamboo_heist": {
                     "label": "Mit Maguy über das zurückeroberte Piratenbuch und die Nacht sprechen",
                     "condition": {
@@ -165,7 +165,7 @@ NPCS: list[NPCData] = [
                     "hidden": True,
                     "keywords": ["chris"],
                     "text": (
-                        "Chris wirkt anständig, im Gegensatz zu dem Rest der Bamboo-Mannschaft. "
+                        "Chris wirkt anständig, im Gegensatz zum Rest der Bamboo-Mannschaft. "
                         "Er steht oft draußen am Pier und raucht."
                     ),
                 },
@@ -217,6 +217,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach Juste fragen",
                     "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered", "not": True},
                     "keywords": ["juste", "fischer"],
                     "text": (
                         "Der alte Juste sitzt bei Einbruch der Nacht in seiner Hütte. "
@@ -374,8 +375,27 @@ NPCS: list[NPCData] = [
                     "condition": {"type": "inventory", "item": "medaillon"},
                     "keywords": ["medaillon", "amulett", "anhaenger", "anhänger", "initialen"],
                     "text": (
-                        "Das ist Maries goldenes Medaillon mit den Initialen 'M & B'! "
+                        "Das ist Maries goldenes Medaillon mit den Initialen „M & B“! "
                         "Dass Sie es am Nordstrand gefunden haben, lässt mir das Blut in den Adern gefrieren."
+                    ),
+                },
+                "hidden_anton_saw_roy": {
+                    "label": "Nach Antons Beobachtung nahe Justes Hütte fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_anton_bribed"},
+                    "keywords": [
+                        "bestechung",
+                        "bestochen",
+                        "justes huette",
+                        "justes hütte",
+                        "huette",
+                        "hütte",
+                        "rueckweg",
+                        "rückweg",
+                    ],
+                    "text": (
+                        "Anton hat Roy mitten in der Nacht nahe Justes Hütte gesehen? "
+                        "Lieber Himmel, dieser Mann bringt wirklich Unglück über unsere Insel!"
                     ),
                 },
                 "hidden_anton_sue_overheard": {
@@ -386,6 +406,16 @@ NPCS: list[NPCData] = [
                     "text": (
                         "In Sues Zimmer wurde mitten in der Nacht getuschelt – mit dem Ersten Offizier "
                         "der Brisban?! Was für Geheimnisse verbergen diese beiden vor uns?"
+                    ),
+                },
+                "hidden_lantern_north_beach": {
+                    "label": "Nach der Laterne Richtung Nordstrand fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_sue_bribed"},
+                    "keywords": ["laterne", "nordstrand", "lichtschein"],
+                    "text": (
+                        "Eine einsame Laterne um zwei Uhr morgens auf dem Weg zum Nordstrand… "
+                        "was haben diese Leute nur im Schilde, Monsieur Lange?"
                     ),
                 },
                 "hidden_low_tide": {
@@ -402,7 +432,7 @@ NPCS: list[NPCData] = [
                     "label": "Nach Justes Ermordung fragen",
                     "hidden": True,
                     "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
-                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "keywords": ["mord", "leiche", "leichnam", "toter", "ermordet", "juste", "fischer"],
                     "text": (
                         "Der arme alte Juste ermordet in seiner eigenen Hütte… "
                         "Monsieur Lange, unter uns geht ein Mörder um!"
@@ -561,6 +591,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach Juste fragen",
                     "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered", "not": True},
                     "keywords": ["juste", "fischer"],
                     "text": (
                         "Der alte Fischer? Der glaubt an Geister im Wasser. "
@@ -679,11 +710,31 @@ NPCS: list[NPCData] = [
                         "Lassen Sie die Finger von Dingen, die Ihnen nicht gehören."
                     ),
                 },
+                "hidden_anton_saw_roy": {
+                    "label": "Roy damit konfrontieren, dass Anton ihn nahe Justes Hütte sah",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_anton_bribed"},
+                    "keywords": ["justes huette", "justes hütte", "rueckweg", "rückweg", "gesehen", "beobachtet"],
+                    "text": (
+                        "Der Erste Offizier der Brisban hat wohl zu tief ins Glas geschaut, "
+                        "wenn er behauptet, mich in der Nähe von Justes Hütte gesehen zu haben."
+                    ),
+                },
+                "hidden_low_tide": {
+                    "label": "Nach der Ebbe und der Inschrift Walassou fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_low_tide_active"},
+                    "keywords": ["ebbe", "walassou", "inschrift", "gezeitenteich"],
+                    "text": (
+                        "Ebbe legt auf jeder Insel alten Müll und Moos frei. "
+                        "Was mich an einem stinkenden Teich interessieren sollte, wissen nur Sie, Detektiv."
+                    ),
+                },
                 "hidden_juste_murdered": {
                     "label": "Nach Justes Ermordung fragen",
                     "hidden": True,
                     "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
-                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "keywords": ["mord", "leiche", "leichnam", "toter", "ermordet", "juste", "fischer"],
                     "text": (
                         "Der alte Fischer ist tot? Auf so einer Insel passieren nachts eben Unfälle. "
                         "Sparen Sie sich Ihre Verdächtigungen, Monsieur Lange."
@@ -826,6 +877,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach Juste fragen",
                     "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered", "not": True},
                     "keywords": ["juste", "fischer"],
                     "text": (
                         "Der alte Juste traut sich nach Einbruch der Dunkelheit kaum vor seine Hütte. "
@@ -982,11 +1034,31 @@ NPCS: list[NPCData] = [
                         "jetzt ist klar, warum Roy die ganze Nacht wie ein Raubtier auf und ab schlich."
                     ),
                 },
+                "hidden_anton_saw_roy": {
+                    "label": "Nach Antons Beobachtung nahe Justes Hütte fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_anton_bribed"},
+                    "keywords": ["justes huette", "justes hütte", "huette", "hütte", "rueckweg", "rückweg"],
+                    "text": (
+                        "Anton hat Roy nahe Justes Hütte gesehen? Das wundert mich kein bisschen – "
+                        "Roy war heute Nacht öfter unterwegs, als er zugibt."
+                    ),
+                },
+                "hidden_low_tide": {
+                    "label": "Nach der Ebbe und der Inschrift Walassou fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_low_tide_active"},
+                    "keywords": ["ebbe", "walassou", "inschrift", "gezeitenteich"],
+                    "text": (
+                        "Wenn das Wasser abläuft, kommen am Gezeitenteich Dinge zum Vorschein, "
+                        "die den ganzen Tag über verborgen bleiben. Passen Sie auf, wer dort zuerst nachsieht."
+                    ),
+                },
                 "hidden_juste_murdered": {
                     "label": "Nach Justes Ermordung fragen",
                     "hidden": True,
                     "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
-                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "keywords": ["mord", "leiche", "leichnam", "toter", "ermordet", "juste", "fischer"],
                     "text": (
                         "Juste tot in seiner Hütte… ich habe es geahnt, Monsieur Lange. "
                         "Nähern Sie sich Roy heute nicht mehr allein."
@@ -1115,6 +1187,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach Juste fragen",
                     "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered", "not": True},
                     "keywords": ["juste", "fischer"],
                     "text": (
                         "Der alte Juste steckt in seinem Aberglauben fest. "
@@ -1235,7 +1308,7 @@ NPCS: list[NPCData] = [
                     "condition": {"type": "inventory", "item": "medaillon"},
                     "keywords": ["medaillon", "amulett", "anhaenger", "anhänger", "initialen"],
                     "text": (
-                        "'M & B' – Marie und Bob. Wenn ihr Medaillon draußen am Nordstrand lag, "
+                        "„M & B“ – Marie und Bob. Wenn ihr Medaillon draußen am Nordstrand lag, "
                         "sollte unser feiner Jachtkapitän vielleicht einmal erklären, was dort passiert ist."
                     ),
                 },
@@ -1256,11 +1329,37 @@ NPCS: list[NPCData] = [
                         "Inseltheater also doch nur um Geld und Beute."
                     ),
                 },
+                "hidden_code_sheet_roy": {
+                    "label": "Nach Roys Suche am Klavier fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_roy_stole_code1"},
+                            {"type": "knowledge", "value": "ep2_roy_missed_code1"},
+                        ],
+                    },
+                    "keywords": ["code", "chiffre", "buchstaben", "resonanzfach"],
+                    "text": (
+                        "Roy hat im alten Klavier nach einem verschlüsselten Zettel gewühlt? "
+                        "Kein Wunder, dass hier niemand mehr ein Auge zutut."
+                    ),
+                },
+                "hidden_low_tide": {
+                    "label": "Nach der Ebbe und der Inschrift Walassou fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_low_tide_active"},
+                    "keywords": ["ebbe", "walassou", "inschrift", "gezeitenteich"],
+                    "text": (
+                        "Ein alter Name, den die Ebbe freigibt? Klingt nach Seemannsgarn – "
+                        "außer es steckt tatsächlich eine alte Beute dahinter."
+                    ),
+                },
                 "hidden_juste_murdered": {
                     "label": "Nach Justes Ermordung fragen",
                     "hidden": True,
                     "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
-                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "keywords": ["mord", "leiche", "leichnam", "toter", "ermordet", "juste", "fischer"],
                     "text": (
                         "Juste wurde ermordet?! Dann war das Rascheln heute Nacht kein harmloser Streich – "
                         "dieser Mensch tötet jeden, der ihm im Weg steht."
@@ -1391,6 +1490,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach Juste fragen",
                     "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered", "not": True},
                     "keywords": ["juste", "fischer"],
                     "text": (
                         "Der alte Fischer redet nur in Rätseln. "
@@ -1547,7 +1647,7 @@ NPCS: list[NPCData] = [
                     "condition": {"type": "knowledge", "value": "ep2_low_tide_active"},
                     "keywords": ["ebbe", "walassou", "inschrift"],
                     "text": (
-                        "Bei Ebbe taucht am Gezeitenteich der Name 'Walassou' auf? "
+                        "Bei Ebbe taucht am Gezeitenteich der Name „Walassou“ auf? "
                         "Genau davon stand etwas in Maries Piratenbuch, Jérôme!"
                     ),
                 },
@@ -1568,11 +1668,31 @@ NPCS: list[NPCData] = [
                         "Darum also waren alle so besessen von Maries Buch!"
                     ),
                 },
+                "hidden_anton_bribed": {
+                    "label": "Nach Antons Beobachtung nahe Justes Hütte fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_anton_bribed"},
+                    "keywords": ["bestechung", "schweigegeld", "justes huette", "justes hütte", "rueckweg", "rückweg"],
+                    "text": (
+                        "Ich musste erst erfahren, dass du meinen eigenen Ersten Offizier bezahlen musstest, "
+                        "damit er zugibt, Roy nahe Justes Hütte gesehen zu haben? Verdammt, Anton!"
+                    ),
+                },
+                "hidden_sue_bribed": {
+                    "label": "Nach der Laterne Richtung Nordstrand fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_sue_bribed"},
+                    "keywords": ["laterne", "nordstrand", "lichtschein"],
+                    "text": (
+                        "Um zwei Uhr eine Laterne Richtung Nordstrand… Jérôme, dort haben wir Maries "
+                        "Spur verloren! Wenn jemand nachts dort war, muss er wissen, was passiert ist!"
+                    ),
+                },
                 "hidden_juste_murdered": {
                     "label": "Nach Justes Ermordung fragen",
                     "hidden": True,
                     "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
-                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "keywords": ["mord", "leiche", "leichnam", "toter", "ermordet", "juste", "fischer"],
                     "text": (
                         "Der alte Juste wurde ermordet?! Jérôme, wir müssen den Mörder stellen, "
                         "bevor Marie das nächste Opfer wird!"
@@ -1816,6 +1936,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach Juste fragen",
                     "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered", "not": True},
                     "keywords": ["juste", "fischer"],
                     "text": "Der alte Fischer hält sich am liebsten in seiner Hütte versteckt.",
                 },
@@ -1835,11 +1956,31 @@ NPCS: list[NPCData] = [
                         "habe ich Roy nahe Justes Hütte gesehen. Fragen Sie mich nicht weiter nach Sue."
                     ),
                 },
+                "hidden_sue_contradicts": {
+                    "label": "Anton auf Sues Aussage über die Laterne ansprechen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_sue_bribed"},
+                    "keywords": ["laterne", "nordstrand", "luegt", "lügt", "widerspruch"],
+                    "text": (
+                        "Sue redet viel, wenn sie Angst hat. Ich habe weder eine Laterne am Nordstrand "
+                        "gesehen noch habe ich Lust, ihre Geschichten zu bestätigen."
+                    ),
+                },
+                "hidden_low_tide": {
+                    "label": "Nach der Ebbe und dem Gezeitenteich fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_low_tide_active"},
+                    "keywords": ["ebbe", "walassou", "inschrift", "gezeitenteich"],
+                    "text": (
+                        "Ebbe im Morgenlicht ist nichts Besonderes. Was an Land im Schlick liegt, "
+                        "geht die Crew der Brisban nichts an."
+                    ),
+                },
                 "hidden_juste_murdered": {
                     "label": "Nach Justes Ermordung fragen",
                     "hidden": True,
                     "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
-                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "keywords": ["mord", "leiche", "leichnam", "toter", "ermordet", "juste", "fischer"],
                     "text": (
                         "Ein Mord an Land… das ändert alles, Monsieur Lange. "
                         "Bis das geklärt ist, bleibt an Bord der Brisban jeder auf seinem Posten."
@@ -1922,6 +2063,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach Juste fragen",
                     "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered", "not": True},
                     "keywords": ["juste", "fischer"],
                     "text": "Juste redet immer von bösen Vorzeichen… heute Nacht glaube ich ihm fast.",
                 },
@@ -1945,14 +2087,250 @@ NPCS: list[NPCData] = [
                         "oh Gott, wenn es draußen am Nordstrand lag!"
                     ),
                 },
+                "hidden_anton_saw_roy": {
+                    "label": "Nach Antons Beobachtung nahe Justes Hütte fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_anton_bribed"},
+                    "keywords": ["justes huette", "justes hütte", "huette", "hütte", "rueckweg", "rückweg"],
+                    "text": (
+                        "Anton hat Roy nahe Justes Hütte gesehen, nachdem er bei mir war?! "
+                        "Oh Gott… dann lief dieser unheimliche Mann wirklich mitten in der Nacht draußen herum!"
+                    ),
+                },
+                "hidden_low_tide": {
+                    "label": "Nach der Ebbe und der Inschrift Walassou fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_low_tide_active"},
+                    "keywords": ["ebbe", "walassou", "inschrift", "gezeitenteich"],
+                    "text": (
+                        "Walassou… allein dieser Name klingt wie ein Fluch! "
+                        "Bei Ebbe sieht der Gezeitenteich unheimlich aus."
+                    ),
+                },
                 "hidden_juste_murdered": {
                     "label": "Nach Justes Ermordung fragen",
                     "hidden": True,
                     "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
-                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "keywords": ["mord", "leiche", "leichnam", "toter", "ermordet", "juste", "fischer"],
                     "text": (
                         "Oh mein Gott, der alte Juste ist ermordet worden?! "
                         "Ich traue mich heute keinen Schritt mehr vor die Tür, Monsieur Lange!"
+                    ),
+                },
+            }
+        },
+    },
+    {
+        "id": "bruce",
+        "name": "Bruce",
+        "img": "face_bruce",
+        "aliases": ["bruce", "kapitaen bruce", "kapitän bruce"],
+        "desc": "Kapitän des Fischkutters Bamboo. Im schwachen Licht seiner Kajüte wirkt er noch übermüdeter und gereizter.",
+        "location": "bruce_cabin",
+        "behavior_id": "routine",
+        "speed": 1.0,
+        "personality": (
+            "You are Bruce, captain of the fishing boat Bamboo. You have shut yourself in your cabin "
+            "for the night after the cyclone, irritable and suspicious of anyone asking about your cargo "
+            "or crew. Keep replies brief and gruff, and never invent clues or confess to smuggling."
+        ),
+        "schedule": [
+            {
+                "id": "ep2_bruce_cabin_night",
+                "rooms": {"bruce_cabin": 100},
+                "stay_minutes": 30,
+            }
+        ],
+        "dialogue": {
+            "default": {
+                "greeting": "Was suchen Sie mitten in der Nacht in meiner Kajüte, Detektiv?",
+                "default": "Gehen Sie von Bord und lassen Sie mich in Ruhe schlafen.",
+                "hidden_marie": {
+                    "label": "Nach Marie fragen",
+                    "hidden": True,
+                    "keywords": ["marie", "verschwinden"],
+                    "text": (
+                        "Dieses Mädchen geht mich nichts an. Ich habe genug Ärger mit meinem Kutter "
+                        "und dem verfluchten Zyklon."
+                    ),
+                },
+                "hidden_roy": {
+                    "label": "Nach Roy fragen",
+                    "hidden": True,
+                    "keywords": ["roy", "einbrecher", "einbruch", "dieb"],
+                    "text": (
+                        "Roy ist erwachsen. Was er nachts an Land treibt, ist seine Sache – "
+                        "solange er morgen früh pünktlich zum Auslaufen an Deck steht."
+                    ),
+                },
+                "hidden_chris": {
+                    "label": "Nach Chris fragen",
+                    "hidden": True,
+                    "keywords": ["chris"],
+                    "text": (
+                        "Chris soll lieber seine Arbeit machen, statt die ganze Nacht am Pier "
+                        "zu qualmen und dummes Zeug zu reden."
+                    ),
+                },
+                "hidden_bamboo": {
+                    "label": "Nach der Bamboo fragen",
+                    "hidden": True,
+                    "keywords": ["bamboo", "kutter", "fischkutter", "schiff", "laderaum"],
+                    "text": (
+                        "Der Sturm hat uns ordentlich durchgeschüttelt. "
+                        "Mein Laderaum geht Sie trotzdem nichts an, Monsieur Lange."
+                    ),
+                },
+                "hidden_bob": {
+                    "label": "Nach Kapitän Bob fragen",
+                    "hidden": True,
+                    "keywords": ["bob", "kapitaen bob", "kapitän bob"],
+                    "text": (
+                        "Bob läuft wie ein aufgescheuchtes Huhn über den Pier. "
+                        "Sein Kummer um Marie ist nicht mein Problem."
+                    ),
+                },
+                "hidden_brisban": {
+                    "label": "Nach der Brisban fragen",
+                    "hidden": True,
+                    "keywords": ["brisban", "jacht", "yacht"],
+                    "text": (
+                        "Diese weiße Jacht da drüben gehört einer anderen Welt. "
+                        "Ich habe genug damit zu tun, meinen eigenen Kutter seetüchtig zu halten."
+                    ),
+                },
+                "hidden_juste": {
+                    "label": "Nach Juste fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered", "not": True},
+                    "keywords": ["juste", "fischer"],
+                    "text": (
+                        "Der alte Fischer? Der sollte in seinem Alter nachts im Bett bleiben "
+                        "und keine Märchen über das Meer erzählen."
+                    ),
+                },
+                "hidden_chess_book": {
+                    "label": "Nach Roys altem Schachbuch fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "chess_book"},
+                    "keywords": ["schachbuch", "schach", "schachbrett", "spiegelung", "8x8"],
+                    "text": (
+                        "Roys altes Schachbuch? Was ein Seemann in seiner Kajüte liest, "
+                        "interessiert mich nicht – solange er seinen Dienst an Deck tut."
+                    ),
+                },
+                "hidden_pirates_book": {
+                    "label": "Nach dem Piratenbuch fragen",
+                    "hidden": True,
+                    "keywords": ["piratenbuch", "die piraten", "lederbuch", "buch", "roman"],
+                    "text": (
+                        "Piratenmärchen? Auf Maupiti scheint jeder an Schatzgeschichten zu glauben. "
+                        "Ich halte mich an ordentliche Seekarten."
+                    ),
+                },
+                "hidden_letter_before": {
+                    "label": "Nach dem anonymen Brief fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_maguy_night_briefed", "not": True},
+                            {"type": "inventory", "item": "anita_anonymous_letter", "not": True},
+                        ],
+                    },
+                    "keywords": ["brief", "zettel", "nachricht", "anonymer brief", "anonymer zettel"],
+                    "text": (
+                        "Von irgendwelchen Briefen an Land weiß ich nichts. "
+                        "An Bord der Bamboo gibt es keine Geheimniskrämerei."
+                    ),
+                },
+                "hidden_letter_after": {
+                    "label": "Nach dem anonymen Brief an Anita fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_maguy_night_briefed"},
+                            {"type": "inventory", "item": "anita_anonymous_letter"},
+                        ],
+                    },
+                    "keywords": ["brief", "zettel", "nachricht", "anonymer brief", "anonymer zettel"],
+                    "text": (
+                        "Jemand lockt diese Anita wegen der Bamboo zum Brunnen? "
+                        "Hören Sie auf, meinem Schiff jeden Zettel in die Schuhe zu schieben, Detektiv!"
+                    ),
+                },
+                "hidden_well": {
+                    "label": "Nach dem alten Brunnen fragen",
+                    "hidden": True,
+                    "keywords": ["brunnen", "alter brunnen", "mitternacht"],
+                    "text": (
+                        "Was scheren mich die alten Brunnen auf dieser Insel? "
+                        "Wer sich dort um Mitternacht herumtreibt, soll selbst sehen, wie er wieder heimkommt."
+                    ),
+                },
+                "hidden_code_sheet": {
+                    "label": "Nach dem verschlüsselten Code im Klavier fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "inventory", "item": "code_sheet_1"},
+                            {"type": "knowledge", "value": "ep2_roy_stole_code1"},
+                            {"type": "knowledge", "value": "ep2_roy_missed_code1"},
+                        ],
+                    },
+                    "keywords": ["code", "chiffre", "buchstaben", "resonanzfach"],
+                    "text": (
+                        "Ein verschlüsselter Zettel im Gästehaus? Wenn Roy dort wieder "
+                        "herumgeschlichen ist, soll er das mit Ihnen klären – nicht mit mir."
+                    ),
+                },
+                "hidden_roy_radio": {
+                    "label": "Nach dem Funkrauschen in Roys Kabine fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_roy_radio_active"},
+                    "keywords": ["funk", "funkgeraet", "funkgerät", "durchsage", "radio", "funkrauschen"],
+                    "text": (
+                        "Ein Kurzwellenradio knistert nach einem Zyklon immer noch auf jeder Frequenz. "
+                        "Und was Roy auf meinem Kutter funkt, geht Sie einen feuchten Kehricht an!"
+                    ),
+                },
+                "hidden_low_tide": {
+                    "label": "Nach der Ebbe und der Inschrift Walassou fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_low_tide_active"},
+                    "keywords": ["ebbe", "walassou", "inschrift", "gezeitenteich"],
+                    "text": (
+                        "Ebbe heißt für mich nur, dass der Tiefgang knapp wird. "
+                        "Mit alten Inschriften am Teich halte ich mich nicht auf."
+                    ),
+                },
+                "hidden_strongbox": {
+                    "label": "Nach der Geldkassette aus dem Gezeitenteich fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "inventory", "item": "strongbox"},
+                            {"type": "knowledge", "value": "ep2_player_took_strongbox"},
+                            {"type": "knowledge", "value": "ep2_roy_took_strongbox"},
+                        ],
+                    },
+                    "keywords": ["kassette", "geldkassette", "eisenkassette", "schatulle", "strongbox"],
+                    "text": (
+                        "Eine verrostete Eisenkassette aus dem Schlick? "
+                        "Behalten Sie das Zeug bloß von meinem Deck fern, Monsieur Lange!"
+                    ),
+                },
+                "hidden_juste_murdered": {
+                    "label": "Nach Justes Ermordung fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
+                    "keywords": ["mord", "leiche", "leichnam", "toter", "ermordet", "juste", "fischer"],
+                    "text": (
+                        "Ein Mord auf dieser Insel? Verdammter Mist… "
+                        "ich war die ganze Nacht in meiner Kajüte, und morgen lege ich hier ab!"
                     ),
                 },
             }

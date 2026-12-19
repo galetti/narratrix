@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from engine.constants import LOC_VOID, TYPE_ITEM
+from engine.constants import LOC_VOID, TYPE_FIXTURE, TYPE_ITEM
 from engine.schema import ObjectData, RecipeData
 
 ITEMS: dict[str, ObjectData] = {
@@ -82,7 +82,7 @@ ITEMS: dict[str, ObjectData] = {
     "diamond": {
         "id": "diamond",
         "name": "Funkelnder Diamant",
-        "aliases": ["diamant", "funkelnder diamant", "edelstein", "stein", "diamond"],
+        "aliases": ["diamant", "funkelnder diamant", "edelstein", "juwel", "stein", "diamond"],
         "desc": "Ein kleiner, geschliffener Diamant, dessen Facetten im schwachen Licht kalt aufblitzen.",
         "location": LOC_VOID,
         "type": TYPE_ITEM,
@@ -92,7 +92,7 @@ ITEMS: dict[str, ObjectData] = {
     "medaillon": {
         "id": "medaillon",
         "name": "Goldenes Medaillon",
-        "aliases": ["medaillon", "goldenes medaillon", "amulett", "anhaenger", "anhänger"],
+        "aliases": ["medaillon", "medallion", "goldenes medaillon", "amulett", "anhaenger", "anhänger"],
         "desc": "Ein zerkratztes goldenes Medaillon, in dessen feinen Ritzen noch Spuren von Korallensand haften.",
         "location": LOC_VOID,
         "type": TYPE_ITEM,
@@ -157,14 +157,42 @@ ITEMS: dict[str, ObjectData] = {
         "location": LOC_VOID,
         "type": TYPE_ITEM,
         "takeable": True,
+        "openable": True,
+        "is_open": False,
+        "is_locked": True,
+        "locked_msg": "Die schwere Geldkassette ist fest verschlossen und vom Schlick verkrustet – du bekommst sie nicht auf.",
         "weight": 3.5,
+    },
+    "juste_body": {
+        "id": "juste_body",
+        "name": "Leiche von Juste",
+        "aliases": [
+            "leiche",
+            "leiche von juste",
+            "leichnam",
+            "toter",
+            "toter juste",
+            "justes leiche",
+            "juste",
+            "fischer",
+            "koerper",
+            "körper",
+        ],
+        "desc": (
+            "Der alte Fischer liegt reglos neben seiner Pritsche. Sein Gesicht ist verzerrt, "
+            "der Körper bereits kalt. Auf dem Boden finden sich Spuren eines kurzen Gerangels, "
+            "und am Ärmel seiner Jacke haften feine Salzkristalle."
+        ),
+        "location": LOC_VOID,
+        "type": TYPE_FIXTURE,
     },
     "dollars": {
         "id": "dollars",
         "name": "Dollarnoten",
-        "aliases": ["geld", "dollar", "dollars", "dollarnoten", "bargeld", "noten", "scheine", "geldscheine"],
+        "aliases": ["geld", "dollar", "dollars", "dollarnoten", "bargeld", "noten", "scheine", "geldschein", "geldscheine"],
         "location": "jerome_dresser",
         "type": TYPE_ITEM,
+        "takeable": True,
         "is_resource": True,
         "resource_id": "dollars",
         "count": 35,

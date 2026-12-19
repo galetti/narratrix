@@ -2606,6 +2606,7 @@ class NarratrixEngineTests(unittest.TestCase):
         self.assertEqual(g.objects["medaillon"]["location"], "north_beach")
         self.assertEqual(g.objects["juste_key"]["location"], "pier")
         self.assertEqual(g.objects["chess_book"]["location"], "roy_cabin")
+        self.assertIn("Seefunkfrequenz", g.objects["roy_radio"]["desc"])
 
         # 4. 02:35 Anton & Sue rendezvous + bribe transactions
         g.time = (26 * 60 + 35) - 1170
@@ -2637,6 +2638,10 @@ class NarratrixEngineTests(unittest.TestCase):
         g.time = (31 * 60 + 5) - 1170
         g.tick(1)
         self.assertIn("ep2_juste_murdered", g.knowledge)
+        self.assertEqual(g.objects["juste_body"]["location"], "juste_hut")
+        juste = next(n for n in g.npcs if n["id"] == "juste")
+        self.assertEqual(juste["location"], "void")
+        self.assertEqual(juste["schedule"], [])
         self.assertEqual(
             g.trees.states["ep2_midnight_timeline"]["outcome"],
             "dawn_juste_murdered",

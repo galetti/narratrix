@@ -4,26 +4,26 @@
 
 ### 1. Art-Redesign: Einheitliche Modern-Indie-Pixel-Art (`data/modules/maupiti/assets/images/`)
 - **Stil-Bibel:** Moderne Indie-Pixel-Art, reduzierte Tropical-Noir-Palette passend zu `module.py` (`#0d1b2a`, `#2e4a62`, `#48a9a6`, `#e8e4d9`, `#e0b86b`, `#6e472b`/`#4a2e1b`, `#1f4e3d`/`#3b7a57`, `#e05a47`), `1px` dunkle Outlines (`#141926`), klare Farbflächen, 2-stufiges Cel-Shading, kein Anti-Aliasing/Text/UI. Räume: `256×192` RGB PNG; Porträts: `256×256` RGBA PNG (freigestellt über `#FF00FF`).
-- **Aktueller Stand:** **2 von 36 fertig** (`face_maguy.png` als Porträt-Anker, `maupiti_saloon.png` als Innenraum-Anker); restliche 34 Altbilder vorübergehend aktiv bis zum Quota-Reset des `image-generator`.
-- [ ] **Außenraum-Anker erzeugen & prüfen:** `maupiti_pier.png` (`256×192` RGB).
-- [ ] **8 restliche NPC-Porträts generieren & freistellen** (mit `face_maguy.png` als Stil-Referenz, `256×256` RGBA): `face_sue.png`, `face_anita.png`, `face_bob.png`, `face_anton.png`, `face_bruce.png`, `face_roy.png`, `face_chris.png`, `face_juste.png`.
-- [ ] **25 restliche Raumbilder in Batches generieren** (`256×192` RGB; Außenräume mit `maupiti_pier.png`, Innenräume mit `maupiti_saloon.png` als Stil-Referenz):
-  - **Außenräume (7):** `maupiti_in_front_of_maguys.png`, `maupiti_garden.png`, `maupiti_north_beach.png`, `maupiti_south_beach.png`, `maupiti_in_front_of_justes.png`, `maupiti_pond.png`, `maupiti_well.png`.
-  - **Höhle, Juste & Küche (4):** `maupiti_in_the_well.png`, `maupiti_pirate_cave.png`, `maupiti_juste_hut.png`, `maupiti_kitchen.png`.
+- **Aktueller Stand:** **24 von 36 fertig** (alle **9/9 NPC-Porträts** sowie **15/27 Raumbilder** inklusive `maupiti_saloon.png` und `maupiti_pier.png`); restliche **12 Raumbilder** warten auf den Quota-Reset des `image-generator` (~4h53m).
+- [x] **Außenraum-Anker erzeugen & prüfen:** `maupiti_pier.png` (`256×192` RGB).
+- [x] **Alle 9 NPC-Porträts generieren & freistellen** (`256×256` RGBA): `face_maguy.png`, `face_chris.png`, `face_sue.png`, `face_anita.png`, `face_bob.png`, `face_anton.png`, `face_bruce.png`, `face_roy.png`, `face_juste.png`.
+- [x] **Erledigte Raumbilder (15/27, `256×192` RGB):** `maupiti_saloon.png`, `maupiti_pier.png`, `maupiti_in_front_of_maguys.png`, `maupiti_garden.png`, `maupiti_north_beach.png`, `maupiti_south_beach.png`, `maupiti_in_front_of_justes.png`, `maupiti_kitchen.png`, `maupiti_corridor.png`, `maupiti_machine_room.png`, `maupiti_jerome_cabin.png`, `maupiti_bob_cabin.png`, `maupiti_anton_cabin.png`, `maupiti_roy_cabin.png`, `maupiti_bamboo_hold.png`.
+- [ ] **Offene Raumbilder nach Quota-Reset (12/27, `256×192` RGB):**
+  - **Außenräume (2):** `maupiti_pond.png`, `maupiti_well.png`.
+  - **Höhle & Juste (3):** `maupiti_in_the_well.png`, `maupiti_pirate_cave.png`, `maupiti_juste_hut.png`.
   - **Gästehaus-Zimmer (5):** `maupiti_maguy_room.png`, `maupiti_marie_room.png`, `maupiti_anita_room.png`, `maupiti_sue_room.png`, `maupiti_lucie_room.png`.
-  - **Jacht Brisban (5):** `maupiti_corridor.png`, `maupiti_machine_room.png`, `maupiti_jerome_cabin.png`, `maupiti_bob_cabin.png`, `maupiti_anton_cabin.png`.
-  - **Fischkutter Bamboo (4):** `maupiti_bruce_cabin.png`, `maupiti_roy_cabin.png`, `maupiti_chris_cabin.png`, `maupiti_bamboo_hold.png`.
+  - **Fischkutter Bamboo (2):** `maupiti_bruce_cabin.png`, `maupiti_chris_cabin.png`.
 - [ ] **Abschluss-Verifikation:** Visuelle Stichprobe, Format-/Transparenz-Check aller 36 PNGs, Headless-`AssetLoader`-Test, `python -m tools.validator --all` sowie `SDL_VIDEODRIVER=dummy python -m unittest discover tests`.
 
 ---
 
 ## Maupiti Folge-Episoden (Episode 2 & 3)
 
-### Episode 2: Nacht von Tag 1 (`19:30–07:00`)
-- [ ] **Abend-/Nacht-Events:** Anonymer Brief an Anita (`19:00` -> lockt sie um `00:00` zum Brunnen), Roy stiehlt `code_sheet_1` aus `saloon_piano` (`23:00`).
-- [ ] **Mord an Juste & Spuren (`01:30–02:30`):** `diamond` in `juste_hut`, `medaillon` am `north_beach`, `juste_key` am `pier`, `chess_book` & Funkspruch in `roy_cabin`/`roy_radio` (ohne `teleport_npc`).
-- [ ] **Anton & Sue (`02:30–03:30`):** Heimliche Begegnung in `sue_room` & Bestechungs-Widersprüche.
-- [ ] **Gezeiten am `pond` (`05:00–07:00`):** `strongbox` wird sichtbar und von Roy regulär geborgen; Leichenfund Juste um `07:00`.
+### Episode 2: Nacht von Tag 1 (`19:30–07:00`) — `ep2_night`
+- [x] **Abend-/Nacht-Events:** Anonymer Brief an Anita (`19:00` -> lockt sie um `00:00` zum Brunnen), Roy stiehlt `code_sheet_1` aus `saloon_piano` (`23:00`).
+- [x] **Mord an Juste & Spuren (`01:30–02:30`):** `diamond` in `juste_hut`, `medaillon` am `north_beach`, `juste_key` am `pier`, `chess_book` & aktives `roy_radio` (Beschreibung aktualisiert) in `roy_cabin` (ohne `teleport_npc`).
+- [x] **Anton & Sue (`02:30–03:30`):** Heimliche Begegnung in `sue_room` & Bestechungs-Widersprüche (per `use` und Dialog-Transaktion).
+- [x] **Gezeiten am `pond` (`05:00–07:00`):** `strongbox` wird sichtbar und von Roy regulär geborgen; Leichenfund Juste um `07:00` (inkl. `juste_body` in `juste_hut` und Entfernung des lebenden NPCs `juste`).
 
 ### Episode 3: Tag 2, Piratenrätsel, Entschlüsselung & Finale (`07:00–20:00`)
 - [ ] **Gezeiten-Zyklus am `pond`:** Wechsel `full` / `medium` / `low` für Walassou-Inschrift und `strongbox`.
