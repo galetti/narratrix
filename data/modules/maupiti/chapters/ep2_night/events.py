@@ -110,7 +110,230 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                 },
             },
         },
-    }
+    },
+    "ep2_midnight_timeline": {
+        "title": "Mitternachtsereignisse (19:30–07:00)",
+        "start_node": "evening",
+        "auto_start": True,
+        "carry_over": True,
+        "nodes": {
+            "evening": {
+                "branches": [
+                    {
+                        "id": "roy_steals_code",
+                        "priority": 100,
+                        "to": "after_piano",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "time_of_day", "from": "23:00", "to": "23:59"},
+                                {"type": "npc_location", "npc": "roy", "location": "saloon"},
+                                {"type": "inventory", "item": "code_sheet_1", "not": True},
+                            ],
+                        },
+                        "origin_id": "saloon",
+                        "volume": 0.7,
+                        "sound_msg": "Im Salon knarrt die Klavierblende – jemand greift hastig in das Resonanzfach!",
+                        "muffled_msg": "Aus dem Salon dringt ein kurzes, metallisches Klicken.",
+                        "effects": [
+                            {"type": "spawn_item", "item": "code_sheet_1", "location": "roy_drawer"},
+                            {"type": "learn", "fact": "ep2_roy_stole_code1"},
+                        ],
+                    },
+                    {
+                        "id": "roy_misses_code",
+                        "priority": 90,
+                        "to": "after_piano",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "time_of_day", "from": "23:00", "to": "23:59"},
+                                {"type": "npc_location", "npc": "roy", "location": "saloon"},
+                                {"type": "inventory", "item": "code_sheet_1"},
+                            ],
+                        },
+                        "origin_id": "saloon",
+                        "volume": 0.6,
+                        "sound_msg": "Am Klavier im Salon flucht jemand leise – das Resonanzfach ist bereits leer.",
+                        "muffled_msg": "Aus dem Salon dringt ein gedämpfter Fluch.",
+                        "effects": [{"type": "learn", "fact": "ep2_roy_missed_code1"}],
+                    },
+                    {
+                        "id": "midnight_bypass",
+                        "priority": 10,
+                        "to": "after_piano",
+                        "condition": {"type": "time_of_day", "from": "00:00", "to": "00:59"},
+                    },
+                ],
+            },
+            "after_piano": {
+                "branches": [
+                    {
+                        "id": "anita_at_well_witnessed",
+                        "priority": 100,
+                        "to": "after_midnight_well",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "time_of_day", "from": "00:00", "to": "01:29"},
+                                {"type": "location", "value": "well"},
+                                {"type": "npc_location", "npc": "anita", "location": "well"},
+                            ],
+                        },
+                        "message": (
+                            "Im fahlen Mondlicht siehst du Anita allein am alten Brunnen warten – "
+                            "im Gebüsch Richtung Gezeitenteich knackt plötzlich ein Zweig!"
+                        ),
+                        "effects": [{"type": "learn", "fact": "ep2_witnessed_anita_well"}],
+                    },
+                    {
+                        "id": "anita_at_well_unseen",
+                        "priority": 50,
+                        "to": "after_midnight_well",
+                        "condition": {"type": "time_of_day", "from": "00:15", "to": "01:29"},
+                        "effects": [{"type": "learn", "fact": "ep2_anita_went_to_well"}],
+                    },
+                ],
+            },
+            "after_midnight_well": {
+                "branches": [
+                    {
+                        "id": "juste_murder_clues",
+                        "priority": 100,
+                        "to": "after_murder_window",
+                        "condition": {"type": "time_of_day", "from": "01:30", "to": "02:29"},
+                        "origin_id": "roy_cabin",
+                        "volume": 0.65,
+                        "sound_msg": "In Roys Kabine knistert das alte Funkgerät mit einer kurzen, verschlüsselten Durchsage.",
+                        "muffled_msg": "Vom Fischkutter Bamboo weht leises Funkrauschen herüber.",
+                        "effects": [
+                            {"type": "spawn_item", "item": "diamond", "location": "juste_hut"},
+                            {"type": "spawn_item", "item": "medaillon", "location": "north_beach"},
+                            {"type": "spawn_item", "item": "juste_key", "location": "pier"},
+                            {"type": "spawn_item", "item": "chess_book", "location": "roy_cabin"},
+                            {"type": "learn", "fact": "ep2_murder_clues_spawned"},
+                            {"type": "learn", "fact": "ep2_roy_radio_active"},
+                        ],
+                    },
+                ],
+            },
+            "after_murder_window": {
+                "branches": [
+                    {
+                        "id": "anton_sue_rendezvous",
+                        "priority": 100,
+                        "to": "before_tide",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "time_of_day", "from": "02:30", "to": "03:30"},
+                                {"type": "npcs_together", "npcs": ["anton", "sue"]},
+                            ],
+                        },
+                        "origin_id": "sue_room",
+                        "volume": 0.65,
+                        "sound_msg": "In Sues Zimmer flüstern Anton und Sue erregt miteinander.",
+                        "muffled_msg": "Aus Sues Zimmer dringen gedämpfte Stimmen durch die geschlossene Tür.",
+                        "effects": [{"type": "learn", "fact": "ep2_overheard_anton_sue"}],
+                    },
+                    {
+                        "id": "anton_sue_missed",
+                        "priority": 10,
+                        "to": "before_tide",
+                        "condition": {"type": "time_of_day", "from": "03:31", "to": "04:59"},
+                    },
+                ],
+            },
+            "before_tide": {
+                "branches": [
+                    {
+                        "id": "low_tide_strongbox",
+                        "priority": 100,
+                        "to": "low_tide_window",
+                        "condition": {"type": "time_of_day", "from": "05:00", "to": "06:59"},
+                        "message": (
+                            "Die Ebbe setzt ein: Am Gezeitenteich sinkt der Wasserspiegel und legt den Grund frei."
+                        ),
+                        "effects": [
+                            {
+                                "type": "update_object",
+                                "target": "pond_water",
+                                "updates": {
+                                    "desc": (
+                                        "Bei Ebbe liegt der Grund des Gezeitenteichs fast trocken: "
+                                        "Am Uferfels zeichnet sich die Inschrift 'Walassou' ab."
+                                    )
+                                },
+                            },
+                            {"type": "spawn_item", "item": "strongbox", "location": "pond"},
+                            {"type": "learn", "fact": "ep2_low_tide_active"},
+                        ],
+                    },
+                ],
+            },
+            "low_tide_window": {
+                "branches": [
+                    {
+                        "id": "player_takes_strongbox",
+                        "priority": 100,
+                        "to": "awaiting_dawn",
+                        "condition": {"type": "inventory", "item": "strongbox"},
+                        "effects": [{"type": "learn", "fact": "ep2_player_took_strongbox"}],
+                    },
+                    {
+                        "id": "roy_takes_strongbox",
+                        "priority": 90,
+                        "to": "awaiting_dawn",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "time_of_day", "from": "05:30", "to": "06:59"},
+                                {"type": "npc_location", "npc": "roy", "location": "pond"},
+                                {"type": "inventory", "item": "strongbox", "not": True},
+                            ],
+                        },
+                        "origin_id": "pond",
+                        "volume": 0.5,
+                        "sound_msg": "Am Gezeitenteich scharrt jemand schweres Metall aus dem Schlick und schleppt es fort!",
+                        "muffled_msg": "Aus Richtung des Gezeitenteichs dringt ein dumpfes Schleifgeräusch.",
+                        "effects": [
+                            {"type": "spawn_item", "item": "strongbox", "location": "roy_cabin"},
+                            {"type": "learn", "fact": "ep2_roy_took_strongbox"},
+                        ],
+                    },
+                    {
+                        "id": "dawn_timeout",
+                        "priority": 10,
+                        "to": "awaiting_dawn",
+                        "condition": {"type": "time_of_day", "from": "07:00", "to": "08:00"},
+                    },
+                ],
+            },
+            "awaiting_dawn": {
+                "branches": [
+                    {
+                        "id": "juste_body_discovered",
+                        "priority": 100,
+                        "to": "dawn_complete",
+                        "condition": {"type": "time_of_day", "from": "07:00", "to": "08:30"},
+                        "origin_id": "juste_hut",
+                        "volume": 0.95,
+                        "sound_msg": "Aus Justes Hütte gellt ein entsetzter Schrei durch den Morgen: Der alte Fischer ist tot!",
+                        "muffled_msg": "Von Justes Hütte her hallt ein erschrockener Aufschrei über die Bucht.",
+                        "message": (
+                            "Mit dem ersten Morgenlicht erreicht dich eine Schreckensnachricht: "
+                            "Der alte Juste liegt tot in seiner Hütte!"
+                        ),
+                        "effects": [{"type": "learn", "fact": "ep2_juste_murdered"}],
+                    },
+                ],
+            },
+            "dawn_complete": {
+                "terminal": True,
+                "outcome": "dawn_juste_murdered",
+            },
+        },
+    },
 }
 
 EVENTS: list[EventData] = [

@@ -104,6 +104,21 @@ NPCS: list[NPCData] = [
                     ),
                     "effect": {"type": "learn", "fact": "ep2_maguy_night_briefed"},
                 },
+                "report_juste_murder": {
+                    "label": "Maguy von Justes Tod berichten",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_juste_murdered"},
+                            {"type": "knowledge", "value": "ep2_reported_juste_murder", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Barmherziger Gott – der alte Juste ist tot?! Erst Marie, dann der Einbruch, und jetzt "
+                        "ein Mord auf unserer Insel… Monsieur Lange, wir dürfen niemanden mehr aus den Augen lassen!"
+                    ),
+                    "effect": {"type": "learn", "fact": "ep2_reported_juste_murder"},
+                },
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,
@@ -292,6 +307,107 @@ NPCS: list[NPCData] = [
                         "Wenn jemand Anita Punkt Mitternacht dorthin bestellt, führt er nichts Gutes im Schilde."
                     ),
                 },
+                "hidden_code_sheet_found": {
+                    "label": "Nach dem verschlüsselten Code im Klavier fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "inventory", "item": "code_sheet_1"},
+                            {"type": "knowledge", "value": "ep2_roy_stole_code1", "not": True},
+                            {"type": "knowledge", "value": "ep2_roy_missed_code1", "not": True},
+                        ],
+                    },
+                    "keywords": ["code", "chiffre", "buchstaben", "resonanzfach"],
+                    "text": (
+                        "In meinem alten Klavier steckte ein verschlüsselter Zettel? "
+                        "Kein Wunder, dass heute Abend so viele Blicke auf dem Salon lagen – "
+                        "bewahren Sie ihn gut auf, Monsieur Lange!"
+                    ),
+                },
+                "hidden_code_sheet_roy": {
+                    "label": "Nach Roys Suche am Klavier fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_roy_stole_code1"},
+                            {"type": "knowledge", "value": "ep2_roy_missed_code1"},
+                        ],
+                    },
+                    "keywords": ["code", "chiffre", "buchstaben", "resonanzfach"],
+                    "text": (
+                        "Dieses verdächtige Klicken am Klavier – das war also Roy, der nach einem "
+                        "verschlüsselten Code gesucht hat! Was für ein Treiben unter meinem Dach!"
+                    ),
+                },
+                "hidden_anita_well_reaction": {
+                    "label": "Nach dem Vorfall am alten Brunnen fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_witnessed_anita_well"},
+                            {"type": "knowledge", "value": "ep2_anita_went_to_well"},
+                            {"type": "knowledge", "value": "ep2_anita_well_questioned"},
+                        ],
+                    },
+                    "keywords": ["rascheln", "gebuesch", "gebüsch", "falle", "schatten"],
+                    "text": (
+                        "Gott sei Dank ist Anita heil zurückgekehrt! Wenn sich im Gebüsch am Brunnen "
+                        "wirklich jemand versteckt hat, müssen wir heute Nacht doppelt vorsichtig sein."
+                    ),
+                },
+                "hidden_diamond": {
+                    "label": "Nach dem Diamanten fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "diamond"},
+                    "keywords": ["diamant", "edelstein", "juwel"],
+                    "text": (
+                        "Ein echter Diamant?! So etwas Kostbares gibt es bei uns Inselbewohnern nicht – "
+                        "der muss von jemandem aus dem Gästehaus oder von den Schiffen stammen."
+                    ),
+                },
+                "hidden_medaillon": {
+                    "label": "Nach dem goldenen Medaillon fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "medaillon"},
+                    "keywords": ["medaillon", "amulett", "anhaenger", "anhänger", "initialen"],
+                    "text": (
+                        "Das ist Maries goldenes Medaillon mit den Initialen 'M & B'! "
+                        "Dass Sie es am Nordstrand gefunden haben, lässt mir das Blut in den Adern gefrieren."
+                    ),
+                },
+                "hidden_anton_sue_overheard": {
+                    "label": "Nach dem heimlichen Treffen von Anton und Sue fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_overheard_anton_sue"},
+                    "keywords": ["anton", "sue", "fluestern", "flüstern", "verabredung"],
+                    "text": (
+                        "In Sues Zimmer wurde mitten in der Nacht getuschelt – mit dem Ersten Offizier "
+                        "der Brisban?! Was für Geheimnisse verbergen diese beiden vor uns?"
+                    ),
+                },
+                "hidden_low_tide": {
+                    "label": "Nach der Ebbe und der Inschrift Walassou fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_low_tide_active"},
+                    "keywords": ["ebbe", "walassou", "inschrift"],
+                    "text": (
+                        "Walassou… diesen Namen habe ich als Kind manchmal von den Alten gehört. "
+                        "Bei Ebbe gibt der Gezeitenteich Dinge frei, die lange verborgen lagen."
+                    ),
+                },
+                "hidden_juste_murdered": {
+                    "label": "Nach Justes Ermordung fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
+                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "text": (
+                        "Der arme alte Juste ermordet in seiner eigenen Hütte… "
+                        "Monsieur Lange, unter uns geht ein Mörder um!"
+                    ),
+                },
             }
         },
     },
@@ -311,10 +427,34 @@ NPCS: list[NPCData] = [
         ),
         "schedule": [
             {
+                "id": "ep2_roy_piano_heist",
+                "from": "23:00",
+                "to": "23:30",
+                "mandatory": True,
+                "rooms": {"saloon": 100},
+                "stay_minutes": 10,
+            },
+            {
+                "id": "ep2_roy_midnight_prowl",
+                "from": "01:30",
+                "to": "02:15",
+                "mandatory": True,
+                "rooms": {"juste_hut": 50, "north_beach": 50},
+                "stay_minutes": 5,
+            },
+            {
+                "id": "ep2_roy_low_tide_pond",
+                "from": "05:30",
+                "to": "06:30",
+                "mandatory": True,
+                "rooms": {"pond": 100},
+                "stay_minutes": 10,
+            },
+            {
                 "id": "ep2_roy_routine",
                 "rooms": {"pier": 40, "saloon": 30, "roy_cabin": 30},
                 "stay_minutes": 4,
-            }
+            },
         ],
         "dialogue": {
             "default": {
@@ -427,6 +567,16 @@ NPCS: list[NPCData] = [
                         "Auf sein Gerede gebe ich nichts."
                     ),
                 },
+                "hidden_chess_book": {
+                    "label": "Nach dem alten Schachbuch fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "chess_book"},
+                    "keywords": ["schachbuch", "schach", "schachbrett", "spiegelung", "8x8"],
+                    "text": (
+                        "Schnüffeln Sie jetzt auch noch in meinen persönlichen Sachen herum, Monsieur Lange?! "
+                        "Schach ist ein Zeitvertreib auf See – nicht mehr und nicht weniger."
+                    ),
+                },
                 "hidden_pirates_book_exposed": {
                     "label": "Nach dem Piratenbuch fragen",
                     "hidden": True,
@@ -483,6 +633,60 @@ NPCS: list[NPCData] = [
                     "text": (
                         "Der alte Brunnen liegt im Finstern. "
                         "Wer sich dort um Mitternacht herumtreibt, sucht wohl Ärger."
+                    ),
+                },
+                "hidden_code_sheet": {
+                    "label": "Nach dem verschlüsselten Code im Klavier fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "inventory", "item": "code_sheet_1"},
+                            {"type": "knowledge", "value": "ep2_roy_stole_code1"},
+                            {"type": "knowledge", "value": "ep2_roy_missed_code1"},
+                        ],
+                    },
+                    "keywords": ["code", "chiffre", "buchstaben", "resonanzfach"],
+                    "text": (
+                        "Ein Blatt mit Buchstabenpaaren? Reden Sie keinen Unsinn, Detektiv. "
+                        "Ich habe im Salon nur nachsehen wollen, ob dort noch jemand wach ist."
+                    ),
+                },
+                "hidden_roy_radio": {
+                    "label": "Nach der Funkdurchsage in Roys Kabine fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_roy_radio_active"},
+                    "keywords": ["funk", "funkgeraet", "funkgerät", "durchsage", "radio", "funkrauschen"],
+                    "text": (
+                        "Ein altes Schiffsfunkgerät rauscht bei jedem Wetterumschwung. "
+                        "Wenn Sie dort Gespensterstimmen hören, sollten Sie weniger Kaffee trinken."
+                    ),
+                },
+                "hidden_strongbox": {
+                    "label": "Nach der Geldkassette aus dem Gezeitenteich fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "inventory", "item": "strongbox"},
+                            {"type": "knowledge", "value": "ep2_player_took_strongbox"},
+                            {"type": "knowledge", "value": "ep2_roy_took_strongbox"},
+                        ],
+                    },
+                    "keywords": ["kassette", "geldkassette", "eisenkassette", "schatulle", "strongbox"],
+                    "text": (
+                        "Eine schwere Eisenkassette? Ein guter Rat, Detektiv: "
+                        "Lassen Sie die Finger von Dingen, die Ihnen nicht gehören."
+                    ),
+                },
+                "hidden_juste_murdered": {
+                    "label": "Nach Justes Ermordung fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
+                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "text": (
+                        "Der alte Fischer ist tot? Auf so einer Insel passieren nachts eben Unfälle. "
+                        "Sparen Sie sich Ihre Verdächtigungen, Monsieur Lange."
                     ),
                 },
             }
@@ -628,6 +832,16 @@ NPCS: list[NPCData] = [
                         "Er meint, diese Nacht bringe Unglück."
                     ),
                 },
+                "hidden_chess_book": {
+                    "label": "Nach Roys Schachbuch fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "chess_book"},
+                    "keywords": ["schachbuch", "schach", "schachbrett", "spiegelung", "8x8"],
+                    "text": (
+                        "Roy hat auf See manchmal Schachzüge notiert, aber dass er sich Notizen "
+                        "über Spiegelungen macht, passt eher zu seiner Geheimniskrämerei."
+                    ),
+                },
                 "hidden_pirates_book": {
                     "label": "Nach dem Piratenbuch fragen",
                     "hidden": True,
@@ -707,6 +921,77 @@ NPCS: list[NPCData] = [
                         "Nachts sieht man dort keine drei Schritte weit."
                     ),
                 },
+                "hidden_code_sheet": {
+                    "label": "Nach dem verschlüsselten Code im Klavier fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "inventory", "item": "code_sheet_1"},
+                            {"type": "knowledge", "value": "ep2_roy_stole_code1"},
+                            {"type": "knowledge", "value": "ep2_roy_missed_code1"},
+                        ],
+                    },
+                    "keywords": ["code", "chiffre", "buchstaben", "resonanzfach"],
+                    "text": (
+                        "Ein verschlüsselter Code im Klavier? Dann hat Roy vorhin genau danach gesucht, "
+                        "als er so starr ins Salonfenster blickte."
+                    ),
+                },
+                "hidden_anita_well_reaction": {
+                    "label": "Nach dem Vorfall am alten Brunnen fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_witnessed_anita_well"},
+                            {"type": "knowledge", "value": "ep2_anita_went_to_well"},
+                            {"type": "knowledge", "value": "ep2_anita_well_questioned"},
+                        ],
+                    },
+                    "keywords": ["rascheln", "gebuesch", "gebüsch", "falle", "schatten"],
+                    "text": (
+                        "Wenn jemand Anita zum Brunnen gelockt und im Gebüsch gelauert hat, "
+                        "wollte er sie entweder einschüchtern oder das Haus für einen Moment leer wissen."
+                    ),
+                },
+                "hidden_roy_radio": {
+                    "label": "Nach dem Funkrauschen in Roys Kabine fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_roy_radio_active"},
+                    "keywords": ["funk", "funkgeraet", "funkgerät", "durchsage", "radio", "funkrauschen"],
+                    "text": (
+                        "Ich habe das Funkknistern aus Roys Kabine bis zum Pier gehört. "
+                        "Normalerweise rührt er dieses Gerät nachts nie an – er steht mit jemandem in Kontakt."
+                    ),
+                },
+                "hidden_strongbox": {
+                    "label": "Nach der Geldkassette aus dem Gezeitenteich fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "inventory", "item": "strongbox"},
+                            {"type": "knowledge", "value": "ep2_player_took_strongbox"},
+                            {"type": "knowledge", "value": "ep2_roy_took_strongbox"},
+                        ],
+                    },
+                    "keywords": ["kassette", "geldkassette", "eisenkassette", "schatulle", "strongbox"],
+                    "text": (
+                        "Eine schwere Geldkassette aus dem Gezeitenteich… "
+                        "jetzt ist klar, warum Roy die ganze Nacht wie ein Raubtier auf und ab schlich."
+                    ),
+                },
+                "hidden_juste_murdered": {
+                    "label": "Nach Justes Ermordung fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
+                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "text": (
+                        "Juste tot in seiner Hütte… ich habe es geahnt, Monsieur Lange. "
+                        "Nähern Sie sich Roy heute nicht mehr allein."
+                    ),
+                },
             }
         },
     },
@@ -725,15 +1010,38 @@ NPCS: list[NPCData] = [
         ),
         "schedule": [
             {
+                "id": "ep2_anita_well_midnight",
+                "from": "23:45",
+                "to": "00:30",
+                "mandatory": True,
+                "rooms": {"well": 100},
+                "stay_minutes": 15,
+            },
+            {
                 "id": "ep2_anita_routine",
                 "rooms": {"anita_room": 60, "saloon": 40},
                 "stay_minutes": 5,
-            }
+            },
         ],
         "dialogue": {
             "default": {
                 "greeting": "Was wollen Sie um diese Uhrzeit noch, Detektiv?",
                 "default": "Wenn mir jemand eine Nachricht hinterlässt, soll er den Mut haben, sie zu unterschreiben.",
+                "ask_midnight_well": {
+                    "label": "Anita nach dem mitternächtlichen Treffen am Brunnen fragen",
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_witnessed_anita_well"},
+                            {"type": "knowledge", "value": "ep2_anita_went_to_well"},
+                        ],
+                    },
+                    "text": (
+                        "Jemand hat mich mit diesem feigen Zettel zum Brunnen gelockt – und als ich ankam, "
+                        "raschelte es nur im Gebüsch Richtung Gezeitenteich. Eine Falle, nichts weiter!"
+                    ),
+                    "effect": {"type": "learn", "fact": "ep2_anita_well_questioned"},
+                },
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,
@@ -895,6 +1203,69 @@ NPCS: list[NPCData] = [
                         "Aber wenn dort wirklich die Wahrheit über Marie ans Licht kommt, lässt es mir keine Ruhe."
                     ),
                 },
+                "hidden_well_bushes": {
+                    "label": "Nach dem Rascheln im Gebüsch am Brunnen fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_witnessed_anita_well"},
+                            {"type": "knowledge", "value": "ep2_anita_well_questioned"},
+                        ],
+                    },
+                    "keywords": ["rascheln", "gebuesch", "gebüsch", "falle", "zweig"],
+                    "text": (
+                        "Ich habe genau gehört, wie im Gebüsch Richtung Gezeitenteich ein Zweig brach. "
+                        "Wer auch immer mich dorthin bestellt hat, hatte nicht den Mut, sich zu zeigen."
+                    ),
+                },
+                "hidden_diamond": {
+                    "label": "Nach dem Diamanten fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "diamond"},
+                    "keywords": ["diamant", "edelstein", "juwel"],
+                    "text": (
+                        "Ein funkelnder Diamant in einer armseligen Fischerhütte? "
+                        "Solche Steine gehören zu Leuten, die über Leichen gehen, wenn das Geschäft platzt."
+                    ),
+                },
+                "hidden_medaillon": {
+                    "label": "Nach dem goldenen Medaillon fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "medaillon"},
+                    "keywords": ["medaillon", "amulett", "anhaenger", "anhänger", "initialen"],
+                    "text": (
+                        "'M & B' – Marie und Bob. Wenn ihr Medaillon draußen am Nordstrand lag, "
+                        "sollte unser feiner Jachtkapitän vielleicht einmal erklären, was dort passiert ist."
+                    ),
+                },
+                "hidden_strongbox": {
+                    "label": "Nach der Geldkassette aus dem Gezeitenteich fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "inventory", "item": "strongbox"},
+                            {"type": "knowledge", "value": "ep2_player_took_strongbox"},
+                            {"type": "knowledge", "value": "ep2_roy_took_strongbox"},
+                        ],
+                    },
+                    "keywords": ["kassette", "geldkassette", "eisenkassette", "schatulle", "strongbox"],
+                    "text": (
+                        "Eine verrostete Geldkassette aus dem Schlick – am Ende dreht sich dieses ganze "
+                        "Inseltheater also doch nur um Geld und Beute."
+                    ),
+                },
+                "hidden_juste_murdered": {
+                    "label": "Nach Justes Ermordung fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
+                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "text": (
+                        "Juste wurde ermordet?! Dann war das Rascheln heute Nacht kein harmloser Streich – "
+                        "dieser Mensch tötet jeden, der ihm im Weg steht."
+                    ),
+                },
             }
         },
     },
@@ -1026,6 +1397,16 @@ NPCS: list[NPCData] = [
                         "Für Aberglauben habe ich heute Nacht keinen Kopf, Jérôme."
                     ),
                 },
+                "hidden_chess_book": {
+                    "label": "Nach dem alten Schachbuch fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "chess_book"},
+                    "keywords": ["schachbuch", "schach", "schachbrett", "spiegelung", "8x8"],
+                    "text": (
+                        "Ein Schachbuch mit Notizen zu Spiegelungen auf einem 8×8-Brett? "
+                        "Jérôme, das könnte der Schlüssel zu diesem verschlüsselten Code sein!"
+                    ),
+                },
                 "hidden_pirates_book": {
                     "label": "Nach dem Piratenbuch fragen",
                     "hidden": True,
@@ -1086,6 +1467,117 @@ NPCS: list[NPCData] = [
                         "müssen wir vorbereitet sein, Jérôme."
                     ),
                 },
+                "hidden_code_sheet": {
+                    "label": "Nach dem verschlüsselten Code im Klavier fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "inventory", "item": "code_sheet_1"},
+                            {"type": "knowledge", "value": "ep2_roy_stole_code1"},
+                            {"type": "knowledge", "value": "ep2_roy_missed_code1"},
+                        ],
+                    },
+                    "keywords": ["code", "chiffre", "buchstaben", "resonanzfach"],
+                    "text": (
+                        "Ein verschlüsselter Zettel im Klavier?! Jérôme, wenn das mit den Erpressern "
+                        "zusammenhängt, müssen wir herausfinden, wie man diese Buchstaben entziffert."
+                    ),
+                },
+                "hidden_anita_well_reaction": {
+                    "label": "Nach dem Vorfall am alten Brunnen fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_witnessed_anita_well"},
+                            {"type": "knowledge", "value": "ep2_anita_went_to_well"},
+                            {"type": "knowledge", "value": "ep2_anita_well_questioned"},
+                        ],
+                    },
+                    "keywords": ["rascheln", "gebuesch", "gebüsch", "falle", "zweig"],
+                    "text": (
+                        "Anita war tatsächlich am Brunnen, und im Gebüsch Richtung Gezeitenteich "
+                        "hat jemand gelauert? Das war ein Ablenkungsmanöver – oder eine Falle, Jérôme!"
+                    ),
+                },
+                "hidden_roy_radio": {
+                    "label": "Nach der verschlüsselten Funkdurchsage fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_roy_radio_active"},
+                    "keywords": ["funk", "funkgeraet", "funkgerät", "durchsage", "radio", "funkrauschen"],
+                    "text": (
+                        "Eine verschlüsselte Durchsage auf der Bamboo?! Ich wusste, dass Roy und seine Leute "
+                        "nicht nur wegen eines Sturms hier vor Anker liegen, Jérôme!"
+                    ),
+                },
+                "hidden_diamond": {
+                    "label": "Nach dem Diamanten fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "diamond"},
+                    "keywords": ["diamant", "edelstein", "juwel"],
+                    "text": (
+                        "Ein geschliffener Diamant? Ich habe Marie so etwas nie geschenkt… "
+                        "wer auf dieser Insel handelt mit solchen Steinen, Jérôme?"
+                    ),
+                },
+                "hidden_medaillon": {
+                    "label": "Nach dem goldenen Medaillon fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "medaillon"},
+                    "keywords": ["medaillon", "amulett", "anhaenger", "anhänger", "initialen"],
+                    "text": (
+                        "M & B… das ist Maries Medaillon, Jérôme! Ich habe es ihr selbst geschenkt! "
+                        "Wenn es draußen am Nordstrand lag, ist ihr dort etwas zugestoßen!"
+                    ),
+                },
+                "hidden_anton_sue_overheard": {
+                    "label": "Nach Anton und Sue fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_overheard_anton_sue"},
+                    "keywords": ["anton", "sue", "fluestern", "flüstern", "treffen", "verabredung"],
+                    "text": (
+                        "Mein Erster Offizier schleicht mitten in der Nacht in Sues Zimmer?! "
+                        "Wenn Anton etwas über Marie weiß und es mir verschweigt, wird er mich kennenlernen!"
+                    ),
+                },
+                "hidden_low_tide": {
+                    "label": "Nach der Ebbe und der Inschrift Walassou fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_low_tide_active"},
+                    "keywords": ["ebbe", "walassou", "inschrift"],
+                    "text": (
+                        "Bei Ebbe taucht am Gezeitenteich der Name 'Walassou' auf? "
+                        "Genau davon stand etwas in Maries Piratenbuch, Jérôme!"
+                    ),
+                },
+                "hidden_strongbox": {
+                    "label": "Nach der Geldkassette aus dem Gezeitenteich fragen",
+                    "hidden": True,
+                    "condition": {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "inventory", "item": "strongbox"},
+                            {"type": "knowledge", "value": "ep2_player_took_strongbox"},
+                            {"type": "knowledge", "value": "ep2_roy_took_strongbox"},
+                        ],
+                    },
+                    "keywords": ["kassette", "geldkassette", "eisenkassette", "schatulle", "strongbox"],
+                    "text": (
+                        "Eine schwere Geldkassette aus dem Gezeitenteich?! "
+                        "Darum also waren alle so besessen von Maries Buch!"
+                    ),
+                },
+                "hidden_juste_murdered": {
+                    "label": "Nach Justes Ermordung fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
+                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "text": (
+                        "Der alte Juste wurde ermordet?! Jérôme, wir müssen den Mörder stellen, "
+                        "bevor Marie das nächste Opfer wird!"
+                    ),
+                },
             }
         },
     },
@@ -1104,10 +1596,18 @@ NPCS: list[NPCData] = [
         ),
         "schedule": [
             {
+                "id": "ep2_juste_indoor_late",
+                "from": "01:30",
+                "to": "08:00",
+                "mandatory": True,
+                "rooms": {"juste_hut": 100},
+                "stay_minutes": 30,
+            },
+            {
                 "id": "ep2_juste_routine",
                 "rooms": {"juste_hut": 70, "in_front_of_justes": 30},
                 "stay_minutes": 5,
-            }
+            },
         ],
         "dialogue": {
             "default": {
@@ -1224,6 +1724,235 @@ NPCS: list[NPCData] = [
                     "text": (
                         "Der alte Brunnen und der Gezeitenteich sind heute Nacht keine Orte für Lebende. "
                         "Bleiben Sie wachsam, wenn die zwölfte Stunde schlägt."
+                    ),
+                },
+                "hidden_diamond": {
+                    "label": "Nach dem Diamanten fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "diamond"},
+                    "keywords": ["diamant", "edelstein", "juwel"],
+                    "text": (
+                        "Verfluchter Glanz! Solche Steine locken nur Habgier und Messer in meine Hütte. "
+                        "Schaffen Sie das Ding fort, Monsieur!"
+                    ),
+                },
+                "hidden_low_tide": {
+                    "label": "Nach der Ebbe, Walassou und der Geldkassette fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_low_tide_active"},
+                    "keywords": ["ebbe", "walassou", "inschrift", "kassette", "geldkassette", "strongbox"],
+                    "text": (
+                        "Walassou… wenn die Ebbe den Namen aus dem Schlick hebt, "
+                        "fordern die Geister des Gezeitenteichs ihren Preis für jede Kassette!"
+                    ),
+                },
+            }
+        },
+    },
+    {
+        "id": "anton",
+        "name": "Anton",
+        "img": "face_anton",
+        "aliases": ["anton"],
+        "desc": "Erster Offizier der Brisban, in der Dunkelheit noch verschlossener als am Tag.",
+        "location": "anton_cabin",
+        "behavior_id": "routine",
+        "speed": 1.0,
+        "personality": (
+            "You are Anton, first mate of the Brisban. You are quiet, observant, and reluctant to talk "
+            "about your secret nighttime meeting with Sue unless bribed. Never invent facts or clues."
+        ),
+        "schedule": [
+            {
+                "id": "ep2_anton_sue_meeting",
+                "from": "02:30",
+                "to": "03:30",
+                "mandatory": True,
+                "rooms": {"sue_room": 100},
+                "stay_minutes": 15,
+            },
+            {
+                "id": "ep2_anton_routine",
+                "rooms": {"anton_cabin": 50, "corridor": 25, "pier": 25},
+                "stay_minutes": 5,
+            },
+        ],
+        "dialogue": {
+            "default": {
+                "greeting": "Ruhige Nacht an Bord, Monsieur Lange.",
+                "default": "Ich mische mich nicht in die Angelegenheiten an Land ein.",
+                "bribe_anton_meeting": {
+                    "label": "Anton auf das heimliche Treffen mit Sue ansprechen (Bestechung)",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_overheard_anton_sue"},
+                            {"type": "knowledge", "value": "ep2_anton_bribed", "not": True},
+                        ],
+                    },
+                    "transaction": "ep2_bribe_anton",
+                    "text": (
+                        "Ich war nur kurz bei Sue. Aber auf dem Rückweg habe ich Roy nahe Justes Hütte gesehen!"
+                    ),
+                },
+                "hidden_marie": {
+                    "label": "Nach Marie fragen",
+                    "hidden": True,
+                    "keywords": ["marie", "verschwinden"],
+                    "text": "Auf der Brisban gab es genug Streit zwischen Bob und Marie, mehr sage ich dazu nicht.",
+                },
+                "hidden_sue": {
+                    "label": "Nach Sue fragen",
+                    "hidden": True,
+                    "keywords": ["sue", "treffen"],
+                    "text": "Sue ist nervös wegen der ganzen Geschichte. Mehr gibt es da nicht zu reden.",
+                },
+                "hidden_roy": {
+                    "label": "Nach Roy fragen",
+                    "hidden": True,
+                    "keywords": ["roy", "bamboo"],
+                    "text": "Roy treibt sich nachts öfter herum, als einem Seemann guttut.",
+                },
+                "hidden_juste": {
+                    "label": "Nach Juste fragen",
+                    "hidden": True,
+                    "keywords": ["juste", "fischer"],
+                    "text": "Der alte Fischer hält sich am liebsten in seiner Hütte versteckt.",
+                },
+                "hidden_letter": {
+                    "label": "Nach dem anonymen Brief fragen",
+                    "hidden": True,
+                    "keywords": ["brief", "zettel", "anonymer brief"],
+                    "text": "Von einem Brief an Anita weiß ich nichts.",
+                },
+                "hidden_anton_after_bribe": {
+                    "label": "Anton nach seiner Beobachtung nach dem Treffen fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_anton_bribed"},
+                    "keywords": ["fluestern", "flüstern", "bestechung", "schweigegeld", "huette", "hütte", "verabredung"],
+                    "text": (
+                        "Sie haben bezahlt und meine Antwort bekommen: Auf dem Rückweg von Sue "
+                        "habe ich Roy nahe Justes Hütte gesehen. Fragen Sie mich nicht weiter nach Sue."
+                    ),
+                },
+                "hidden_juste_murdered": {
+                    "label": "Nach Justes Ermordung fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
+                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "text": (
+                        "Ein Mord an Land… das ändert alles, Monsieur Lange. "
+                        "Bis das geklärt ist, bleibt an Bord der Brisban jeder auf seinem Posten."
+                    ),
+                },
+            }
+        },
+    },
+    {
+        "id": "sue",
+        "name": "Sue",
+        "img": "face_sue",
+        "aliases": ["sue"],
+        "desc": "Eine junge Frau, die in Maguys Gästehaus wohnt. Ihre Stimme zittert in der Stille der Nacht.",
+        "location": "sue_room",
+        "behavior_id": "routine",
+        "speed": 1.0,
+        "personality": (
+            "You are Sue, staying at Maguy's guesthouse. You are anxious and secretive about your "
+            "late-night meeting with Anton unless bribed. Never invent clues or culprits."
+        ),
+        "schedule": [
+            {
+                "id": "ep2_sue_anton_meeting",
+                "from": "02:30",
+                "to": "03:30",
+                "mandatory": True,
+                "rooms": {"sue_room": 100},
+                "stay_minutes": 15,
+            },
+            {
+                "id": "ep2_sue_routine",
+                "rooms": {"sue_room": 65, "saloon": 35},
+                "stay_minutes": 4,
+            },
+        ],
+        "dialogue": {
+            "default": {
+                "greeting": "Monsieur Lange! Sie erschrecken mich mitten in der Nacht!",
+                "default": "Ich möchte einfach nur, dass diese Nacht bald vorbei ist.",
+                "bribe_sue_meeting": {
+                    "label": "Sue auf das heimliche Treffen mit Anton ansprechen (Bestechung)",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep2_overheard_anton_sue"},
+                            {"type": "knowledge", "value": "ep2_sue_bribed", "not": True},
+                        ],
+                    },
+                    "transaction": "ep2_bribe_sue",
+                    "text": (
+                        "Anton lügt, wenn er behauptet, wir hätten nur geredet! Gegen zwei Uhr habe ich außerdem "
+                        "eine Laterne Richtung Nordstrand wandern sehen."
+                    ),
+                },
+                "hidden_marie": {
+                    "label": "Nach Marie fragen",
+                    "hidden": True,
+                    "keywords": ["marie", "verschwinden"],
+                    "text": "Ich habe solche Angst, dass Marie etwas Schlimmes zugestoßen ist!",
+                },
+                "hidden_anton": {
+                    "label": "Nach Anton fragen",
+                    "hidden": True,
+                    "keywords": ["anton", "offizier"],
+                    "text": "Anton ist manchmal etwas schroff, aber er hat zumindest Manieren.",
+                },
+                "hidden_roy": {
+                    "label": "Nach Roy fragen",
+                    "hidden": True,
+                    "keywords": ["roy", "bamboo"],
+                    "text": "Roy macht mir Angst, wenn er so still durch das Dunkel schleicht.",
+                },
+                "hidden_anita": {
+                    "label": "Nach Anita fragen",
+                    "hidden": True,
+                    "keywords": ["anita", "brief"],
+                    "text": "Anita ist heute Abend noch gereizter als sonst – sie lässt niemanden an sich heran.",
+                },
+                "hidden_juste": {
+                    "label": "Nach Juste fragen",
+                    "hidden": True,
+                    "keywords": ["juste", "fischer"],
+                    "text": "Juste redet immer von bösen Vorzeichen… heute Nacht glaube ich ihm fast.",
+                },
+                "hidden_sue_after_bribe": {
+                    "label": "Sue nach der Laterne am Nordstrand fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_sue_bribed"},
+                    "keywords": ["laterne", "nordstrand", "fluestern", "flüstern", "bestechung", "fenster"],
+                    "text": (
+                        "Ich schwöre es Ihnen, Monsieur Lange: Gegen zwei Uhr habe ich vom Fenster aus "
+                        "eine Laterne Richtung Nordstrand wandern sehen! Und bitte… schweigen Sie über das Geld."
+                    ),
+                },
+                "hidden_medaillon": {
+                    "label": "Nach dem goldenen Medaillon fragen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "medaillon"},
+                    "keywords": ["medaillon", "amulett", "anhaenger", "anhänger", "initialen"],
+                    "text": (
+                        "Das ist doch Maries goldenes Medaillon! Sie hat es nie abgelegt… "
+                        "oh Gott, wenn es draußen am Nordstrand lag!"
+                    ),
+                },
+                "hidden_juste_murdered": {
+                    "label": "Nach Justes Ermordung fragen",
+                    "hidden": True,
+                    "condition": {"type": "knowledge", "value": "ep2_juste_murdered"},
+                    "keywords": ["mord", "leiche", "toter", "ermordet"],
+                    "text": (
+                        "Oh mein Gott, der alte Juste ist ermordet worden?! "
+                        "Ich traue mich heute keinen Schritt mehr vor die Tür, Monsieur Lange!"
                     ),
                 },
             }

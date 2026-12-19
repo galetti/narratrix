@@ -25,6 +25,7 @@ Kümmere dich um fehlende Grafiken, NPC-Porträts, Asset-Zuordnungen und ein sti
    - Nutze `image-generator` (oder bearbeite vorhandene Assets) passend zum Setting und Theme des Moduls.
    - **Raumbilder:** Einheitlicher Pixel-Art-Stil innerhalb eines Moduls, maximal 256×256 Pixel, ohne störenden UI-Text im Bild.
    - **NPC-Porträts:** Zwingend als **PNG mit transparentem Hintergrund (Alpha-Kanal / freigestellt)** im Pixel-Art-Stil (maximal 256×256 Pixel) ablegen, damit das Dialog-Compositing sauber über den Raumbildern liegt.
+   - **Zielformate & Windows-Nachbearbeitung:** Raumbilder im 4:3-Format (`256×192`, `Format24bppRgb` PNG); Porträts im 1:1-Format (`256×256`, `Format32bppArgb` PNG, auf flachem `#FF00FF` generieren und per Rand-Flood-Fill + 1px-Defringe freistellen). Auf Windows läuft die Konvertierung und Formatprüfung über PowerShell `.NET System.Drawing` direkt in der Sandbox.
 
 4. **Integration & Verifikation**
    - Trage neue `img`-Dateinamen konsistent in `rooms.py` / `npcs.py` ein.

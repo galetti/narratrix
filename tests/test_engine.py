@@ -2559,6 +2559,119 @@ class NarratrixEngineTests(unittest.TestCase):
         g2_arc3.tick(1)
         self.assertIn("from_bob_witness", g2_arc3.trees.states["ep2_night_arc"]["choices"])
 
+    def test_maupiti_ep2_midnight_events_and_tides(self) -> None:
+        ep2_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep2_night.config",
+            raise_on_error=True,
+        )
+        assert ep2_cfg is not None
+
+        # Verify zero teleport_npc in ep2_night
+        self.assertNotIn("teleport_npc", str(ep2_cfg))
+
+        g = GameState(copy.deepcopy(ep2_cfg), silent=True)
+        p = RuleBasedParser(g)
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        anita = next(n for n in g.npcs if n["id"] == "anita")
+        anton = next(n for n in g.npcs if n["id"] == "anton")
+        sue = next(n for n in g.npcs if n["id"] == "sue")
+
+        # 1. 23:00 Roy steals code_sheet_1 from saloon_piano (19:30 start = 1170)
+        g.time = (23 * 60 + 5) - 1170
+        roy["location"] = "saloon"
+        g.tick(1)
+        self.assertIn("ep2_roy_stole_code1", g.knowledge)
+        self.assertEqual(g.objects["code_sheet_1"]["location"], "roy_drawer")
+
+        # Alternate branch: player already has code_sheet_1
+        g_alt = GameState(copy.deepcopy(ep2_cfg), silent=True)
+        g_alt.objects["code_sheet_1"]["location"] = "inventory"
+        g_alt.time = (23 * 60 + 5) - 1170
+        next(n for n in g_alt.npcs if n["id"] == "roy")["location"] = "saloon"
+        g_alt.tick(1)
+        self.assertIn("ep2_roy_missed_code1", g_alt.knowledge)
+
+        # 2. 00:05 Anita at well
+        g.time = (24 * 60 + 5) - 1170
+        g.location = "well"
+        anita["location"] = "well"
+        g.tick(1)
+        self.assertIn("ep2_witnessed_anita_well", g.knowledge)
+
+        # 3. 01:35 Juste murder clues spawn
+        g.time = (25 * 60 + 35) - 1170
+        g.tick(1)
+        self.assertIn("ep2_murder_clues_spawned", g.knowledge)
+        self.assertEqual(g.objects["diamond"]["location"], "juste_hut")
+        self.assertEqual(g.objects["medaillon"]["location"], "north_beach")
+        self.assertEqual(g.objects["juste_key"]["location"], "pier")
+        self.assertEqual(g.objects["chess_book"]["location"], "roy_cabin")
+
+        # 4. 02:35 Anton & Sue rendezvous + bribe transactions
+        g.time = (26 * 60 + 35) - 1170
+        anton["location"] = "sue_room"
+        sue["location"] = "sue_room"
+        g.tick(1)
+        self.assertIn("ep2_overheard_anton_sue", g.knowledge)
+
+        g.location = "sue_room"
+        g.objects["dollars"]["location"] = "inventory"
+        g.objects["dollars"]["count"] = 50
+        p.parse("benutze dollars mit anton")
+        self.assertIn("ep2_anton_bribed", g.knowledge)
+        p.parse("benutze dollars mit sue")
+        self.assertIn("ep2_sue_bribed", g.knowledge)
+
+        # 5. 05:05 Low tide strongbox + 05:35 Roy takes strongbox + 07:05 Juste body discovered
+        g.time = (29 * 60 + 5) - 1170
+        g.tick(1)
+        self.assertIn("ep2_low_tide_active", g.knowledge)
+        self.assertEqual(g.objects["strongbox"]["location"], "pond")
+
+        g.time = (29 * 60 + 35) - 1170
+        roy["location"] = "pond"
+        g.tick(1)
+        self.assertIn("ep2_roy_took_strongbox", g.knowledge)
+        self.assertEqual(g.objects["strongbox"]["location"], "roy_cabin")
+
+        g.time = (31 * 60 + 5) - 1170
+        g.tick(1)
+        self.assertIn("ep2_juste_murdered", g.knowledge)
+        self.assertEqual(
+            g.trees.states["ep2_midnight_timeline"]["outcome"],
+            "dawn_juste_murdered",
+        )
+
+        # 6. Regression: dialogue transactions reveal clues & 'schachbuch' hits hidden_chess_book
+        g_dlg = GameState(copy.deepcopy(ep2_cfg), silent=False)
+        p_dlg = RuleBasedParser(g_dlg)
+        g_dlg.add_knowledge("ep2_overheard_anton_sue")
+        g_dlg.objects["dollars"]["location"] = "inventory"
+        g_dlg.objects["dollars"]["count"] = 50
+        g_dlg.location = "sue_room"
+        next(n for n in g_dlg.npcs if n["id"] == "anton")["location"] = "sue_room"
+        next(n for n in g_dlg.npcs if n["id"] == "sue")["location"] = "sue_room"
+
+        p_dlg.parse("rede mit anton")
+        DialogueHandler.step(g_dlg, "bribe_anton_meeting")
+        DialogueHandler.step(g_dlg, "tschüss")
+        self.assertIn("ep2_anton_bribed", g_dlg.knowledge)
+        self.assertTrue(any("Roy nahe Justes Hütte" in e["text"] for e in g_dlg.logs))
+
+        p_dlg.parse("rede mit sue")
+        DialogueHandler.step(g_dlg, "bribe_sue_meeting")
+        DialogueHandler.step(g_dlg, "tschüss")
+        self.assertIn("ep2_sue_bribed", g_dlg.knowledge)
+        self.assertTrue(any("Laterne Richtung Nordstrand" in e["text"] for e in g_dlg.logs))
+
+        g_dlg.objects["chess_book"]["location"] = "inventory"
+        g_dlg.location = "saloon"
+        next(n for n in g_dlg.npcs if n["id"] == "roy")["location"] = "saloon"
+        p_dlg.parse("rede mit roy")
+        DialogueHandler.step(g_dlg, "schachbuch")
+        DialogueHandler.step(g_dlg, "tschüss")
+        self.assertTrue(any("Zeitvertreib auf See" in e["text"] for e in g_dlg.logs))
+
 
 if __name__ == "__main__":
     unittest.main()
