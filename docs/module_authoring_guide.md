@@ -99,8 +99,9 @@ CHAPTER_CONFIG: dict[str, Any] = {
 ### How `common/` Merging Works
 - If `common_module` is set (either on `CHAPTER_CONFIG` or inherited from `MODULE_CONFIG`), `StoryLoader` loads `COMMON_CONFIG` first and merges chapter data on top.
 - `rooms` and `objects` merge by dictionary key; `npcs`, `narrative_matrix`, and `events` merge by `id` (chapter entries replace common entries with the same `id`).
-- `combinations` are concatenated, and `quests` merge by key.
+- `combinations` are concatenated, and `quests` and `narrative_trees` merge by key.
 - `links` resolve `to_chapter_tag` against `room["tags"]` and wire `exits` (and `reverse_dir` if specified).
+- **Episode event isolation:** `StoryLoader` records `common_event_ids` from `common_module`. When chaining chapters via `load_chapter`, only triggered common-layer event IDs are carried over—chapter-local event IDs remain isolated per chapter.
 
 ---
 
@@ -172,6 +173,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `linked_exit` | `str` | Direction from `obj["location"]` (e.g. `"north"`). Automatically makes the door reachable, openable, lockable, sound-damping, and pathfinding-aware from **both** connected rooms. |
+| `transparent` | `bool` | Allows minimap line-of-sight through a closed door/window. |
 | `is_open` | `bool` | Whether a container, door, or `openable` item is open. |
 | `openable` | `bool` | Allows `öffne`/`schließe` on non-container items (e.g. sealed letters). |
 | `open_desc` | `str` | Optional description shown by `untersuche` once an `openable` item is open. |
@@ -365,6 +367,23 @@ By default, NPCs **refuse** orders. To make an NPC obey—always, when repaired/
 > [!TIP]
 > If an NPC is following the player under a `quest_state` condition, `AISystem` automatically clears `active_order` as soon as the quest completes or fails.
 
+### LLM Dialogue & Provider Fallback Configuration
+
+LLM dialogue is optional and strictly grounded via `engine/systems/llm_grounding.py` (the simulation remains authoritative; invalid replies fall back to authored text). Configure providers in `data/config.json` (`system`), on `CHAPTER_CONFIG`, or via environment variables:
+
+| Config Key | Env Var | Description |
+| :--- | :--- | :--- |
+| `use_llm_dialogue` | — | Enables LLM rephrasing/free-reply (`llm_enabled` in `data/config.json`). |
+| `llm_url` | `NARRATRIX_LLM_URL` | Primary OpenAI-compatible `/v1/chat/completions` URL. |
+| `llm_model` | `NARRATRIX_LLM_MODEL` | Primary model name (default: `gemma4:12b`). |
+| `llm_api_key` | `NARRATRIX_LLM_API_KEY` | Optional Bearer token for the primary provider. |
+| `llm_fallback_url` | `NARRATRIX_LLM_FALLBACK_URL` | Optional secondary provider URL. |
+| `llm_fallback_model` | `NARRATRIX_LLM_FALLBACK_MODEL` | Model name for the secondary provider. |
+| `llm_fallback_api_key` | `NARRATRIX_LLM_FALLBACK_KEY` / `NARRATRIX_LLM_FALLBACK_API_KEY` | Optional Bearer token for the secondary provider. |
+| `llm_providers` | — | Ordered list of `{"url", "model", "api_key", "api_key_env"}` provider dicts. |
+
+Failing providers enter a short per-`(url, model)` cooldown (`30s`) so subsequent turns fall back immediately without blocking the GUI.
+
 ---
 
 ## 6. Crafting & Combinations (`items.py`)
@@ -427,18 +446,18 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"knowledge"` | `value: str` | Player knows `value`. |
 | `"location"` | `value: str` | Player is in `room_id`. |
 | `"item_location"` | `item: str`, `location: str` | Object is at `location`. |
-| `"inventory"` | `item: str` | Shorthand for `item` in `"inventory"`. |
+| `"inventory"` | `item: str` (alias: `value`) | Shorthand for `item` in `"inventory"`. |
 | `"resource"` | `item` / `resource` / `id: str`, `amount: int \| float`, optional `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`) | Sums matching inventory stacks by object id or `resource_id` and compares the total against `amount` (default `op=">="`). Use for affordability gates. |
 | `"hidden"` | Optional `value` or `item` (`object_id`) | True if player is hidden (or hidden in that specific object). |
-| `"object_state"` | `item` (or `id`), optional `state`, `is_open`, `is_locked` | Matches object properties. |
+| `"object_state"` | `item` (or `id`), optional `state`, `is_open`, `is_locked` | Matches object properties (falls back to NPC lookup if ID is an NPC). |
 | `"scale_weight"` | `item` / `id` / `target` / `container`, `value: float`, optional `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares measured weight (`mass * room.gravity`) on an operational non-zero-G scale against `value` (default `op="=="`, `tolerance=0.001` kg). |
 | `"gravity"` | `value: float`, optional `room: str`, `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares room gravity (default current room) against `value`. |
 | `"npc_state"` | `npc: str`, `state: str` | NPC's `state` equals `state`. |
 | `"npc_location"` | `npc: str`, `location: str` | NPC is in `location`. |
 | `"npc_order"` | `npc: str`, `order: str \| None` | NPC's `active_order["type"]` equals `order`. |
-| `"quest_state"` | `quest: str`, optional `status`, `stage`, `outcome`, `visited_stage` | Matches quest state/history. |
+| `"quest_state"` | `quest: str` (alias: `id`), optional `status`, `stage`, `outcome`, `visited_stage` | Matches quest state/history. |
 | `"stability"` | `value: float`, `op: "<" \| "<=" \| ">" \| ">=" \| "=="` | Compares `game.stability`. |
-| `"event_triggered"` | `id: str` | Event has already triggered. |
+| `"event_triggered"` | `id: str` (alias: `event`) | Event has already triggered. |
 | `"all"` / `"any"` | `conditions: list[ConditionSpec]` | Recursive `AND` / `OR` tree. |
 | `"complex"` | `conditions: list[ConditionSpec]`, `operator: "AND" \| "OR"` | Recursive boolean group. |
 
@@ -449,14 +468,14 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"move_npc"` / `"teleport_npc"` | `npc`, `room` (or `target`) | Pathfinds (`move_npc`) or moves instantly (`teleport_npc`). |
 | `"move_player"` / `"teleport_player"` | `room` (or `target`) | Moves player to room and logs room description. |
 | `"set_state"` / `"set_npc_state"` | `npc`, `value` | Transitions NPC to `states[value]`. |
-| `"learn"` | `fact` | Adds `fact` to `game.knowledge` (logs `(Wissen erhalten: ...)` only if `show_knowledge_notifications` is `True` in `data/config.json` -> `system` or chapter `settings`, default `False`). |
+| `"learn"` | `fact` (alias: `value`) | Adds `fact` to `game.knowledge` (logs `(Wissen erhalten: ...)` only if `show_knowledge_notifications` is `True` in `data/config.json` -> `system` or chapter `settings`, default `False`). |
 | `"spawn_item"` / `"receive_item"` | `item` (or `item_id`), optional `location` (default `"inventory"`) | Moves existing item to `location`. |
 | `"update_object"` | `target`, `updates: dict` | Merges `updates` into an object or NPC dict. |
 | `"damage_stability"` | `value: float` | Subtracts from `game.stability`. |
 | `"set_gravity"` | `value: float`, optional `room: str \| "all"` | Sets room gravity (`>= 0.0`) for `room` (default current room) or `"all"`. |
 | `"game_over"` | `reason: str` | Logs alarm and sets `game.game_over = True`. |
 | `"trigger_event"` | `id: str` | Executes a manual/other event by ID. |
-| `"message"` | `message: str`, optional `log_type` (default `"info"`) | Logs a message. |
+| `"message"` | `message: str` (alias: `text`), optional `log_type` (default `"info"`) | Logs a message. |
 | `"quest_start"` | `id` (or `quest`) | Starts quest at `start_stage`. |
 | `"quest_update"` | `id`/`quest` + `stage: int` (or `quest_update: {id, stage}`) | Advances quest stage. |
 | `"quest_complete"` / `"quest_fail"` | `id` (or `quest`), optional `outcome: str` | Completes or fails quest. |
@@ -554,7 +573,9 @@ When a `load_chapter` effect triggers, `GameState.export_transfer_state()` trans
 - All carried inventory items (including nested contents)
 - `knowledge`
 - `time` and `stability`
+- `fired_common_event_ids` (only event IDs declared in `common_module`; chapter-local IDs stay isolated)
 - `trees` (`carry_over: True` narrative trees)
+- `recent_logs` (the last 5 log entries for seamless narrative continuity)
 
 `load_chapter` works as a regular effect in events, dialogues, combinations, and `narrative_trees` branches, enabling linear campaigns, optional side-chapters, and multiple ending chapters. Running `python -m tools.validator --all` (or `--module <id>`) automatically validates the module-level chapter graph (reachability from `start_chapter`, valid `load_chapter` targets, and cross-chapter `tree_state` references against `carry_over: True` ancestor trees). Visualize a module's chapter graph via:
 ```bash
@@ -574,9 +595,11 @@ python -m tools.validator --module deep_zero --export-chapters
    python -m tools.validator --module my_campaign
    python -m tools.validator data.modules.my_campaign.chapters.ep1_intro.config
    ```
-2. **Visual & simulation tools**:
-   - `python -m tools.world_editor` — Edit JSON chapters (preserves rooms, objects, NPCs, events, quests, and combinations).
+2. **Visual, debug & simulation tools**:
+   - `python -m tools.world_editor` — Edit JSON chapters (edits core fields and preserves existing v6+ fields on roundtrip).
    - `python -m tools.sim_viewer` — Inspect simulation state.
+   - In-game debug command `oracle` (aliases: `orakel`, `hack`) — Displays current time, stability, active quests, pending timed events, NPC states/locations, and sabotage warnings.
+   - Disambiguation cancel words can be customized via `vocabulary.system_commands.cancel` (default: `["stop"]`).
 3. **Add automated tests (`tests/test_engine.py`)**:
    - Register the chapter in `test_chapters_validate_and_intro_is_loaded` and `validate_quest_state_graph`.
    - Add a deterministic end-to-end playthrough test using real player commands (`RuleBasedParser` / `ActionDispatcher`).

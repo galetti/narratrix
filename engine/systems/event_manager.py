@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine.constants import LOC_INVENTORY, LOC_VOID, STATE_BROKEN, STATE_SABOTAGED
+from engine.constants import LOC_VOID, STATE_BROKEN, STATE_SABOTAGED
 from engine.handlers.common import CommonHandler
 from engine.schema import ConditionSpec, EventData
 from engine.strings import Texts
@@ -157,17 +157,21 @@ class EventManager:
             result = bool(item and item.get("location") == condition.get("location"))
         elif condition_type == "object_state":
             item_id = condition.get("item") or condition.get("id")
-            item = self.game.objects.get(item_id) if isinstance(item_id, str) else None
-            if item is not None:
+            entity: dict[str, Any] | None = (
+                self.game.objects.get(item_id) if isinstance(item_id, str) else None
+            )
+            if entity is None and item_id is not None:
+                entity = self._find_npc(item_id)
+            if entity is not None:
                 matches = True
                 if "state" in condition:
-                    matches = matches and item.get("state") == condition.get("state")
+                    matches = matches and entity.get("state") == condition.get("state")
                 if "is_open" in condition:
-                    matches = matches and bool(item.get("is_open")) == bool(
+                    matches = matches and bool(entity.get("is_open")) == bool(
                         condition.get("is_open")
                     )
                 if "is_locked" in condition:
-                    matches = matches and bool(item.get("is_locked")) == bool(
+                    matches = matches and bool(entity.get("is_locked")) == bool(
                         condition.get("is_locked")
                     )
                 result = matches
@@ -250,7 +254,7 @@ class EventManager:
             active_type = active.get("type") if isinstance(active, dict) else None
             result = bool(npc and active_type == condition.get("order"))
         elif condition_type == "quest_state":
-            quest_id = condition.get("quest")
+            quest_id = condition.get("quest") or condition.get("id")
             quest = self.game.quests.states.get(quest_id, {}) if isinstance(quest_id, str) else {}
             matches = True
             if "status" in condition or (
@@ -307,14 +311,15 @@ class EventManager:
                 return False
             result = comparisons[operator]
         elif condition_type == "event_triggered":
+            event_ref = condition.get("id") or condition.get("event")
             target = next(
-                (entry for entry in self.events if entry.get("id") == condition.get("id")),
+                (entry for entry in self.events if entry.get("id") == event_ref),
                 None,
             )
             result = bool(target and target.get("triggered"))
         elif condition_type == "inventory":
             # Backward-compatible convenience condition.
-            item_id = condition.get("item")
+            item_id = condition.get("item") or condition.get("value")
             item = self.game.objects.get(item_id) if isinstance(item_id, str) else None
             result = bool(item and CommonHandler.is_held_by_player(self.game, item))
         elif condition_type == "hidden":

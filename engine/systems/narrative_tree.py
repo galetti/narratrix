@@ -232,14 +232,17 @@ class NarrativeTreeManager:
                 if matched_branch is None:
                     continue
 
-                self.game.events.emit_narrative_payload(dict(matched_branch))
                 branch_id = matched_branch.get("id")
                 if isinstance(branch_id, str) and branch_id:
                     choices = list(state.get("choices", []))
                     choices.append(branch_id)
                     state["choices"] = choices
 
-                if state.get("status") == "active":
+                self.game.events.emit_narrative_payload(dict(matched_branch))
+                if (
+                    state.get("status") == "active"
+                    and state.get("active_node") == active_node_id
+                ):
                     self._enter_node(tree_id, matched_branch["to"])
                 changed = True
             if not changed:
@@ -275,10 +278,21 @@ class NarrativeTreeManager:
             choices = entry.get("choices", [])
             if not isinstance(history, list) or not isinstance(choices, list):
                 raise ValueError(f"Ereignisbaum '{tid}': history/choices ungültig.")
+            entered_at = entry.get("entered_at", 0)
+            if (
+                not isinstance(entered_at, int)
+                or isinstance(entered_at, bool)
+                or entered_at < 0
+            ):
+                raise ValueError(f"Ereignisbaum '{tid}': Ungültiges entered_at.")
+            if tid in self.definitions:
+                valid_nodes = self.definitions[tid].get("nodes", {})
+                if any(not isinstance(item, str) or item not in valid_nodes for item in history):
+                    raise ValueError(f"Ereignisbaum '{tid}': Unbekannter Knoten in history.")
             validated[tid] = {
                 "status": str(status),
                 "active_node": active_node,
-                "entered_at": int(entry.get("entered_at", 0)),
+                "entered_at": entered_at,
                 "outcome": entry.get("outcome"),
                 "history": [str(item) for item in history],
                 "choices": [str(item) for item in choices],

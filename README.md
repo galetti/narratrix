@@ -28,9 +28,9 @@ OpenAI-kompatiblen LLM konfiguriert.
 - `engine/game_state.py`: autoritativer, speicherbarer Weltzustand.
 - `engine/schema.py`: gemeinsamer Datenvertrag und Referenzprüfung.
 - `engine/handlers/`: Spieleraktionen wie Bewegung, Inventar und Mechanik.
-- `engine/systems/`: Events, Effekte, Quests, Crafting, KI (Behavior Trees, gewichtete `schedule`-Bereiche und `overrides`) und Akustik.
+- `engine/systems/`: Events, Effekte, Quests, verzweigte `narrative_trees`, Crafting/Transaktionen, KI (Behavior Trees, gewichtete `schedule`-Bereiche und `overrides`), Akustik und LLM-Grounding.
 - `engine/parser/`: regelbasierte und Spacy-basierte Texteingabe.
-- `data/modules/`: eigenständige Spielmodule (`deep_zero`, `test_lab`) mit jeweils eigenem `module.py`-Manifest, Kapiteln, optionalem `common/`-Layer und isolierten `assets/`.
+- `data/modules/`: eigenständige Spielmodule (z. B. `deep_zero`, `test_lab`, …) mit jeweils eigenem `module.py`-Manifest, Kapiteln, optionalem `common/`-Layer und isolierten `assets/`.
 - `tools/`: Validator, Simulationsansicht und JSON World Editor.
 - `tests/`: Regressionstests der Kernsysteme.
 
@@ -100,7 +100,16 @@ Unterstützte Effekte sind unter anderem:
 - `move_npc`, `teleport_npc`, `set_npc_state`
 - `trigger_event`, `damage_stability`, `set_gravity`, `game_over`
 - `quest_start`, `quest_update`, `quest_complete`, `quest_fail`
+- `tree_start`, `tree_cancel`, `tree_jump`
 - `load_chapter`
+
+Zusätzliche Story- und UI-Features:
+
+- **Verzweigte Ereignisbäume (`narrative_trees`):** Deklarative Zustandsbäume mit `on_enter`, priorisierten `branches`, `terminal`-Outcomes, `carry_over` über `load_chapter`-Grenzen sowie Bedingungen wie `tree_state`, `time_of_day`, `time_in_node`, `npc_with_player` und `npcs_together`.
+- **Dialog-Transaktionen & versteckte Themen:** Dialogoptionen unterstützen `hidden: True` + `keywords` (Freitext-Stichworte) sowie `transaction` (atomare Ausführung eines `COMBINATIONS`-Rezepts).
+- **Interaktive Objekte:** `openable`/`open_desc` (öffenbare Nicht-Container), `read_text` (`lies`), `playable`/`play_text`/`play_audience_text`/`play_noise` (`spiele`), `hiding_spot` (`verstecke`) und `transparent` (Sichtlinie durch geschlossene Türen).
+- **Minimap, Cinematic-Modus & Uhrzeit:** Konfigurierbare Auto-Minimap (`minimap`), optionales Split-Layout (`ui_mode: "cinematic"`) sowie optionale Echtzeit-Uhr im HUD (`meta.clock_start_minutes`).
+- **Multi-Provider-LLM-Fallback:** Optionale OpenAI-kompatible Anbieterkette (`llm_providers`, `llm_fallback_url`/`_model`/`_api_key`) mit automatischem Cooldown pro Provider.
 
 Beispiel:
 
@@ -132,18 +141,19 @@ Quest-Stages sind Ganzzahlen. Abschluss und Fehlschlag werden explizit über
 
 ## Befehle
 
-- `schaue [objekt]`
+- `schaue [objekt]`, `lies <objekt>`
 - `gehe <richtung>`
 - `klettere <objekt|hoch|runter>`
 - `nimm`, `fange <flüssigkeit> mit <behälter>`, `lege`, `gib`
 - `wiege <objekt> [gegen <objekt>]`
-- `benutze <objekt> mit <objekt>`
+- `benutze <objekt> mit <objekt>`, `spiele <objekt>`
 - `öffne`, `schließe`, `zerstöre`, `repariere`
 - `lausche [an <objekt> mit <werkzeug>]`, `verstecke`
 - `rede mit <person>`, `befiehl <npc> ...`
 - `inventar`, `journal`, `karte`
 - `warte [minuten]`
-- `save [name]`, `load [name]`
+- `hilfe` (`?`), `save [name]`, `load [name]`
+- Debug: `orakel` (`oracle`, `hack`)
 
 Höhe, Erreichbarkeit, geschlossene Türen und Inventarbesitz werden von den
 zustandsverändernden Aktionen geprüft.
@@ -156,6 +166,8 @@ Aktuelles Kapitel oder alle Module validieren:
 python -m tools.validator --all
 python -m tools.validator --module test_lab
 python -m tools.validator data.modules.deep_zero.chapters.ep1_deep_zero.config
+python -m tools.validator --export-trees data.modules.deep_zero.chapters.ep1_deep_zero.config
+python -m tools.validator --module deep_zero --export-chapters
 ```
 
 JSON-Welt bearbeiten:

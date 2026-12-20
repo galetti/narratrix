@@ -11,11 +11,24 @@ NPCS: list[NPCData] = [
         ATTR_DESC: "Ein kleiner Sicherheitsroboter auf Rädern mit blinkenden akustischen Sensoren.",
         ATTR_ALIASES: ["bot", "roboter", "läufer", "läufer-bot", "wache"],
         "location": "upper_deck",
+        "img": "face_runner_bot",
         "state": "idle",
         "behavior_id": "guard",
         "speed": 2.0,
         "waypoints": ["upper_deck", "central_hub", "lower_deck", "central_hub"],
         "waypoint_index": 0,
+        "orders": {
+            "condition": {
+                "type": "all",
+                "conditions": [
+                    {"type": "npc_state", "npc": "runner_bot", "state": "idle"},
+                    {"type": "knowledge", "value": "axiom_paid_hint"},
+                ],
+            },
+            "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "accept_msg": "{npc} bestätigt deinen Befehl und passt seine Route an.",
+            "refuse_msg": "{npc} verweigert den Befehl – zunächst muss die Diagnosefreigabe über Axiom vorliegen.",
+        },
         "dialogue": {
             "idle": {
                 "greeting": "Beep boop. Sicherheitspatrouille aktiv.",
@@ -41,9 +54,10 @@ NPCS: list[NPCData] = [
     {
         "id": "shy_drone",
         ATTR_NAME: "Scheue Wartungsdrohne",
-        ATTR_DESC: "Eine schwebende Diagnose-Drohne mit flackerndem Akku. Sie weicht hektisch zurück, wenn man ihr zu nahe kommt.",
+        ATTR_DESC: "Eine schwebende Diagnose-Drohne mit flackerndem Akku. Sie weicht hektisch zurück, wenn du ihr zu nahe kommst.",
         ATTR_ALIASES: ["drohne", "wartungsdrohne", "diagnose-drohne", "scheue"],
         "location": "upper_deck",
+        "img": "face_shy_drone",
         "state": "skittish",
         "behavior_id": "fearful",
         "speed": 1.0,
@@ -102,6 +116,7 @@ NPCS: list[NPCData] = [
         ATTR_DESC: "Ein hagerer Ingenieur mit düsterem Blick und nervösen Fingerbewegungen.",
         ATTR_ALIASES: ["vance", "ingenieur", "chefingenieur"],
         "location": "soundproof_office",
+        "img": "face_saboteur_vance",
         "state": "plotting",
         "behavior_id": "idle",
         "dialogue": {
@@ -116,6 +131,7 @@ NPCS: list[NPCData] = [
         ATTR_DESC: "Ein untersetzter Techniker, der hastig Schaltpläne in einem Terminal überblendet.",
         ATTR_ALIASES: ["ray", "techniker"],
         "location": "soundproof_office",
+        "img": "face_collaborator_ray",
         "state": "plotting",
         "behavior_id": "idle",
         "dialogue": {
@@ -130,19 +146,72 @@ NPCS: list[NPCData] = [
         ATTR_DESC: "Ein goldglänzender Protokolldroide mit blauer Holo-Projektion. Er koordiniert die Testabläufe.",
         ATTR_ALIASES: ["axiom", "prüf-droide", "droide", "prüfdroide"],
         "location": "dialogue_lab",
+        "img": "face_evaluator_droid",
         "state": "ready",
-        "behavior_id": "idle",
+        "behavior_id": "routine",
+        "schedule": [
+            {
+                "id": "axiom_lab_patrol",
+                "rooms": {"dialogue_lab": 70, "central_hub": 30},
+                "stay_minutes": 10,
+            }
+        ],
+        "overrides": [
+            {
+                "id": "axiom_celebrate",
+                "condition": {"type": "knowledge", "value": "lab_stabilized"},
+                "target": "central_hub",
+                "priority": 100,
+            }
+        ],
+        "orders": {
+            "enabled": True,
+            "remote": True,
+            "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "accept_msg": "{npc} nickt zustimmend und bestätigt die Anweisung.",
+            "custom_orders": {
+                "report": {
+                    "aliases": ["bericht", "protokoll", "melden"],
+                    "message": "{npc} übermittelt eine vollständige Diagnose-Zusammenfassung.",
+                    "effects": {"type": "learn", "fact": "axiom_reported"},
+                }
+            },
+        },
         "dialogue": {
             "ready": {
-                "greeting": "Seid gegrüßt! Ich bin Axiom. Willkommen im Gesprächslabor des Narratrix-Testgeländes.",
+                "greeting": "Sei gegrüßt! Ich bin Axiom. Willkommen im Gesprächslabor des Narratrix-Testgeländes.",
                 "sectors": {
                     "label": "Welche Testsektoren gibt es?",
                     "text": (
                         "Im Norden: Physik & Wiegerätsel. "
+                        "Im Süden: Schwerelosigkeit, Zerstörung & Außenplattform. "
                         "Im Westen: Akustikdämpfung & Schallisolierung. "
                         "Oben: Klettern & Drohnen-KI. "
                         "Unten: Lärmsimulation & Werkbank."
                     ),
+                },
+                "buy_hint": {
+                    "label": "Diagnose-Freigabe anfordern (10 Credits)",
+                    "transaction": "buy_diagnostic_hint",
+                    "text": (
+                        "Freigabe erteilt! Der Läufer-Bot akzeptiert ab sofort deine direkten Befehle. "
+                        "Tipp: Im Süden findest du das Brecheisen, die Gravitationskonsole und die Außenplattform."
+                    ),
+                },
+                "secret_omega": {
+                    "hidden": True,
+                    "keywords": ["omega", "geheimcode"],
+                    "text": "Stichwort 'omega' erkannt! Der versteckte Dialogkanal funktioniert einwandfrei.",
+                    "effects": [{"type": "learn", "fact": "omega_unlocked"}],
+                },
+                "tree_status": {
+                    "label": "Status des Diagnose-Ereignisbaums abfragen",
+                    "condition": {
+                        "type": "tree_state",
+                        "tree": "sandbox_diagnostic_tree",
+                        "status": "completed",
+                    },
+                    "text": "Der Diagnose-Ereignisbaum hat ein Terminal-Outcome erreicht!",
                 },
                 "sabotage_report": {
                     "label": "Ich habe geheime Sabotagepläne aufgedeckt!",

@@ -229,7 +229,23 @@ class SystemHandler:
                     target_room = game.rooms[target_id]
                     target_name = target_room.get(ATTR_NAME, Texts.MAP_UNKNOWN_ROOM)
                 
-                short_dir = direction[0].upper() if len(direction) > 2 else direction.upper()
+                short_dirs = {
+                    "north": "N",
+                    "south": "S",
+                    "east": "E",
+                    "west": "W",
+                    "up": "U",
+                    "down": "D",
+                    "northeast": "NE",
+                    "northwest": "NW",
+                    "southeast": "SE",
+                    "southwest": "SW",
+                    "out": "OUT",
+                }
+                short_dir = short_dirs.get(
+                    direction.lower(),
+                    direction[0].upper() if len(direction) > 2 else direction.upper(),
+                )
                 exit_strs.append(f"{short_dir} -> {target_name}")
             
             exits_display = ", ".join(exit_strs) if exit_strs else Texts.MAP_DEAD_END

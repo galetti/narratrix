@@ -104,6 +104,9 @@ class GameState:
         self.events.load_events(self.matrix + self.dynamic_events)
         if transfer_state:
             fired_ids = set(transfer_state.get("fired_common_event_ids", []))
+            common_ids_cfg = config.get("common_event_ids")
+            if common_ids_cfg is not None:
+                fired_ids &= set(common_ids_cfg)
             for event in self.events.events:
                 if event.get("id") in fired_ids:
                     event["triggered"] = True
@@ -134,10 +137,16 @@ class GameState:
                 if location == LOC_INVENTORY:
                     held.append(copy.deepcopy(obj))
 
+            common_ids_cfg = self.config.get("common_event_ids")
+            allowed_common_ids = (
+                set(common_ids_cfg) if common_ids_cfg is not None else None
+            )
             fired_ids = [
                 str(ev["id"])
                 for ev in self.events.events
-                if ev.get("triggered") and ev.get("id")
+                if ev.get("triggered")
+                and ev.get("id")
+                and (allowed_common_ids is None or ev["id"] in allowed_common_ids)
             ]
             return {
                 "knowledge": sorted(self.knowledge),

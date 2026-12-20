@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import deque
+import hashlib
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from engine.constants import ATTR_NAME, LOC_VOID
@@ -197,7 +198,7 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
                 check_condition(sub, f"{context}.conditions[{idx}]")
             return
         if cond_type == "quest_state":
-            quest_id = condition.get("quest")
+            quest_id = condition.get("quest") or condition.get("id")
             if not isinstance(quest_id, str) or quest_id not in quests:
                 issues.append(
                     f"{context}: quest_state verweist auf unbekannte Quest '{quest_id}'."
@@ -208,7 +209,13 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
             reachable = reachable_by_quest.get(quest_id, stages)
             for key in ("stage", "visited_stage"):
                 if key in condition:
-                    target_stage = int(condition[key])
+                    try:
+                        target_stage = int(condition[key])
+                    except (TypeError, ValueError):
+                        issues.append(
+                            f"{context}: Quest '{quest_id}' hat ungültige Stage '{condition[key]}' in '{key}'."
+                        )
+                        continue
                     if target_stage not in stages:
                         issues.append(
                             f"{context}: Quest '{quest_id}' hat keine Stage {target_stage}."
@@ -242,6 +249,7 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
     walk(config.get("narrative_matrix", []), "narrative_matrix")
     walk(config.get("combinations", []), "combinations")
     walk(config.get("npcs", []), "npcs")
+    walk(config.get("narrative_trees", {}), "narrative_trees")
 
     return issues
 
@@ -775,7 +783,8 @@ def export_module_chapter_graph_mermaid(
             dst = node_ids.get(target)
             if dst is None:
                 safe_t = target.replace('"', "'")
-                dst = f'missing_{abs(hash(target))}'
+                digest = hashlib.sha1(target.encode("utf-8")).hexdigest()[:8]
+                dst = f"missing_{digest}"
                 lines.append(f'    {dst}["MISSING: {safe_t}"]')
             lines.append(f"    {src} -->|load_chapter| {dst}")
 

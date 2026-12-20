@@ -1,7 +1,7 @@
 # data/modules/test_lab/chapters/sandbox/events.py
 from __future__ import annotations
 
-from engine.schema import EventData, QuestDefinitionData
+from engine.schema import EventData, NarrativeTreeData, QuestDefinitionData
 
 QUESTS: dict[str, QuestDefinitionData] = {
     "core_calibration": {
@@ -27,6 +27,126 @@ QUESTS: dict[str, QuestDefinitionData] = {
         },
         "completion_stage": 2,
     },
+    "protocol_alpha": {
+        "title": "Optionale Prüfung Alpha",
+        "desc": "Demonstrationsquest für gegenseitig ausschließende Pfade und benannte Outcomes.",
+        "stages": {
+            0: "Prüfpfad Alpha ist aktiv.",
+            1: "Prüfpfad Alpha abgeschlossen.",
+        },
+        "transitions": {0: [1], 1: []},
+        "completion_stage": 1,
+        "outcomes": {"alpha_done": "Pfad Alpha erfolgreich bestätigt."},
+        "exclusive_with": ["protocol_beta"],
+    },
+    "protocol_beta": {
+        "title": "Optionale Prüfung Beta",
+        "desc": "Gegenpfad zu Prüfpfad Alpha.",
+        "stages": {
+            0: "Prüfpfad Beta ist aktiv.",
+            1: "Prüfpfad Beta abgeschlossen.",
+        },
+        "transitions": {0: [1], 1: []},
+        "completion_stage": 1,
+        "outcomes": {"beta_done": "Pfad Beta erfolgreich bestätigt."},
+        "exclusive_with": ["protocol_alpha"],
+    },
+}
+
+NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
+    "sandbox_diagnostic_tree": {
+        "title": "Diagnose-Ereignisbaum",
+        "desc": "Demonstriert Verzweigungen, Zeitbedingungen, NPC-Nähe, Versteckstatus und Terminal-Outcomes.",
+        "start_node": "idle",
+        "auto_start": True,
+        "carry_over": True,
+        "nodes": {
+            "idle": {
+                "on_enter": {
+                    "effects": [{"type": "learn", "fact": "diag_tree_started"}],
+                },
+                "branches": [
+                    {
+                        "id": "observed_bench_hide",
+                        "priority": 100,
+                        "to": "resolved",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "hidden", "value": "observation_bench"},
+                                {"type": "time_of_day", "phase": "day"},
+                            ],
+                        },
+                        "message": "Diagnose-Baum: Versteck auf der Außenplattform bei Tageslicht erkannt.",
+                    },
+                    {
+                        "id": "lab_timeout_check",
+                        "priority": 10,
+                        "to": "monitoring",
+                        "condition": {
+                            "type": "time_in_node",
+                            "op": ">=",
+                            "value": 5,
+                        },
+                    },
+                ],
+            },
+            "monitoring": {
+                "branches": [
+                    {
+                        "id": "conspirators_and_token",
+                        "priority": 80,
+                        "to": "resolved",
+                        "condition": {
+                            "type": "complex",
+                            "operator": "OR",
+                            "conditions": [
+                                {
+                                    "type": "all",
+                                    "conditions": [
+                                        {
+                                            "type": "npcs_together",
+                                            "npcs": ["saboteur_vance", "collaborator_ray"],
+                                        },
+                                        {"type": "item_location", "item": "hidden_token", "location": "zero_g_bay"},
+                                    ],
+                                },
+                                {
+                                    "type": "all",
+                                    "conditions": [
+                                        {"type": "npc_with_player", "npc": "evaluator_droid"},
+                                        {"type": "npc_order", "npc": "evaluator_droid", "order": "follow"},
+                                    ],
+                                },
+                                {"type": "inventory", "item": "seal_flask"},
+                            ],
+                        },
+                        "message": "Diagnose-Baum: Komplexe Bedingung (NPC-Nähe / Befehl / Inventar / Token) erfüllt.",
+                    },
+                    {
+                        "id": "fallback_done",
+                        "priority": 1,
+                        "to": "resolved",
+                        "condition": {
+                            "type": "any",
+                            "conditions": [
+                                {"type": "event_triggered", "id": "protocol_complete"},
+                                {"type": "stability", "op": "<", "value": 95},
+                                {"type": "npc_location", "npc": "evaluator_droid", "location": "courtyard_deck"},
+                            ],
+                        },
+                    },
+                ],
+            },
+            "resolved": {
+                "terminal": True,
+                "outcome": "diagnostics_verified",
+                "on_enter": {
+                    "effects": [{"type": "learn", "fact": "diag_tree_completed"}],
+                },
+            },
+        },
+    }
 }
 
 NARRATIVE_MATRIX: list[EventData] = [
@@ -38,6 +158,7 @@ NARRATIVE_MATRIX: list[EventData] = [
             "=== SYSTEM-TESTGELÄNDE (SANDBOX) ===\n"
             "Willkommen in der modularen Narratrix-Testumgebung zur Demonstration von Spielmechaniken:\n"
             "• [NORDEN] Physikrätsel: Aggregatzustände & Wiegetest (verzweigt zum Tresor)\n"
+            "• [SÜDEN] Gravitationskammer: Zero-G, Flüssigkeiten & Zerstörung (verzweigt zur Außenplattform)\n"
             "• [WESTEN] Physikrätsel: Akustikdämpfung & Belauschen (verzweigt zur Schallschutzkammer)\n"
             "• [OSTEN] Gesprächslabor: Dialogbäume & Wissensprüfungen\n"
             "• [OBEN] Kletterparcours: Höhenebenen & Drohnen-KI\n"
@@ -166,6 +287,93 @@ EVENTS: list[EventData] = [
                 "quest_update": {"id": "investigate_sabotage", "stage": 2},
             },
             {"type": "quest_complete", "id": "investigate_sabotage"},
+        ],
+    },
+    {
+        "id": "ev_gravity_disable",
+        "trigger": "condition",
+        "repeat": True,
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "object_state", "item": "gravity_console", "state": "off"},
+                {"type": "gravity", "room": "zero_g_bay", "op": ">", "value": 0.0},
+            ],
+        },
+        "effects": [
+            {"type": "set_gravity", "room": "zero_g_bay", "value": 0.0},
+            {
+                "type": "message",
+                "log_type": "alarm",
+                "message": "Schwerkraftfeld deaktiviert! In der Kammer herrscht jetzt Schwerelosigkeit (0.0 g).",
+            },
+        ],
+    },
+    {
+        "id": "ev_gravity_enable",
+        "trigger": "condition",
+        "repeat": True,
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "object_state", "item": "gravity_console", "state": "on"},
+                {"type": "gravity", "room": "zero_g_bay", "op": "==", "value": 0.0},
+            ],
+        },
+        "effects": [
+            {"type": "set_gravity", "room": "zero_g_bay", "value": 1.0},
+            {
+                "type": "message",
+                "log_type": "info",
+                "message": "Schwerkraftfeld reaktiviert (1.0 g).",
+            },
+        ],
+    },
+    {
+        "id": "ev_complex_showcase",
+        "trigger": "complex",
+        "operator": "AND",
+        "conditions": [
+            {"type": "location", "value": "courtyard_deck"},
+            {"type": "knowledge", "value": "axiom_paid_hint"},
+            {"type": "quest_state", "quest": "core_calibration", "status": "active"},
+        ],
+        "effects": [
+            {"type": "learn", "fact": "complex_trigger_seen"},
+            {
+                "type": "message",
+                "log_type": "info",
+                "message": "Komplexer Trigger ausgelöst: Außenplattform + Diagnosefreigabe + aktive Hauptquest.",
+            },
+        ],
+    },
+    {
+        "id": "manual_showcase_effects",
+        "trigger": "manual",
+        "effects": [
+            {"type": "damage_stability", "value": 10},
+            {"type": "receive_item", "item": "hidden_token", "location": "inventory"},
+            {"type": "set_state", "npc": "shy_drone", "value": "friendly"},
+            {"type": "teleport_npc", "npc": "runner_bot", "room": "central_hub"},
+            {"type": "teleport_player", "room": "central_hub"},
+            {"type": "quest_start", "id": "protocol_alpha"},
+            {"type": "quest_fail", "id": "protocol_alpha"},
+            {"type": "tree_jump", "tree": "sandbox_diagnostic_tree", "node": "monitoring"},
+        ],
+    },
+    {
+        "id": "manual_showcase_tree_control",
+        "trigger": "manual",
+        "effects": [
+            {"type": "tree_cancel", "tree": "sandbox_diagnostic_tree"},
+            {"type": "tree_start", "tree": "sandbox_diagnostic_tree"},
+        ],
+    },
+    {
+        "id": "manual_showcase_game_over",
+        "trigger": "manual",
+        "effects": [
+            {"type": "game_over", "reason": "Manuell ausgelöstes Sandbox-Testende."},
         ],
     },
 ]

@@ -89,7 +89,7 @@ class EffectProcessor:
             return
 
         if effect_type == "learn":
-            fact = effect.get("fact")
+            fact = effect.get("fact") or effect.get("value")
             if not fact:
                 raise EffectProcessingError("learn benötigt 'fact'.")
             was_new = self.game.add_knowledge(fact)
@@ -185,7 +185,7 @@ class EffectProcessor:
             return
 
         if effect_type == "message":
-            message = effect.get("message")
+            message = effect.get("message") or effect.get("text")
             if not message:
                 raise EffectProcessingError("message benötigt Text.")
             self.game.log(effect.get("log_type", "info"), message)

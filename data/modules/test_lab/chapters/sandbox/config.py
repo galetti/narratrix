@@ -5,16 +5,17 @@ from engine.schema import GameConfigData
 from .rooms import ROOMS
 from .items import ITEMS, COMBINATIONS
 from .npcs import NPCS
-from .events import NARRATIVE_MATRIX, EVENTS, QUESTS
+from .events import NARRATIVE_MATRIX, EVENTS, QUESTS, NARRATIVE_TREES
 
 # WICHTIG: Der StoryLoader erwartet "CHAPTER_CONFIG" als Variablennamen!
 CHAPTER_CONFIG: GameConfigData = {
     "meta": {
         "name": "Testlabor: Mechanik- & System-Sandbox",
         "author": "System",
-        "description": "Modulare Testumgebung zur Demonstration von Physik-, Akustik-, Kletter- und Dialog-Mechaniken.",
+        "description": "Modulare Testumgebung zur Demonstration von Physik-, Akustik-, Kletter-, Zero-G-, Ereignisbaum- und Dialog-Mechaniken.",
         "start_room": "central_hub",
-        "version": "2.1",
+        "version": "3.0",
+        "clock_start_minutes": 600,
     },
     "theme": "lab",
     "common_module": None,
@@ -26,4 +27,5 @@ CHAPTER_CONFIG: GameConfigData = {
     "narrative_matrix": NARRATIVE_MATRIX,
     "events": EVENTS,
     "quests": QUESTS,
+    "narrative_trees": NARRATIVE_TREES,
 }

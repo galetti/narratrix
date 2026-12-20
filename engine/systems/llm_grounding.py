@@ -22,8 +22,8 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from engine.access import get_connecting_doors
-from engine.constants import ATTR_NAME, LOC_INVENTORY, TYPE_CONTAINER, TYPE_SURFACE
-from engine.strings import Texts
+from engine.constants import ATTR_NAME, TYPE_CONTAINER, TYPE_SURFACE
+from engine.handlers.common import CommonHandler
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -227,15 +227,29 @@ def build_world_context(
             room_objs.append(door)
 
     objects_here: list[str] = []
-    for obj in room_objs:
+    seen_obj_ids: set[str] = set()
+
+    def _collect_obj_and_contents(obj: Any) -> None:
+        obj_id = obj.get("id")
+        if isinstance(obj_id, str):
+            if obj_id in seen_obj_ids:
+                return
+            seen_obj_ids.add(obj_id)
         objects_here.append(_fmt_obj(obj))
         if (
             obj.get("type") == TYPE_SURFACE
-            or (obj.get("type") == TYPE_CONTAINER and obj.get("is_open", True) and not obj.get("linked_exit"))
+            or (
+                obj.get("type") == TYPE_CONTAINER
+                and obj.get("is_open", True)
+                and not obj.get("linked_exit")
+            )
         ):
             for child in game.objects.values():
-                if child.get("location") == obj.get("id"):
-                    objects_here.append(_fmt_obj(child))
+                if child.get("location") == obj_id:
+                    _collect_obj_and_contents(child)
+
+    for obj in room_objs:
+        _collect_obj_and_contents(obj)
 
     carried = [
         str(obj[ATTR_NAME])
@@ -261,7 +275,7 @@ def build_world_context(
         else [
             str(obj[ATTR_NAME])
             for obj in game.objects.values()
-            if obj.get("location") == LOC_INVENTORY
+            if CommonHandler.is_held_by_player(game, obj)
         ]
     )
     stress = "HIGH" if game.stability < 50 else "LOW"

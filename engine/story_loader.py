@@ -184,9 +184,17 @@ class StoryLoader:
 
             common_matrix = common_data.get("narrative_matrix", common_data.get("matrix", []))
             chapter_matrix = chapter_data.get("narrative_matrix", chapter_data.get("matrix", []))
+            common_events = common_data.get("events", [])
+            common_event_ids = sorted(
+                {
+                    str(ev["id"])
+                    for ev in list(common_matrix) + list(common_events)
+                    if isinstance(ev, dict) and isinstance(ev.get("id"), str) and ev["id"]
+                }
+            )
             matrix = StoryLoader._merge_by_id(common_matrix, chapter_matrix)
             events = StoryLoader._merge_by_id(
-                common_data.get("events", []), chapter_data.get("events", [])
+                common_events, chapter_data.get("events", [])
             )
             event_ids_in_events = {ev.get("id") for ev in events if ev.get("id")}
             matrix = [ev for ev in matrix if ev.get("id") not in event_ids_in_events]
@@ -268,6 +276,7 @@ class StoryLoader:
                 "combinations": combinations,
                 "narrative_matrix": matrix,
                 "events": events,
+                "common_event_ids": common_event_ids,
                 "npcs": npcs,
                 "quests": quests,
                 "narrative_trees": narrative_trees,

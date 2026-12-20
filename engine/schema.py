@@ -18,25 +18,34 @@ class ConditionDict(TypedDict, total=False):
     item: str
     location: str
     npc: str
+    npcs: list[str]
     state: str
     is_open: bool
-    openable: bool
-    open_desc: str
-    read_text: str
-    playable: bool
-    play_text: str
-    play_audience_text: str
-    play_noise: float
     is_locked: bool
     quest: str
     status: str
     stage: int | str
+    visited_stage: int | str
+    outcome: str
+    event: str
+    resource: str
+    amount: float
+    count: float
     op: str
     id: str
     order: str
     room: str
+    target: str
+    container: str
     tolerance: float
-    # "not" is a reserved keyword in class syntax, accessed via dict syntax at runtime
+    tree: str
+    node: str
+    visited_node: str
+    visited_branch: str
+    phase: str
+    conditions: list[Any]
+    operator: str
+    # "not" and "from" are reserved keywords in class syntax, accessed via dict syntax at runtime
 
 
 ConditionSpec = str | dict[str, Any]
@@ -108,6 +117,7 @@ class ObjectData(TypedDict, total=False):
     matter: str
     level: int
     climbable: bool
+    climb_targets: dict[str, str | int]
     target_elevation: int
     destination: str
     is_open: bool
@@ -121,6 +131,7 @@ class ObjectData(TypedDict, total=False):
     is_locked: bool
     key_id: str
     linked_exit: str
+    transparent: bool
     acoustic_damping: float
     acoustic_boost: float
     is_tool: bool
@@ -131,6 +142,8 @@ class ObjectData(TypedDict, total=False):
     hot: bool
     usable: bool
     movable: bool
+    max_weight: float
+    capacity: float
     is_scale: bool
     is_resource: bool
     resource_id: str
@@ -408,6 +421,7 @@ class VocabularyData(TypedDict, total=False):
     verbs: dict[str, list[str]]
     directions: dict[str, list[str]]
     skip_words: list[str]
+    system_commands: dict[str, list[str]]
 
 
 class ModuleConfigData(TypedDict, total=False):
@@ -440,6 +454,7 @@ class GameConfigData(TypedDict, total=False):
     narrative_matrix: list[EventData]
     matrix: list[EventData]
     events: list[EventData]
+    common_event_ids: list[str]
     quests: dict[str, QuestDefinitionData]
     narrative_trees: dict[str, NarrativeTreeData]
     links: list[dict[str, str]]
@@ -809,6 +824,37 @@ def _validate_condition(
                 condition.get("op") in VALID_SCALE_WEIGHT_OPS,
                 f"{context}: Bedingung 'time_in_node' hat ungültigen Operator '{condition.get('op')}'.",
             )
+    elif condition_type == "npc_state":
+        npc_ref = condition.get("npc")
+        _require(
+            isinstance(npc_ref, str) and npc_ref in npc_ids,
+            f"{context}: Bedingung 'npc_state' verweist auf unbekannten NPC '{npc_ref}'.",
+        )
+        _require(
+            isinstance(condition.get("state"), str) and bool(condition.get("state")),
+            f"{context}: Bedingung 'npc_state' benötigt nicht-leeres 'state'.",
+        )
+    elif condition_type == "npc_location":
+        npc_ref = condition.get("npc")
+        _require(
+            isinstance(npc_ref, str) and npc_ref in npc_ids,
+            f"{context}: Bedingung 'npc_location' verweist auf unbekannten NPC '{npc_ref}'.",
+        )
+        _require(
+            condition.get("location") in (room_ids | {LOC_VOID}),
+            f"{context}: Bedingung 'npc_location' hat ungültige Location '{condition.get('location')}'.",
+        )
+    elif condition_type == "npc_order":
+        npc_ref = condition.get("npc")
+        _require(
+            isinstance(npc_ref, str) and npc_ref in npc_ids,
+            f"{context}: Bedingung 'npc_order' verweist auf unbekannten NPC '{npc_ref}'.",
+        )
+        order_val = condition.get("order")
+        _require(
+            order_val is None or (isinstance(order_val, str) and bool(order_val)),
+            f"{context}: Bedingung 'npc_order' benötigt 'order' als String oder None.",
+        )
     elif condition_type == "npc_with_player":
         npc_ref = condition.get("npc")
         _require(
@@ -866,7 +912,13 @@ def _validate_effect(
         effect_type in SUPPORTED_EFFECTS,
         f"{context}: Unbekannter Effekttyp '{effect_type}'.",
     )
-    if effect_type == "set_gravity":
+    if effect_type == "damage_stability" and "value" in effect:
+        val = effect.get("value")
+        _require(
+            isinstance(val, (int, float)) and not isinstance(val, bool),
+            f"{context}: Effekt 'damage_stability' benötigt einen numerischen Wert 'value'.",
+        )
+    elif effect_type == "set_gravity":
         value = effect.get("value")
         _require(
             "value" in effect
@@ -939,6 +991,16 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         )
         if obj.get("resource_id"):
             resource_ids.add(obj["resource_id"])
+    for object_id in objects:
+        seen_chain: set[str] = set()
+        curr_id: Any = object_id
+        while isinstance(curr_id, str) and curr_id in objects:
+            if curr_id in seen_chain:
+                raise ConfigurationError(
+                    f"Objekt '{object_id}' ist Teil eines Behälter-Zyklus."
+                )
+            seen_chain.add(curr_id)
+            curr_id = objects[curr_id].get("location")
 
     npc_ids = _unique_ids(npcs, "NPC")
     valid_locations = room_ids | object_ids | {LOC_INVENTORY, LOC_VOID}
@@ -1272,7 +1334,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(effects, list):
             effects = [effects]
         for effect_index, effect in enumerate(effects):
-            _validate_effect(effect, f"{context} Effekt #{effect_index}")
+            _validate_effect(effect, f"{context} Effekt #{effect_index}", room_ids=room_ids)
 
     recipe_ids: set[str] = set()
     for recipe_index, recipe in enumerate(combinations):
@@ -1383,7 +1445,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 f"{context}: Ereignisbaum '{tree_id}' Knoten '{node_id}' fehlt.",
             )
 
-    def walk_content(node: Any, context: str) -> None:
+    def walk_content(node: Any, context: str, *, has_context_npc: bool = False) -> None:
         if isinstance(node, dict):
             if "condition" in node:
                 _validate_condition(node["condition"], context, refs=cond_refs)
@@ -1399,46 +1461,65 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     if not isinstance(effects_to_check, list):
                         effects_to_check = [effects_to_check]
                     for effect_index, effect in enumerate(effects_to_check):
-                        _validate_effect(effect, f"{context} Effekt #{effect_index}")
+                        _validate_effect(
+                            effect,
+                            f"{context} Effekt #{effect_index}",
+                            room_ids=room_ids,
+                        )
                         validate_effect_references(
-                            effect, f"{context} Effekt #{effect_index}", has_context_npc=True
+                            effect,
+                            f"{context} Effekt #{effect_index}",
+                            has_context_npc=has_context_npc,
                         )
             for key, value in node.items():
                 if key not in {"effect", "effects", "condition"}:
-                    walk_content(value, f"{context}.{key}")
+                    walk_content(value, f"{context}.{key}", has_context_npc=has_context_npc)
         elif isinstance(node, list):
             for index, value in enumerate(node):
-                walk_content(value, f"{context}[{index}]")
+                walk_content(value, f"{context}[{index}]", has_context_npc=has_context_npc)
+
+    def validate_narrative_payload(payload: dict[str, Any], ctx: str) -> None:
+        if "origin_id" in payload:
+            _require(
+                payload["origin_id"] in room_ids,
+                f"{ctx}: Origin '{payload['origin_id']}' fehlt.",
+            )
+        if "quest_start" in payload:
+            _require(
+                payload["quest_start"] in quests,
+                f"{ctx}: quest_start '{payload['quest_start']}' fehlt.",
+            )
+        if "quest_complete" in payload:
+            _require(
+                payload["quest_complete"] in quests,
+                f"{ctx}: quest_complete '{payload['quest_complete']}' fehlt.",
+            )
+        if "quest_update" in payload:
+            q_payload = payload["quest_update"]
+            _require(
+                isinstance(q_payload, dict) and q_payload.get("id") in quests,
+                f"{ctx}: quest_update verweist auf fehlende Quest.",
+            )
+            try:
+                q_stage = int(q_payload.get("stage"))
+            except (TypeError, ValueError) as exc:
+                raise ConfigurationError(f"{ctx}: quest_update Stage ungültig.") from exc
+            _require(
+                q_stage in quests[q_payload["id"]]["stages"],
+                f"{ctx}: quest_update Stage {q_stage} fehlt.",
+            )
 
     for tree_id, tree_def in raw_trees.items():
         for node_id, node_def in tree_def.get("nodes", {}).items():
             on_enter = node_def.get("on_enter")
             if isinstance(on_enter, dict):
-                walk_content(on_enter, f"Ereignisbaum '{tree_id}' Knoten '{node_id}'.on_enter")
+                on_enter_ctx = f"Ereignisbaum '{tree_id}' Knoten '{node_id}'.on_enter"
+                validate_narrative_payload(on_enter, on_enter_ctx)
+                walk_content(on_enter, on_enter_ctx, has_context_npc=False)
             for b_idx, branch in enumerate(node_def.get("branches", [])):
                 b_ctx = f"Ereignisbaum '{tree_id}' Knoten '{node_id}' Branch #{b_idx}"
-                if "origin_id" in branch:
-                    _require(
-                        branch["origin_id"] in room_ids,
-                        f"{b_ctx}: Origin '{branch['origin_id']}' fehlt.",
-                    )
-                if "quest_start" in branch:
-                    _require(
-                        branch["quest_start"] in quests,
-                        f"{b_ctx}: quest_start '{branch['quest_start']}' fehlt.",
-                    )
-                if "quest_complete" in branch:
-                    _require(
-                        branch["quest_complete"] in quests,
-                        f"{b_ctx}: quest_complete '{branch['quest_complete']}' fehlt.",
-                    )
-                if "quest_update" in branch:
-                    q_payload = branch["quest_update"]
-                    _require(
-                        isinstance(q_payload, dict) and q_payload.get("id") in quests,
-                        f"{b_ctx}: quest_update verweist auf fehlende Quest.",
-                    )
-                walk_content(branch, b_ctx)
+                validate_narrative_payload(branch, b_ctx)
+                walk_content(branch, b_ctx, has_context_npc=False)
 
     for event in events:
         for key in ("effects", "listen_effects"):
@@ -1470,8 +1551,8 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                         cond_refs,
                         f"NPC '{npc['id']}'.states['{state_name}'].behavior",
                     )
-        walk_content(npc.get("dialogue", {}), f"NPC '{npc['id']}'.dialogue")
-        walk_content(npc.get("states", {}), f"NPC '{npc['id']}'.states")
+        walk_content(npc.get("dialogue", {}), f"NPC '{npc['id']}'.dialogue", has_context_npc=True)
+        walk_content(npc.get("states", {}), f"NPC '{npc['id']}'.states", has_context_npc=True)
         if "orders" in npc:
             orders_cfg = npc["orders"]
             _require(isinstance(orders_cfg, dict), f"NPC '{npc['id']}'.orders muss ein Dict sein.")
@@ -1481,6 +1562,6 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     isinstance(allowed, list) and all(isinstance(a, str) for a in allowed),
                     f"NPC '{npc['id']}'.orders.allowed muss eine Liste von Strings sein.",
                 )
-            walk_content(orders_cfg, f"NPC '{npc['id']}'.orders")
+            walk_content(orders_cfg, f"NPC '{npc['id']}'.orders", has_context_npc=True)
 
     return config

@@ -71,7 +71,7 @@ class MovementHandler:
     @staticmethod
     def handle(game: GameState, args: list[str]) -> None:
         if game.hidden_in:
-            if any(w in args for w in ["raus", "out", "verlasse", "exit"]):
+            if any(w.lower() in {"raus", "out", "verlasse", "exit"} for w in args):
                 game.hidden_in = None
                 game.log('success', Texts.MOVE_LEAVE_HIDE)
                 game.log('location', game.rooms[game.location][ATTR_NAME])
@@ -111,7 +111,7 @@ class MovementHandler:
             blocked = False
             blocker_name = ""
             for obj in get_exit_doors(game, game.location, target_dir):
-                if not obj.get('is_open', True):
+                if not obj.get('is_open', True) and obj.get('state') != STATE_BROKEN:
                     blocked = True
                     blocker_name = obj[ATTR_NAME]
                     break

@@ -3612,5 +3612,396 @@ class TestModuleChapterGraphValidation(unittest.TestCase):
         self.assertIn("load_chapter", mermaid)
 
 
+class AuditBugFixRegressionTests(unittest.TestCase):
+    @staticmethod
+    def _base_config() -> dict[str, Any]:
+        return {
+            "meta": {"name": "Audit Repro", "start_room": "r1"},
+            "rooms": {
+                "r1": {
+                    "id": "r1",
+                    "name": "Room 1",
+                    "desc": "Start room.",
+                    "exits": {"northeast": "r2", "northwest": "r2", "east": "r2"},
+                },
+                "r2": {
+                    "id": "r2",
+                    "name": "Room 2",
+                    "desc": "Second room.",
+                    "exits": {"southwest": "r1", "southeast": "r1", "west": "r1"},
+                },
+            },
+            "objects": {
+                "bag": {
+                    "id": "bag",
+                    "name": "Tasche",
+                    "location": "inventory",
+                    "type": "container",
+                    "is_open": True,
+                    "weight": 1.0,
+                },
+                "key": {
+                    "id": "key",
+                    "name": "Schlüssel",
+                    "location": "bag",
+                    "type": "item",
+                },
+                "crate": {
+                    "id": "crate",
+                    "name": "Kiste",
+                    "location": "r1",
+                    "type": "container",
+                    "is_open": True,
+                    "weight": 150.0,
+                },
+                "inner_box": {
+                    "id": "inner_box",
+                    "name": "Schachtel",
+                    "location": "crate",
+                    "type": "container",
+                    "is_open": True,
+                },
+                "coin": {
+                    "id": "coin",
+                    "name": "Münze",
+                    "location": "inner_box",
+                    "type": "item",
+                },
+            },
+            "npcs": [
+                {
+                    "id": "bob",
+                    "name": "Bob",
+                    "location": "r1",
+                    "behavior_id": "guard",
+                    "state": "ok",
+                    "states": {"ok": {"behavior": {}, "visuals": {}}},
+                    "orders": {"enabled": True},
+                }
+            ],
+            "quests": {"q1": {"title": "Q1", "stages": {0: "Start", 1: "End"}}},
+            "events": [{"id": "ev1", "trigger": "manual"}],
+            "narrative_trees": {},
+            "combinations": [],
+        }
+
+    def test_effect_and_condition_key_aliases_match_schema(self) -> None:
+        from engine.schema import validate_game_config
+
+        cfg = self._base_config()
+        cfg["events"][0]["effects"] = [
+            {"type": "learn", "value": "fact_from_value"},
+            {"type": "message", "text": "Text alias message"},
+        ]
+        validate_game_config(cfg)
+        game = GameState(cfg, silent=False)
+        game.effects.process(cfg["events"][0]["effects"])
+        self.assertIn("fact_from_value", game.knowledge)
+        self.assertTrue(any(entry["text"] == "Text alias message" for entry in game.logs))
+
+        game.events.events[0]["triggered"] = True
+        game.quests.start_quest("q1")
+        for cond in (
+            {"type": "event_triggered", "event": "ev1"},
+            {"type": "quest_state", "id": "q1"},
+            {"type": "inventory", "value": "key"},
+            {"type": "object_state", "item": "bob", "state": "ok"},
+        ):
+            self.assertTrue(game.events.evaluate_condition(cond), f"Failed for {cond}")
+
+    def test_deep_zero_ep2_to_ep3_does_not_collide_chapter_local_event_id(self) -> None:
+        ep2 = StoryLoader.load_chapter(
+            "data.modules.deep_zero.chapters.ep2_habitat_sector.config", raise_on_error=True
+        )
+        ep3 = StoryLoader.load_chapter(
+            "data.modules.deep_zero.chapters.ep3_reactor_core.config", raise_on_error=True
+        )
+        assert ep2 is not None and ep3 is not None
+        g2 = GameState(ep2, silent=True)
+        g2.events.trigger_event_by_id("event_quest_start")
+        g2.time = 105
+        g2.events.update()
+        xfer = g2.export_transfer_state()
+        self.assertNotIn("event_quest_start", xfer["fired_common_event_ids"])
+        self.assertIn("evt_global_ambience", xfer["fired_common_event_ids"])
+
+        g3 = GameState(ep3, silent=True, transfer_state=xfer)
+        ep3_qs = next(e for e in g3.events.events if e["id"] == "event_quest_start")
+        ep3_amb = next(e for e in g3.events.events if e["id"] == "evt_global_ambience")
+        self.assertFalse(ep3_qs.get("triggered"))
+        self.assertTrue(ep3_amb.get("triggered"))
+        self.assertTrue(g3.events.trigger_event_by_id("event_quest_start"))
+        self.assertIn("ep3_quest_started", g3.knowledge)
+
+    def test_schema_rejects_invalid_tree_effects_npc_conditions_and_cycles(self) -> None:
+        from engine.schema import ConfigurationError, validate_game_config
+
+        bad_tree_state = self._base_config()
+        bad_tree_state["narrative_trees"] = {
+            "t1": {
+                "start_node": "n0",
+                "nodes": {
+                    "n0": {
+                        "on_enter": {"effects": [{"type": "set_state", "value": "ok"}]},
+                        "terminal": True,
+                    }
+                },
+            }
+        }
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_tree_state)
+
+        bad_tree_grav = self._base_config()
+        bad_tree_grav["narrative_trees"] = {
+            "t1": {
+                "start_node": "n0",
+                "nodes": {
+                    "n0": {
+                        "on_enter": {
+                            "effects": [{"type": "set_gravity", "room": "nope", "value": 0.0}]
+                        },
+                        "terminal": True,
+                    }
+                },
+            }
+        }
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_tree_grav)
+
+        bad_tree_stage = self._base_config()
+        bad_tree_stage["narrative_trees"] = {
+            "t1": {
+                "start_node": "n0",
+                "nodes": {
+                    "n0": {
+                        "branches": [
+                            {"to": "n1", "quest_update": {"id": "q1", "stage": 99}}
+                        ]
+                    },
+                    "n1": {"terminal": True},
+                },
+            }
+        }
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_tree_stage)
+
+        bad_npc_cond = self._base_config()
+        bad_npc_cond["events"][0]["condition"] = {
+            "type": "npc_location",
+            "npc": "missing_npc",
+            "location": "r1",
+        }
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_npc_cond)
+
+        cycle_cfg = self._base_config()
+        cycle_cfg["objects"]["crate"]["location"] = "inner_box"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(cycle_cfg)
+
+    def test_quest_graph_validator_checks_trees_and_bad_stage(self) -> None:
+        from engine.analysis import validate_quest_state_graph
+
+        cfg = self._base_config()
+        cfg["narrative_trees"] = {
+            "t1": {
+                "start_node": "n0",
+                "nodes": {
+                    "n0": {
+                        "branches": [
+                            {"to": "n1", "condition": {"type": "quest_state", "quest": "q1", "stage": 99}}
+                        ]
+                    },
+                    "n1": {"terminal": True},
+                },
+            }
+        }
+        issues = validate_quest_state_graph(cfg)
+        self.assertTrue(any("99" in msg for msg in issues))
+
+        cfg_bad = self._base_config()
+        cfg_bad["events"][0]["condition"] = {"type": "quest_state", "quest": "q1", "stage": "bad"}
+        issues_bad = validate_quest_state_graph(cfg_bad)
+        self.assertTrue(any("ungültige Stage" in msg for msg in issues_bad))
+
+    def test_narrative_tree_jump_preserved_and_save_validation(self) -> None:
+        cfg = self._base_config()
+        cfg["narrative_trees"] = {
+            "t1": {
+                "start_node": "n0",
+                "nodes": {
+                    "n0": {
+                        "branches": [
+                            {
+                                "id": "b0",
+                                "to": "n1",
+                                "effects": [{"type": "tree_jump", "tree": "t1", "node": "n2"}],
+                            }
+                        ]
+                    },
+                    "n1": {"terminal": True, "outcome": "wrong"},
+                    "n2": {"terminal": True, "outcome": "jumped"},
+                },
+            }
+        }
+        game = GameState(cfg, silent=True)
+        game.trees.update()
+        self.assertEqual(game.trees.states["t1"]["active_node"], "n2")
+        self.assertEqual(game.trees.states["t1"]["outcome"], "jumped")
+
+        with self.assertRaises(ValueError):
+            game.trees.validate_serialized(
+                {"t1": {"status": "active", "active_node": "n0", "entered_at": True, "history": [], "choices": []}}
+            )
+        with self.assertRaises(ValueError):
+            game.trees.validate_serialized(
+                {"t1": {"status": "active", "active_node": "n0", "entered_at": 0, "history": ["ghost"], "choices": []}}
+            )
+
+    def test_map_disambiguation_hidden_orders_and_llm_grounding(self) -> None:
+        from engine.action_dispatcher import ActionDispatcher
+        from engine.handlers.orders import OrderHandler
+        from engine.handlers.system import SystemHandler
+        from engine.systems.llm_grounding import build_world_context
+
+        cfg = self._base_config()
+        cfg["objects"]["gold_key"] = {
+            "id": "gold_key",
+            "name": "Goldener Schlüssel",
+            "location": "r1",
+            "type": "item",
+        }
+        game = GameState(cfg, silent=False)
+
+        SystemHandler.map(game, [])
+        map_text = "\n".join(entry["text"] for entry in game.logs)
+        self.assertIn("NE ->", map_text)
+        self.assertIn("NW ->", map_text)
+
+        # Disambiguation prefers exact match
+        game.disambiguation = {
+            "verb": "look",
+            "full_args": ["schlüssel"],
+            "ambiguous_words": ["schlüssel"],
+            "candidates": [cfg["objects"]["key"], cfg["objects"]["gold_key"]],
+        }
+        redispatch = ActionDispatcher._handle_disambiguation(game, "schlüssel", [])
+        self.assertIsNotNone(redispatch)
+        assert redispatch is not None
+        self.assertEqual(redispatch[0], "look")
+        self.assertIsNone(game.disambiguation)
+
+        # Recursive container contents & held items in LLM grounding
+        ctx = build_world_context(game, game.npcs[0])
+        self.assertIn("Münze", ctx)
+        self.assertIn("Schlüssel", ctx)
+
+        # Hidden blocks local orders & guard greeting, leaving hide is case-insensitive
+        game.hidden_in = "crate"
+        game.logs.clear()
+        OrderHandler.handle(game, ["bob", "bleib"])
+        self.assertTrue(any(e["type"] == "error" for e in game.logs))
+        self.assertFalse(game.ai._cond_player_visible(game.npcs[0], game.ai))
+        game.ai.move_npc("bob", "r2")
+        departs = [e for e in game.logs if "bricht nach" in e["text"] or "verlässt" in e["text"]]
+        self.assertEqual(len(departs), 0)
+        from engine.handlers.movement import MovementHandler
+        MovementHandler.handle(game, ["Raus"])
+        self.assertIsNone(game.hidden_in)
+
+    def test_test_lab_expanded_sandbox_end_to_end(self) -> None:
+        from engine.parser.rule_based import RuleBasedParser
+        from engine.ui.minimap import build_minimap_layout
+
+        cfg = StoryLoader.load_chapter(
+            "data.modules.test_lab.chapters.sandbox.config", raise_on_error=True
+        )
+        assert cfg is not None
+        self.assertEqual(cfg["meta"].get("clock_start_minutes"), 600)
+
+        # Symmetric exits and collision-free 3D minimap grid
+        rooms = cfg["rooms"]
+        opp = {
+            "north": "south", "south": "north", "east": "west", "west": "east",
+            "up": "down", "down": "up",
+        }
+        for rid, room in rooms.items():
+            for direction, target in room.get("exits", {}).items():
+                self.assertEqual(rooms[target]["exits"].get(opp[direction]), rid)
+        layout = build_minimap_layout(
+            {
+                "rooms": {rid: {"name": r["name"], "exits": r.get("exits", {})} for rid, r in rooms.items()},
+                "current_location": "central_hub",
+                "start_room": "central_hub",
+            }
+        )
+        coords = [(n["x"], n["y"], n["z"]) for n in layout["nodes"].values()]
+        self.assertEqual(len(coords), len(set(coords)))
+
+        game = GameState(cfg)
+        parser = RuleBasedParser(game)
+        self.assertEqual(game.trees.states["sandbox_diagnostic_tree"]["status"], "active")
+        self.assertEqual(game.format_time_display(), "10:00")
+
+        # Enter Zero-G bay, inspect crowbar weight_hint, break crate -> hidden_token drops
+        parser.parse("gehe süden")
+        self.assertEqual(game.location, "zero_g_bay")
+        parser.parse("nimm auffangflasche")
+        parser.parse("nimm brecheisen")
+        parser.parse("wiege brecheisen")
+        self.assertTrue(any("kopflastig" in e["text"] for e in game.logs))
+        parser.parse("zerstöre versuchskiste mit brecheisen")
+        self.assertEqual(game.objects["hidden_token"]["location"], "zero_g_bay")
+
+        # Toggle Zero-G on, recapture floating liquid, take high_sensor without ladder, restore gravity
+        parser.parse("benutze gravitationskonsole")
+        self.assertEqual(game.get_room_gravity("zero_g_bay"), 0.0)
+        self.assertTrue(game.objects["float_sample"].get("floating"))
+        parser.parse("fange indikatorflüssigkeit mit auffangflasche")
+        self.assertEqual(game.objects["float_sample"]["location"], "seal_flask")
+        parser.parse("nimm deckensensor")
+        self.assertEqual(game.objects["high_sensor"]["location"], "inventory")
+        parser.parse("benutze gravitationskonsole")
+        self.assertEqual(game.get_room_gravity("zero_g_bay"), 1.0)
+        self.assertEqual(game.objects["float_sample"]["location"], "seal_flask")
+
+        # Move to outdoor courtyard_deck, open+read sealed_dossier, play piano, take credits, hide -> tree completes
+        parser.parse("gehe osten")
+        self.assertEqual(game.location, "courtyard_deck")
+        parser.parse("lies akte")
+        self.assertTrue(any("verschlossen" in e["text"].lower() or "öffne" in e["text"].lower() for e in game.logs[-3:]))
+        parser.parse("öffne akte")
+        parser.parse("lies akte")
+        self.assertTrue(any("omega" in e["text"].lower() for e in game.logs[-3:]))
+        parser.parse("spiele feldklavier")
+        self.assertTrue(any("Testmelodie" in e["text"] for e in game.logs[-3:]))
+        parser.parse("nimm credits")
+        parser.parse("verstecke hinter beobachtungsbank")
+        self.assertEqual(game.hidden_in, "observation_bench")
+        game.tick(1)
+        self.assertEqual(game.trees.states["sandbox_diagnostic_tree"]["status"], "completed")
+        self.assertEqual(game.trees.states["sandbox_diagnostic_tree"]["outcome"], "diagnostics_verified")
+        parser.parse("raus")
+
+        # Remote custom order & dialogue transaction + hidden keyword on Axiom
+        parser.parse("axiom, bericht")
+        self.assertIn("axiom_reported", game.knowledge)
+        parser.parse("gehe westen")
+        parser.parse("gehe norden")
+        parser.parse("gehe osten")
+        self.assertEqual(game.location, "dialogue_lab")
+        axiom = next(n for n in game.npcs if n["id"] == "evaluator_droid")
+        axiom["location"] = "dialogue_lab"
+        from engine.handlers.dialogue import DialogueHandler
+
+        DialogueHandler.talk(game, ["axiom"])
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "omega")
+        self.assertIn("omega_unlocked", game.knowledge)
+        DialogueHandler.step(game, "2")
+        self.assertIn("axiom_paid_hint", game.knowledge)
+        self.assertEqual(game.objects["test_credits"]["count"], 15)
+
+
 if __name__ == "__main__":
     unittest.main()

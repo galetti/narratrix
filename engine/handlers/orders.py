@@ -314,6 +314,9 @@ class OrderHandler:
         if not is_local and not is_remote_capable:
             game.log("error", Texts.ORDER_NPC_NOT_HERE.format(npc=npc_name))
             return
+        if game.hidden_in and not is_remote_capable:
+            game.log("error", Texts.ERR_HIDDEN)
+            return
 
         while order_tokens and order_tokens[0].lower() in _ORDER_FILLERS:
             order_tokens.pop(0)

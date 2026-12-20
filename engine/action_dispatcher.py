@@ -186,12 +186,19 @@ class ActionDispatcher:
             game.disambiguation = None
             return None
 
-        # Filtern der Kandidaten
-        matches = []
+        # Filtern der Kandidaten (exakte Treffer haben Vorrang vor Substrings)
+        exact_matches = []
+        substring_matches = []
         for cand in candidates:
             c_name = cand['name'].lower()
-            if filter_text in c_name or any(filter_text in a.lower() for a in cand.get('aliases', [])):
-                matches.append(cand)
+            c_aliases = [a.lower() for a in cand.get('aliases', [])]
+            if filter_text == c_name or filter_text in c_aliases:
+                exact_matches.append(cand)
+            elif filter_text and (
+                filter_text in c_name or any(filter_text in a for a in c_aliases)
+            ):
+                substring_matches.append(cand)
+        matches = exact_matches or substring_matches
         
         if len(matches) == 1:
             target = matches[0]

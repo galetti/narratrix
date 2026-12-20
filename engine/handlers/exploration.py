@@ -19,7 +19,6 @@ from engine.constants import (
     FILTER_INVENTORY,
     FILTER_RECURSIVE,
     FILTER_ROOM,
-    LOC_INVENTORY,
     MATTER_LIQUID,
     STATE_BROKEN,
     STATE_SABOTAGED,
@@ -424,7 +423,7 @@ class ExplorationHandler:
                             game.location,
                             target_room_id,
                             tool_bonus=0.0,
-                        )
+                        ) * max(0.0, float(ev.get("volume", 1.0)))
                         if vol > best_vol:
                             best_vol = vol
 

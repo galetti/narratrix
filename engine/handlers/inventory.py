@@ -331,6 +331,7 @@ class InventoryHandler:
                 transaction = game.crafting.perform_between(item, npc, "use")
                 if transaction.success:
                     game.log('success', transaction.message)
+                    game.tick(1)
                     return
                 if transaction.code != "no_recipe":
                     game.log('character', transaction.message)

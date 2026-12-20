@@ -17,6 +17,7 @@ ROOMS: dict[str, RoomData] = {
         "img": "hub_main",
         "exits": {
             "north": "test_chamber",
+            "south": "zero_g_bay",
             "east": "dialogue_lab",
             "west": "briefing_anteroom",
             "up": "upper_deck",
@@ -33,7 +34,7 @@ ROOMS: dict[str, RoomData] = {
         ATTR_DESC: (
             "Ein steriler Testraum für physikalische Aggregatzustände, Schmelzprozesse und Höhenreichweite. "
             "Ein {high_shelf} ragt in die Höhe. Am Boden dampft eine {coolant_pool} und der glühende {thermal_furnace} erhitzt den Raum. "
-            "Im {hazard_locker} lagern Testbehälter. "
+            "An der Wand steht der {hazard_locker}. "
             "Nach Osten führt ein massives {security_door} zum angeschlossenen Wiegerätsel-Sektor."
         ),
         "img": "lab_white",
@@ -53,6 +54,7 @@ ROOMS: dict[str, RoomData] = {
         "exits": {
             "west": "test_chamber",
         },
+        "img": "lab_vault_room",
         "_editor": {"x": 150, "y": -150, "z": 0},
     },
     "briefing_anteroom": {
@@ -62,12 +64,13 @@ ROOMS: dict[str, RoomData] = {
             "Ein Prüfraum zur Demonstration von Raumakustik, Wanddämpfung und Türblockaden. "
             "An der Wand flackern {briefing_consoles}. "
             "Nach Norden führt die schwere {soundproof_door} zur schallundurchlässigen Testkammer. "
-            "Durch die {anteroom_door} gelangt man nach Osten zurück in den zentralen Hub."
+            "Durch die {anteroom_door} gelangst du nach Osten zurück in den zentralen Hub."
         ),
         "exits": {
             "east": "central_hub",
             "north": "soundproof_office",
         },
+        "img": "lab_briefing_anteroom",
         "_editor": {"x": -150, "y": 0, "z": 0},
     },
     "soundproof_office": {
@@ -80,6 +83,7 @@ ROOMS: dict[str, RoomData] = {
         "exits": {
             "south": "briefing_anteroom",
         },
+        "img": "lab_soundproof_office",
         "acoustics": {
             "briefing_anteroom": 0.0,
             "central_hub": 0.0,
@@ -91,7 +95,7 @@ ROOMS: dict[str, RoomData] = {
         ATTR_NAME: "Kletterparcours: Höhenebenen & Drohnen-KI",
         ATTR_DESC: (
             "Ein erhöhter Testlaufsteg auf Ebene 1 zur Demonstration von Klettermechaniken, Höhenunterschieden "
-            "und fliehendem Drohnen-Verhalten. Durch das Gitter blickst du auf den zentralen Hub hinab."
+            "und fliehendem Drohnen-Verhalten. Durch das {deck_grating} blickst du auf den zentralen Hub hinab."
         ),
         "img": "deck_upper",
         "exits": {
@@ -125,6 +129,40 @@ ROOMS: dict[str, RoomData] = {
         "exits": {
             "west": "central_hub",
         },
+        "img": "lab_dialogue_lab",
         "_editor": {"x": 150, "y": 0, "z": 0},
+    },
+    "zero_g_bay": {
+        ATTR_ID: "zero_g_bay",
+        ATTR_NAME: "Physiklabor: Schwerelosigkeit & Zerstörung",
+        ATTR_DESC: (
+            "Eine gepanzerte Testkammer für variable Schwerkraft, schwebende Flüssigkeiten und zerstörbare Behälter. "
+            "An der Wand regelt die {gravity_console} das Gravitationsfeld. "
+            "Der Prüfplatz ist für Versuche mit {open_beaker} und {fragile_crate} eingerichtet. "
+            "Weiter oben blinkt ein {high_sensor}. "
+            "Nach Osten führt die transparente {airlock_hatch} hinaus zur Außenplattform."
+        ),
+        "gravity": 1.0,
+        "img": "lab_zero_g_bay",
+        "exits": {
+            "north": "central_hub",
+            "east": "courtyard_deck",
+        },
+        "_editor": {"x": 0, "y": 150, "z": 0},
+    },
+    "courtyard_deck": {
+        ATTR_ID: "courtyard_deck",
+        ATTR_NAME: "Außenplattform: Wetter, Musik & Verstecke",
+        ATTR_DESC: (
+            "Eine offene Außenplattform unter freiem Himmel zur Prüfung von Outdoor-Minimap, Verstecken, Musik und lesbaren Dokumenten. "
+            "Hier stehen ein {field_piano} und eine {observation_bench}. "
+            "Durch die transparente {airlock_hatch} geht es nach Westen zurück in die Gravitationskammer."
+        ),
+        "outdoor": True,
+        "img": "lab_courtyard_deck",
+        "exits": {
+            "west": "zero_g_bay",
+        },
+        "_editor": {"x": 150, "y": 150, "z": 0},
     },
 }

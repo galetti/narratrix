@@ -13,4 +13,5 @@ MODULE_CONFIG: dict[str, Any] = {
     "theme": "lab",
     "common_module": None,
     "asset_dir": "data/modules/test_lab/assets/images",
+    "ui_mode": "classic",
 }

@@ -10,7 +10,6 @@ from engine.constants import (
     ATTR_WEIGHT,
     FILTER_INVENTORY,
     FILTER_RECURSIVE,
-    FILTER_ROOM,
     LOC_VOID,
     MATTER_LIQUID,
     STATE_BROKEN,

@@ -292,10 +292,11 @@ class AISystem:
     # --- CONDITIONS ---
 
     def _cond_player_visible(self, npc: NPCData, sys: AISystem) -> bool:
-        return sys.game.location == npc['location']
+        return sys.game.location == npc['location'] and not sys.game.hidden_in
 
     def _cond_player_near(self, npc: NPCData, sys: AISystem) -> bool:
-        if sys.game.location == npc['location']: return True
+        if sys.game.location == npc['location']:
+            return not sys.game.hidden_in
         path = sys.game.pathfinder.find_path(npc['location'], sys.game.location)
         return path is not None and len(path) == 1
 
@@ -399,13 +400,8 @@ class AISystem:
         if path:
             npc['path'] = path
             npc['target_location'] = target_room_id
-            if 'move_acc' not in npc: npc['move_acc'] = 0.0
-            
-            if self.game.location == start_room:
-                first_step = path[0]
-                direction = self._get_exit_direction(start_room, first_step)
-                dir_str = Texts.AI_DIR_TO.format(direction=direction) if direction else ""
-                self.game.log('character', Texts.NPC_DEPARTS.format(npc=npc[ATTR_NAME], direction=dir_str))
+            if 'move_acc' not in npc:
+                npc['move_acc'] = 0.0
             return True
         return False
 

@@ -1,8 +1,6 @@
 # engine/strings.py
 from __future__ import annotations
 
-from typing import Any
-
 
 class Texts:
     # --- Directions & Orientations ---
@@ -247,7 +245,6 @@ class Texts:
     CLOSE_JAMMED: str = "{target} ist verkeilt und lässt sich nicht schließen."
     CLOSE_SUCCESS: str = "Du schließt {target}."
     BREAK_ALREADY_BROKEN: str = "{target} ist bereits kaputt."
-    BREAK_IN_CONTAINER_SUCCESS: str = "Du zerstörst {target} in {tool}."
     BREAK_WITH_TOOL_SUCCESS: str = "Mit {tool} zerstörst du {target}!"
     BREAK_TOOL_NOT_STRONG: str = "{tool} ist nicht stark genug für {target}."
     BREAK_BARE_HANDS_SUCCESS: str = "Du zerstörst {target} mit bloßen Händen."
