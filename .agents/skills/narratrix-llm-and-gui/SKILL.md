@@ -20,6 +20,7 @@ Apply these rules when modifying `engine/llm_bridge.py`, `engine/systems/llm_gro
   - Chat-Historien für OpenAI-/Gemma-Templates müssen strikt `user`/`assistant` alternieren, und JSON-`content: null` muss `None` statt `"None"` liefern.
 - **Guardrail-sichere KI-Personas:** Für In-Game-Computer-/KI-Charaktere (wie `C.O.R.E.`) `personality` als Bordrechner- oder Telemetrie-Interface beschreiben, damit lokale Modelle keine Meta-Floskeln wie „Als KI ...“ / „As an AI ...“ erzeugen, die vom `sanitize_reply()`-Filter blockiert werden.
 - **Remote-Comms-Grounding:** `remote_comms`-NPCs werden in `build_world_context()` auf `game.location` geerdet.
+- **Container-Grounding:** `build_world_context()` traversiert offene Container/Oberflächen rekursiv für `room_objs` und ermittelt `player_items` über `CommonHandler.is_held_by_player()`.
 - **Transaktions-Schutz im Fakten-Grounding:** `_known_facts_for_npc()` darf keine Dialog-Einträge mit `"transaction"` in die LLM-Fakten aufnehmen, damit bezahlte Hinweise (z. B. Bestechungen) nicht vor der Bezahlung vom LLM verraten werden.
 
 ## 2. GUI-Architektur, Theming & Cross-Platform
