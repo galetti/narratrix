@@ -22,6 +22,7 @@ from engine.parser.rule_based import RuleBasedParser
 from engine.parser.spacy_parser import SpacyParser
 from engine.schema import ConfigurationError, validate_game_config
 from engine.story_loader import StoryLoader
+from engine.strings import Texts
 from engine.ui import AssetLoader, RichTextRenderer, load_system_config
 
 
@@ -171,7 +172,7 @@ class NarratrixEngineTests(unittest.TestCase):
             "chance": 100,
         }
         config["objects"]["red_key"]["is_open"] = False
-        game = GameState(config, silent=True)
+        game = GameState(config)
 
         with patch("engine.systems.object_behavior.rng.chance", return_value=True):
             game.tick(1)
@@ -229,7 +230,7 @@ class NarratrixEngineTests(unittest.TestCase):
             }
         )
         validate_game_config(config)
-        game = GameState(config, silent=True)
+        game = GameState(config)
 
         timeline = generate_future_matrix(game, minutes_to_simulate=10, step_size=5)
 
@@ -380,6 +381,100 @@ class NarratrixEngineTests(unittest.TestCase):
         parser.parse("gehe nach süden")
         self.assertEqual(game.location, "central_hub")
         self.assertFalse(any("--" in entry["text"] for entry in game.logs))
+
+    def test_short_direction_without_exit_does_not_raise_ambiguity(self) -> None:
+        # 1. Maupiti start room (jerome_cabin) has no 'north' exit and multiple objects containing 'n'
+        maupiti_game = GameState(self.maupiti_ep1)
+        parser = RuleBasedParser(maupiti_game)
+        start_idx = len(maupiti_game.logs)
+        parser.parse("n")
+        logs_after_parse = [e["text"] for e in maupiti_game.logs[start_idx:]]
+        self.assertIn(Texts.MOVE_NO_WAY.format(target="north"), logs_after_parse)
+        self.assertIsNone(maupiti_game.disambiguation)
+
+        start_idx = len(maupiti_game.logs)
+        ActionDispatcher.dispatch(maupiti_game, "n", [])
+        logs_after_dispatch = [e["text"] for e in maupiti_game.logs[start_idx:]]
+        self.assertIn(Texts.MOVE_NO_WAY.format(target="north"), logs_after_dispatch)
+        self.assertIsNone(maupiti_game.disambiguation)
+
+        # 2. Known direction without exit must not fall back to climbing a matching object
+        config = copy.deepcopy(self.ep0)
+        config["rooms"]["central_hub"]["exits"].pop("north", None)
+        config["objects"]["wall_ladder"] = {
+            "id": "wall_ladder",
+            "name": "Wandleiter",
+            "aliases": [],
+            "location": "central_hub",
+            "type": TYPE_FIXTURE,
+            "climbable": True,
+            "target_elevation": 2,
+            "desc": "Eine Leiter an der Wand.",
+            "temp": 20,
+            "matter": "solid",
+        }
+        game = GameState(config)
+        start_idx = len(game.logs)
+        ActionDispatcher.dispatch(game, "n", [])
+        logs_after_n = [e["text"] for e in game.logs[start_idx:]]
+        self.assertIn(Texts.MOVE_NO_WAY.format(target="north"), logs_after_n)
+        self.assertEqual(game.elevation, 0)
+        self.assertIsNone(game.disambiguation)
+
+        # 3. Ambiguous non-direction query matching only non-climbable objects logs MOVE_NO_WAY
+        config["objects"]["test_box_a"] = {
+            "id": "test_box_a",
+            "name": "Metallkiste Alpha",
+            "location": "central_hub",
+            "type": TYPE_FIXTURE,
+            "desc": "Erste Kiste.",
+            "temp": 20,
+            "matter": "solid",
+        }
+        config["objects"]["test_box_b"] = {
+            "id": "test_box_b",
+            "name": "Metallkiste Beta",
+            "location": "central_hub",
+            "type": TYPE_FIXTURE,
+            "desc": "Zweite Kiste.",
+            "temp": 20,
+            "matter": "solid",
+        }
+        game_non_climb = GameState(config)
+        start_idx = len(game_non_climb.logs)
+        ActionDispatcher.dispatch(game_non_climb, "move", ["Metallkiste"])
+        logs_after_box = [e["text"] for e in game_non_climb.logs[start_idx:]]
+        self.assertIn(Texts.MOVE_NO_WAY.format(target="metallkiste"), logs_after_box)
+        self.assertIsNone(game_non_climb.disambiguation)
+
+        # 4. Ambiguous non-direction query matching multiple climbable objects disambiguates only climbables
+        config["objects"]["second_ladder"] = {
+            "id": "second_ladder",
+            "name": "Seilleiter",
+            "location": "central_hub",
+            "type": TYPE_FIXTURE,
+            "climbable": True,
+            "target_elevation": 2,
+            "desc": "Eine zweite Leiter.",
+            "temp": 20,
+            "matter": "solid",
+        }
+        config["objects"]["non_climbable_sign"] = {
+            "id": "non_climbable_sign",
+            "name": "Leiterschild",
+            "location": "central_hub",
+            "type": TYPE_FIXTURE,
+            "climbable": False,
+            "desc": "Ein Hinweisschild.",
+            "temp": 20,
+            "matter": "solid",
+        }
+        game_climb = GameState(config)
+        ActionDispatcher.dispatch(game_climb, "move", ["leiter"])
+        self.assertIsNotNone(game_climb.disambiguation)
+        assert game_climb.disambiguation is not None
+        cand_ids = {c["id"] for c in game_climb.disambiguation["candidates"]}
+        self.assertEqual(cand_ids, {"wall_ladder", "second_ladder"})
 
     def test_ep1_npcs_and_maintenance_shaft_visible_and_interactive(self) -> None:
         game = GameState(self.ep1)

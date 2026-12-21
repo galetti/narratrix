@@ -120,7 +120,10 @@ class ActionDispatcher:
                     vocab_dirs = game.config.get('vocabulary', {}).get('directions', {})
                     for canonical, synonyms in vocab_dirs.items():
                         if verb == canonical or verb in synonyms:
-                            MovementHandler.handle(game, [verb])
+                            try:
+                                MovementHandler.handle(game, [verb])
+                            except AmbiguityError as e:
+                                ActionDispatcher._set_disambiguation(game, 'move', [verb], e)
                             return
 
                     game.log('error', Texts.UNKNOWN_VERB.format(verb))

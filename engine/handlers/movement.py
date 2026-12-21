@@ -17,7 +17,7 @@ from engine.constants import (
     TYPE_CONTAINER,
     TYPE_SCENERY,
 )
-from engine.resolver import Resolver, ResolutionError
+from engine.resolver import AmbiguityError, ResolutionError, Resolver
 from engine.schema import ObjectData
 from engine.strings import Texts
 from engine.handlers.common import CommonHandler
@@ -99,8 +99,9 @@ class MovementHandler:
             if target_dir:
                 break
 
+        is_known_direction: bool = target_dir is not None
         if not target_dir:
-            target_dir = candidate_words[0] 
+            target_dir = candidate_words[0]
         
         room = game.rooms[game.location]
         exits = room.get('exits', {})
@@ -151,11 +152,24 @@ class MovementHandler:
             else:
                 game.log('error', Texts.MOVE_NO_WAY.format(target=target_dir))
         else:
+            if is_known_direction:
+                game.log('error', Texts.MOVE_NO_WAY.format(target=target_dir))
+                return
             try:
                 climb_candidate = Resolver.resolve_target(
                     game, candidate_words, location_filter=FILTER_ROOM, verb="climb"
                 )
             except ResolutionError:
+                climb_candidate = None
+            except AmbiguityError as err:
+                climbable_candidates = [
+                    c for c in err.candidates if c.get(ATTR_CLIMBABLE, False)
+                ]
+                if len(climbable_candidates) == 1:
+                    MovementHandler._climb_target(game, climbable_candidates[0])
+                    return
+                if len(climbable_candidates) > 1:
+                    raise AmbiguityError(climbable_candidates, err.query_words)
                 climb_candidate = None
             if climb_candidate and climb_candidate.get(ATTR_CLIMBABLE, False):
                 MovementHandler.climb(game, candidate_words)
