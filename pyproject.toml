@@ -27,7 +27,7 @@ narratrix-sim = "tools.sim_viewer:run_viewer"
 narratrix-editor = "tools.world_editor:main"
 
 [tool.setuptools]
-py-modules = ["main_gui"]
+py-modules = ["main_gui", "launch"]
 
 [tool.setuptools.packages.find]
 include = ["engine*", "data*", "tools*", "utils*"]

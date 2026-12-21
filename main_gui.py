@@ -14,6 +14,11 @@ import threading
 from typing import Any
 import warnings
 
+if __name__ == "__main__":
+    from launch import ensure_venv_and_reexec
+
+    ensure_venv_and_reexec(sys.argv[1:])
+
 import pygame
 import pygame.scrap
 
@@ -2115,7 +2120,21 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Startet im Cinematic-UI-Modus (50%% Text links, 50%% Grafik rechts)",
     )
-    reserved_flags = {"--module", "--chapter", "--list-modules", "--ui-mode", "--cinematic", "--help", "-h"}
+    parser.add_argument(
+        "--no-venv",
+        action="store_true",
+        help="Überspringt die automatische .venv-Aktivierung/-Erstellung",
+    )
+    reserved_flags = {
+        "--module",
+        "--chapter",
+        "--list-modules",
+        "--ui-mode",
+        "--cinematic",
+        "--no-venv",
+        "--help",
+        "-h",
+    }
     for mod_id, cfg in StoryLoader.discover_modules().items():
         candidates = [
             f"--{mod_id}",
