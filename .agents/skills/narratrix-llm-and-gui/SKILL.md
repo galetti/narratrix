@@ -37,6 +37,7 @@ Apply these rules when modifying `engine/llm_bridge.py`, `engine/systems/llm_gro
 - **Pixel-Clipping im Header:** Textspalten und Buttons neben dynamischen Panels (Minimap, Raumbild) strikt per `set_clip` und pixelgenauer Kürzung auf `text_right_limit` begrenzen, um Überlappungen zu verhindern.
 - **Split-Pane-Hit-Testing & Panel-Verankerung (Cinematic Mode):** Maus-Hit-Tests für Log-Zeilen (`_get_row_index_at_y`) müssen sowohl X als auch Y gegen `self._log_pane_rect` prüfen, damit Klicks in die Medienspalte keine Log-Auswahl auslösen. Eingabezeilen-Overlays (z. B. Lade-Spinner) orientieren sich an `self._last_input_rect` statt starr an der Gesamtbreite `w`.
 - **Pixel-Art-Skalierung:** Raum- und Porträt-Grafiken in `main_gui.py` per Nearest-Neighbor (`pygame.transform.scale`) statt `pygame.transform.smoothscale` skalieren, um den Pixel-Art-Stil scharf zu halten.
+- **Auto-`.venv`-Bootstrap-Reihenfolge:** Der `if __name__ == "__main__":`-Aufruf von `launch.ensure_venv_and_reexec()` in `main_gui.py` muss zwingend **vor** `import pygame` stehen, damit der Start mit Basis-Python ohne vorab aktivierte Conda-Umgebung funktioniert und `from main_gui import ...` in Tests seiteneffektfrei bleibt.
 
 ## 3. Headless-GUI-Tests
 

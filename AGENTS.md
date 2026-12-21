@@ -7,8 +7,9 @@ Deine Aufgabe ist es, die modulare Engine, den Parser, das Event-/Acoustic-Syste
 
 ### 1. Python 3.10, Type Hinting & Code-Hygiene
 - **Zielumgebung:** Python 3.10
-  - Linux: `/home/thorsten/miniconda3/envs/narratrix/bin/python`
-  - Windows: `C:\Users\User\anaconda3\envs\narratrix\python.exe` (Standard-System-`python` enthält kein `pygame`/`requests`)
+  - Auto-`.venv` beim Spielstart: `python main_gui.py` / `python launch.py` erstellt bei Bedarf `.venv/` und synchronisiert `requirements.txt` über den SHA-256-Stamp `.venv/.requirements.sha256` (Opt-out via `--no-venv` oder `NARRATRIX_NO_VENV=1`, z. B. für Conda/CI).
+  - Linux (Conda): `/home/thorsten/miniconda3/envs/narratrix/bin/python`
+  - Windows (Conda): `C:\Users\User\anaconda3\envs\narratrix\python.exe` (Standard-System-`python` enthält kein `pygame`/`requests`)
 - Verwende immer `from __future__ import annotations` in allen Modulen.
 - Importiere Features, die erst ab Python 3.11 in der Standardbibliothek sind (z. B. `NotRequired`, `Self`), aus `typing_extensions` oder implementiere kompatible Fallbacks.
 - Alle öffentlichen Methoden und Handler-Funktionen müssen vollständig typsicher annotiert sein (geprüft durch Code-Hygiene-Tests).
@@ -24,6 +25,7 @@ Deine Aufgabe ist es, die modulare Engine, den Parser, das Event-/Acoustic-Syste
 - **Test-Architektur:**
   - `tests/test_engine.py`: Verträge, Quests, Save/Load, Spacy-Parser und AST-Code-Hygiene.
   - `tests/test_systems.py`: Regelbasierter Parser, Akustik, KI-Behavior-Trees, LLM-Grounding, Quest-State-Trees und Physik-Stresstests.
+  - `tests/test_launch.py`: Auto-`.venv`-Bootstrapper (`launch.py`), Plattform-Pfade, SHA-256-Sync, Loop-Guard und Opt-out-Flags.
 - **Verifikation:**
   - Linux Tests: `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests`
   - Windows Tests: `& "C:\Users\User\anaconda3\envs\narratrix\python.exe" -m unittest discover tests`
