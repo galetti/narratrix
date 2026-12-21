@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import venv
@@ -14,6 +15,7 @@ STAMP_FILENAME: str = ".requirements.sha256"
 ENV_OPT_OUT: str = "NARRATRIX_NO_VENV"
 ENV_ACTIVE_GUARD: str = "NARRATRIX_IN_VENV"
 NO_VENV_FLAG: str = "--no-venv"
+_PREFERRED_VERSIONS: tuple[str, ...] = ("3.10", "3.11", "3.12", "3.13")
 
 
 def get_venv_python(venv_dir: Path = DEFAULT_VENV_DIR) -> Path:
@@ -36,23 +38,96 @@ def _file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _probe_python_310_plus(command: list[str]) -> Path | None:
+    """Return resolved executable path if `command` runs Python 3.10+, else None."""
+    try:
+        result = subprocess.run(
+            [*command, "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}|{sys.executable}')"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    line = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
+    if "|" not in line:
+        return None
+    version_str, exe_str = line.split("|", 1)
+    try:
+        major_str, minor_str = version_str.split(".", 1)
+        if (int(major_str), int(minor_str)) < (3, 10):
+            return None
+    except ValueError:
+        return None
+    exe_path = Path(exe_str.strip())
+    return exe_path if exe_path.exists() else None
+
+
+def find_base_python() -> Path | None:
+    """Find a Python 3.10+ interpreter (current one first, then platform candidates)."""
+    if sys.version_info >= (3, 10):
+        return Path(sys.executable)
+
+    candidates: list[list[str]] = []
+    if os.name == "nt":
+        py_launcher = shutil.which("py")
+        if py_launcher:
+            for ver in _PREFERRED_VERSIONS:
+                candidates.append([py_launcher, f"-{ver}"])
+    for name in (*(f"python{ver}" for ver in _PREFERRED_VERSIONS), "python3"):
+        found = shutil.which(name)
+        if found:
+            candidates.append([found])
+
+    for cmd in candidates:
+        exe = _probe_python_310_plus(cmd)
+        if exe is not None:
+            return exe
+    return None
+
+
 def ensure_venv_ready(
     venv_dir: Path = DEFAULT_VENV_DIR,
     requirements_file: Path = DEFAULT_REQUIREMENTS,
 ) -> Path:
     """Create the local .venv and install/sync dependencies when needed."""
-    if sys.version_info < (3, 10):
+    venv_python = get_venv_python(venv_dir)
+    if not venv_python.exists():
+        base_python = find_base_python()
+        if base_python is None:
+            print(
+                f"[Narratrix] Python 3.10+ wird benötigt (gefunden: {sys.version.split()[0]}, "
+                "kein Python 3.10+ im System gefunden).",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
+
+        print(f"[Narratrix] Erstelle virtuelle Umgebung in {venv_dir} ({base_python}) ...")
+        if base_python == Path(sys.executable):
+            builder = venv.EnvBuilder(with_pip=True)
+            builder.create(venv_dir)
+        else:
+            create_result = subprocess.run(
+                [str(base_python), "-m", "venv", str(venv_dir)],
+                cwd=str(PROJECT_ROOT),
+                check=False,
+            )
+            if create_result.returncode != 0:
+                print(
+                    "[Narratrix] Erstellung der virtuellen Umgebung fehlgeschlagen.",
+                    file=sys.stderr,
+                )
+                raise SystemExit(create_result.returncode)
+    elif _probe_python_310_plus([str(venv_python)]) is None:
         print(
-            f"[Narratrix] Python 3.10+ wird benötigt (gefunden: {sys.version.split()[0]}).",
+            f"[Narratrix] Vorhandene Umgebung {venv_dir} ist nicht Python 3.10+. "
+            "Bitte .venv löschen und erneut starten.",
             file=sys.stderr,
         )
         raise SystemExit(1)
-
-    venv_python = get_venv_python(venv_dir)
-    if not venv_python.exists():
-        print(f"[Narratrix] Erstelle virtuelle Umgebung in {venv_dir} ...")
-        builder = venv.EnvBuilder(with_pip=True)
-        builder.create(venv_dir)
 
     if not requirements_file.exists():
         return venv_python

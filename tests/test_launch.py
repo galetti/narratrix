@@ -49,6 +49,7 @@ class TestLaunchBootstrap(unittest.TestCase):
 
             with (
                 patch.object(launch.venv, "EnvBuilder", return_value=mock_builder),
+                patch.object(launch, "_probe_python_310_plus", return_value=fake_python),
                 patch.object(
                     launch.subprocess,
                     "run",
@@ -70,6 +71,21 @@ class TestLaunchBootstrap(unittest.TestCase):
                 reqs.write_text("pygame==2.6.1\nrequests==2.32.5\n", encoding="utf-8")
                 launch.ensure_venv_ready(venv_dir=venv_dir, requirements_file=reqs)
                 self.assertEqual(mock_run.call_count, 2)
+
+    def test_find_base_python_falls_back_when_current_is_39(self) -> None:
+        discovered = Path(r"C:\Python310\python.exe")
+        with (
+            patch.object(launch.sys, "version_info", (3, 9, 13, "final", 0)),
+            patch.object(launch.os, "name", "nt"),
+            patch.object(
+                launch.shutil,
+                "which",
+                side_effect=lambda name: r"C:\Windows\py.exe" if name == "py" else None,
+            ),
+            patch.object(launch, "_probe_python_310_plus", return_value=discovered) as mock_probe,
+        ):
+            self.assertEqual(launch.find_base_python(), discovered)
+            mock_probe.assert_called_once_with([r"C:\Windows\py.exe", "-3.10"])
 
     def test_ensure_venv_and_reexec_skips_when_guarded(self) -> None:
         with patch.dict(os.environ, {launch.ENV_ACTIVE_GUARD: "1"}, clear=True):
