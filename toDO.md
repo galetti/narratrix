@@ -4,16 +4,16 @@
 
 ### 1. Art-Redesign: Einheitliche Modern-Indie-Pixel-Art (`data/modules/maupiti/assets/images/`)
 - **Stil-Bibel:** Moderne Indie-Pixel-Art, reduzierte Tropical-Noir-Palette passend zu `module.py` (`#0d1b2a`, `#2e4a62`, `#48a9a6`, `#e8e4d9`, `#e0b86b`, `#6e472b`/`#4a2e1b`, `#1f4e3d`/`#3b7a57`, `#e05a47`), `1px` dunkle Outlines (`#141926`), klare Farbflächen, 2-stufiges Cel-Shading, kein Anti-Aliasing/Text/UI. Räume: `256×192` RGB PNG; Porträts: `256×256` RGBA PNG (freigestellt über `#FF00FF`).
-- **Aktueller Stand:** **24 von 36 fertig** (alle **9/9 NPC-Porträts** sowie **15/27 Raumbilder** inklusive `maupiti_saloon.png` und `maupiti_pier.png`); restliche **12 Raumbilder** warten auf den Quota-Reset des `image-generator` (~4h53m).
+- **Aktueller Stand:** **36 von 36 fertig** (alle **9/9 NPC-Porträts** sowie alle **27/27 Raumbilder**).
 - [x] **Außenraum-Anker erzeugen & prüfen:** `maupiti_pier.png` (`256×192` RGB).
 - [x] **Alle 9 NPC-Porträts generieren & freistellen** (`256×256` RGBA): `face_maguy.png`, `face_chris.png`, `face_sue.png`, `face_anita.png`, `face_bob.png`, `face_anton.png`, `face_bruce.png`, `face_roy.png`, `face_juste.png`.
 - [x] **Erledigte Raumbilder (15/27, `256×192` RGB):** `maupiti_saloon.png`, `maupiti_pier.png`, `maupiti_in_front_of_maguys.png`, `maupiti_garden.png`, `maupiti_north_beach.png`, `maupiti_south_beach.png`, `maupiti_in_front_of_justes.png`, `maupiti_kitchen.png`, `maupiti_corridor.png`, `maupiti_machine_room.png`, `maupiti_jerome_cabin.png`, `maupiti_bob_cabin.png`, `maupiti_anton_cabin.png`, `maupiti_roy_cabin.png`, `maupiti_bamboo_hold.png`.
-- [ ] **Offene Raumbilder nach Quota-Reset (12/27, `256×192` RGB):**
+- [x] **Nachgezogene Raumbilder (12/27 -> 27/27, `256×192` RGB):**
   - **Außenräume (2):** `maupiti_pond.png`, `maupiti_well.png`.
   - **Höhle & Juste (3):** `maupiti_in_the_well.png`, `maupiti_pirate_cave.png`, `maupiti_juste_hut.png`.
   - **Gästehaus-Zimmer (5):** `maupiti_maguy_room.png`, `maupiti_marie_room.png`, `maupiti_anita_room.png`, `maupiti_sue_room.png`, `maupiti_lucie_room.png`.
   - **Fischkutter Bamboo (2):** `maupiti_bruce_cabin.png`, `maupiti_chris_cabin.png`.
-- [ ] **Abschluss-Verifikation:** Visuelle Stichprobe, Format-/Transparenz-Check aller 36 PNGs, Headless-`AssetLoader`-Test, `python -m tools.validator --all` sowie `SDL_VIDEODRIVER=dummy python -m unittest discover tests`.
+- [x] **Abschluss-Verifikation:** Visuelle Stichprobe, Format-/Transparenz-Check aller 36 PNGs (`27×` `256×192` `Format24bppRgb`, `9×` `256×256` `Format32bppArgb` mit `cornerAlpha=0`), Headless-`AssetLoader`-Test (`36/36` geladen), `python -m tools.validator --all` sowie `SDL_VIDEODRIVER=dummy python -m unittest discover tests` (`162 tests OK`).
 
 ---
 
