@@ -25,9 +25,9 @@
 - [x] **Anton & Sue (`02:30–03:30`):** Heimliche Begegnung in `sue_room` & Bestechungs-Widersprüche (per `use` und Dialog-Transaktion).
 - [x] **Gezeiten am `pond` (`05:00–07:00`):** `strongbox` wird sichtbar und von Roy regulär geborgen; Leichenfund Juste um `07:00` (inkl. `juste_body` in `juste_hut` und Entfernung des lebenden NPCs `juste`).
 
-### Episode 3: Tag 2, Piratenrätsel, Entschlüsselung & Finale (`07:00–20:00`)
-- [ ] **Gezeiten-Zyklus am `pond`:** Wechsel `full` / `medium` / `low` für Walassou-Inschrift und `strongbox`.
-- [ ] **Schüsse am `south_beach` (`10:30`):** Roy & Chris, inkl. Widerspruch zwischen beiden.
-- [ ] **Klavier-`Code #2` & `Decryption`:** Richtiges Stück aus `marie_song_list` spielen -> `code_sheet_2`; zugängliche/faire Variante der 8×8-Spiegelmatrix-Entschlüsselung mit `chess_book`.
-- [ ] **Piraten-Rätselkette (`pirate_cave`):** `pirate_cave_key` (in Lampe in `maguy_room`) -> `in_the_well` -> `pirate_cave` -> Reliefs/Zahlen + Waagen-Rätsel (*„3 dead weigh 2 dead“* über das Narratrix-Waagensystem).
-- [ ] **Leichenfund am `south_beach` (`18:30`) & Ermittlungs-Quiz:** Identifikation von Lucie statt Marie, Entlarvung von Marie („Lady in Black“) & Roy im abschließenden Quiz.
+### Episode 3: Tag 2, Piratenrätsel, Entschlüsselung & Finale (`07:00–20:00`) — `ep3_finale`
+- [x] **Gezeiten-Zyklus am `pond`:** Wechsel `full` / `medium` / `low` für Walassou-Inschrift und `strongbox`.
+- [x] **Schüsse am `south_beach` (`10:30`):** Roy & Chris, inkl. Widerspruch zwischen beiden.
+- [x] **Klavier-`Code #2` & `Decryption`:** Richtiges Stück aus `marie_song_list` spielen -> `code_sheet_2`; zugängliche/faire Variante der 8×8-Spiegelmatrix-Entschlüsselung mit `chess_book`.
+- [x] **Piraten-Rätselkette (`pirate_cave`):** `pirate_cave_key` (in Lampe in `maguy_room`) -> `in_the_well` -> `pirate_cave` -> Reliefs/Zahlen + Waagen-Rätsel (*„3 dead weigh 2 dead“* über das Narratrix-Waagensystem).
+- [x] **Leichenfund am `south_beach` (`18:30`) & Agatha-Christie-Abschlussplädoyer:** Identifikation von Lucie statt Marie, Sturm-Versammlung aller 8 Bewohner im verriegelten Salon (ohne `teleport_npc`), 6-teiliges Abschlussplädoyer zur Entlarvung von Marie („Dame in Schwarz“) & Roy.

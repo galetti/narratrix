@@ -163,7 +163,9 @@ class GameState:
 
         with self.lock:
             self.knowledge = set(transfer_state.get("knowledge", set()))
-            self.time = int(transfer_state.get("time", self.time))
+            clock_start = self.config.get("meta", {}).get("clock_start_minutes")
+            if clock_start is None:
+                self.time = int(transfer_state.get("time", self.time))
             self.stability = float(transfer_state.get("stability", self.stability))
             for entry in transfer_state.get("recent_logs", []):
                 if isinstance(entry, dict) and "text" in entry:

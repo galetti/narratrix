@@ -369,4 +369,22 @@ EVENTS: list[EventData] = [
             {"type": "quest_start", "id": "ep2_night_investigation"},
         ],
     },
+    {
+        "id": "ep2_transition_to_ep3",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "ep2_juste_murdered"},
+                {"type": "knowledge", "value": "ep2_reported_juste_murder"},
+            ],
+        },
+        "message": (
+            "Mit dem ersten grauen Licht des neuen Tages endet diese lange Nacht. "
+            "Nach Justes Tod gibt es auf Maupiti kein Zurück mehr – der Tag der Wahrheit bricht an."
+        ),
+        "effects": [
+            {"type": "load_chapter", "chapter": "data.modules.maupiti.chapters.ep3_finale.config"},
+        ],
+    },
 ]

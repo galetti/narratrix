@@ -73,6 +73,13 @@ class NarratrixEngineTests(unittest.TestCase):
         validate_game_config(copy.deepcopy(self.ep3))
         validate_game_config(copy.deepcopy(self.maupiti_ep1))
         self.assertEqual(validate_quest_state_graph(self.maupiti_ep1), [])
+        maupiti_ep3 = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep3_finale.config",
+            raise_on_error=True,
+        )
+        assert maupiti_ep3 is not None
+        validate_game_config(copy.deepcopy(maupiti_ep3))
+        self.assertEqual(validate_quest_state_graph(maupiti_ep3), [])
         game = GameState(self.ep1)
         texts = [entry["text"] for entry in game.logs]
         self.assertTrue(any("Andockklammern" in text for text in texts))
@@ -2771,6 +2778,206 @@ class NarratrixEngineTests(unittest.TestCase):
         DialogueHandler.step(g_dlg, "schachbuch")
         DialogueHandler.step(g_dlg, "tschüss")
         self.assertTrue(any("Zeitvertreib auf See" in e["text"] for e in g_dlg.logs))
+
+    def test_maupiti_ep3_finale_full_e2e(self) -> None:
+        ep3_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep3_finale.config",
+            raise_on_error=True,
+        )
+        assert ep3_cfg is not None
+
+        # Verify zero teleport_npc in ep3_finale
+        self.assertNotIn("teleport_npc", str(ep3_cfg))
+
+        g = GameState(copy.deepcopy(ep3_cfg), silent=True)
+        p = RuleBasedParser(g)
+        self.assertEqual(g.location, "saloon")
+        g.tick(1)
+        self.assertIn("ep3_started", g.knowledge)
+
+        # 0. At 07:00, hidden topics for future events (shots, body) must not spoil early
+        g_spoiler = GameState(copy.deepcopy(ep3_cfg), silent=False)
+        p_spoiler = RuleBasedParser(g_spoiler)
+        g_spoiler.tick(1)
+        p_spoiler.parse("rede mit maguy")
+        DialogueHandler.step(g_spoiler, "leiche")
+        DialogueHandler.step(g_spoiler, "schüsse")
+        DialogueHandler.step(g_spoiler, "tschüss")
+        self.assertFalse(any("Bruce hereinkam" in e["text"] for e in g_spoiler.logs))
+        self.assertFalse(any("Schüssen am Südstrand herrschte" in e["text"] for e in g_spoiler.logs))
+
+        # 1. Piano Code #2 + Chess Book decryption of Code #1 and Code #2
+        g.objects["marie_song_list"]["location"] = "inventory"
+        g.objects["chess_book"]["location"] = "inventory"
+        g.objects["code_sheet_1"]["location"] = "inventory"
+        p.parse("benutze liedzettel mit klavier")
+        self.assertIn("ep3_code2_found", g.knowledge)
+        self.assertEqual(g.objects["code_sheet_2"]["location"], "saloon_piano")
+
+        g.objects["code_sheet_2"]["location"] = "inventory"
+        p.parse("benutze schachbuch mit codezettel #1")
+        self.assertIn("ep3_code1_decoded", g.knowledge)
+        p.parse("benutze schachbuch mit codezettel #2")
+        self.assertIn("ep3_code2_decoded", g.knowledge)
+
+        # 2. 10:30 gunshots + Roy/Chris contradiction dialogue
+        g.time = (10 * 60 + 35) - 420
+        g.tick(1)
+        self.assertIn("ep3_shots_fired", g.knowledge)
+
+        g.location = "south_beach"
+        chris = next(n for n in g.npcs if n["id"] == "chris")
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        chris["location"] = "south_beach"
+        roy["location"] = "south_beach"
+
+        p.parse("rede mit chris")
+        DialogueHandler.step(g, "chris_shots_claim")
+        DialogueHandler.step(g, "tschüss")
+        self.assertIn("ep3_chris_shots_claim", g.knowledge)
+
+        p.parse("rede mit roy")
+        DialogueHandler.step(g, "roy_shots_claim")
+        self.assertIn("ep3_roy_shots_claim", g.knowledge)
+        DialogueHandler.step(g, "confront_roy_shots")
+        DialogueHandler.step(g, "tschüss")
+        self.assertIn("ep3_shots_contradiction_resolved", g.knowledge)
+
+        # 3. Tide cycle: 13:00 medium -> 16:00 low (Walassou + strongbox) -> 17:00 medium -> 20:00 full
+        g.time = (13 * 60 + 5) - 420
+        g.tick(1)
+        self.assertIn("ep3_tide_medium_midday", g.knowledge)
+        g.time = (16 * 60 + 5) - 420
+        g.tick(1)
+        self.assertIn("ep3_low_tide_walassou", g.knowledge)
+        self.assertIn("Walassou", g.objects["pond_water"]["desc"])
+        self.assertEqual(g.objects["strongbox"]["location"], "pond")
+
+        # 4. Pirate cave unlock + scale puzzle (3 skulls = 2.0 kg -> opens pirate_cache)
+        g.objects["pirate_cave_key"]["location"] = "inventory"
+        g.location = "in_the_well"
+        p.parse("öffne steintor")
+        self.assertFalse(g.objects["pirate_cave_door"].get("is_locked"))
+        g.objects["pirate_skull_1"]["location"] = "inventory"
+        g.objects["pirate_skull_2"]["location"] = "inventory"
+        g.objects["pirate_skull_3"]["location"] = "inventory"
+        g.location = "pirate_cave"
+        p.parse("lege bronzeschädel auf waage")
+        p.parse("lege zweiten schädel auf waage")
+        self.assertTrue(g.objects["pirate_cache"].get("is_locked"))
+        p.parse("lege eisenschädel auf waage")
+        self.assertIn("ep3_pirate_cache_opened", g.knowledge)
+        self.assertFalse(g.objects["pirate_cache"].get("is_locked"))
+        self.assertTrue(g.objects["pirate_cache"].get("is_open"))
+        p.parse("nimm hauptbuch")
+        self.assertEqual(g.objects["smuggling_ledger"]["location"], "inventory")
+
+        # 5. 18:30 Lucie body washed up at south_beach + inspection
+        g.time = (18 * 60 + 35) - 420
+        g.location = "south_beach"
+        g.tick(1)
+        self.assertIn("ep3_body_washed_up", g.knowledge)
+        self.assertEqual(g.objects["lucie_body"]["location"], "south_beach")
+        g.tick(1)
+        self.assertIn("ep3_lucie_body_inspected", g.knowledge)
+        self.assertIn("ep3_lucie_identified", g.knowledge)
+
+        # 6. 19:30 storm gathering -> all 8 living NPCs converge on saloon via overrides
+        g.time = (19 * 60 + 35) - 420
+        g.location = "saloon"
+        g.tick(1)
+        self.assertIn("ep3_body_reported", g.knowledge)
+        self.assertIn("ep3_storm_gathering_called", g.knowledge)
+
+        living_ids = ["maguy", "roy", "chris", "bruce", "bob", "anton", "anita", "sue"]
+        for _ in range(12):
+            g.tick(2)
+            if all(next(n for n in g.npcs if n["id"] == nid)["location"] == "saloon" for nid in living_ids):
+                break
+        for nid in living_ids:
+            self.assertEqual(
+                next(n for n in g.npcs if n["id"] == nid)["location"],
+                "saloon",
+                f"NPC '{nid}' failed to gather in saloon via override",
+            )
+
+        self.assertIn("ep3_parlor_assembled", g.knowledge)
+        self.assertTrue(g.objects["saloon_front_door"].get("is_locked"))
+
+        # Storm door blocks leaving saloon during the closing plea
+        p.parse("gehe süden")
+        self.assertEqual(g.location, "saloon")
+
+        # 7. Agatha Christie closing plea (6/6 correct) with Maguy
+        p.parse("rede mit maguy")
+        DialogueHandler.step(g, "start_closing_plea")
+        self.assertIn("ep3_plea_started", g.knowledge)
+        DialogueHandler.step(g, "plea_q1_correct")
+        DialogueHandler.step(g, "plea_q2_correct")
+        DialogueHandler.step(g, "plea_q3_correct")
+        DialogueHandler.step(g, "plea_q4_correct")
+        DialogueHandler.step(g, "plea_q5_correct")
+        DialogueHandler.step(g, "plea_q6_correct")
+        DialogueHandler.step(g, "tschüss")
+
+        g.tick(1)
+        self.assertIn("ep3_case_solved_perfect", g.knowledge)
+        self.assertEqual(
+            g.trees.states["ep3_final_quiz"]["outcome"],
+            "case_solved_perfect",
+        )
+        # Storm subsides and front door unlocks after plea
+        self.assertFalse(g.objects["saloon_front_door"].get("is_locked"))
+
+        # 8. Partial and unsolved verdict branches
+        g_part = GameState(copy.deepcopy(ep3_cfg), silent=True)
+        for fact in ("ep3_quiz_q6_answered", "ep3_quiz_q2_correct", "ep3_quiz_q3_correct", "ep3_quiz_q5_correct"):
+            g_part.add_knowledge(fact)
+        g_part.tick(1)
+        self.assertEqual(g_part.trees.states["ep3_final_quiz"]["outcome"], "case_solved_partial")
+
+        g_fail = GameState(copy.deepcopy(ep3_cfg), silent=True)
+        g_fail.add_knowledge("ep3_quiz_q6_answered")
+        g_fail.tick(1)
+        self.assertEqual(g_fail.trees.states["ep3_final_quiz"]["outcome"], "case_unsolved")
+
+    def test_maupiti_ep2_to_ep3_campaign_transfer(self) -> None:
+        ep2_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep2_night.config",
+            raise_on_error=True,
+        )
+        assert ep2_cfg is not None
+        g2 = GameState(copy.deepcopy(ep2_cfg), silent=True)
+        g2.time = (31 * 60 + 5) - 1170  # 07:05 at end of ep2_night (695 min elapsed)
+        g2.objects["chess_book"]["location"] = "inventory"
+        g2.add_knowledge("ep2_juste_murdered")
+        g2.add_knowledge("ep2_reported_juste_murder")
+        g2.add_knowledge("ep2_roy_took_strongbox")
+        g2.tick(1)
+        self.assertEqual(
+            g2.pending_chapter_load,
+            "data.modules.maupiti.chapters.ep3_finale.config",
+        )
+
+        ep3_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep3_finale.config",
+            raise_on_error=True,
+        )
+        assert ep3_cfg is not None
+        transfer = g2.export_transfer_state()
+        g3 = GameState(copy.deepcopy(ep3_cfg), silent=True, transfer_state=transfer)
+        self.assertEqual(g3.time, 0)
+        self.assertEqual(g3.format_time_display(), "07:00")
+        self.assertEqual(g3.objects["chess_book"]["location"], "inventory")
+        self.assertIn("ep2_juste_murdered", g3.knowledge)
+        self.assertIn("ep2_reported_juste_murder", g3.knowledge)
+        g3.tick(1)
+        self.assertEqual(g3.objects["strongbox"]["location"], "roy_cabin")
+        # Jumping directly to 16:00 low tide works without spawning duplicate strongbox at pond
+        g3.time = (16 * 60 + 5) - 420
+        g3.tick(1)
+        self.assertIn("ep3_low_tide_walassou", g3.knowledge)
+        self.assertEqual(g3.objects["strongbox"]["location"], "roy_cabin")
 
 
 if __name__ == "__main__":

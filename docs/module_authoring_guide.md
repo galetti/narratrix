@@ -572,7 +572,7 @@ NARRATIVE_TREES = {
 When a `load_chapter` effect triggers, `GameState.export_transfer_state()` transfers:
 - All carried inventory items (including nested contents)
 - `knowledge`
-- `time` and `stability`
+- `time` and `stability` (`time` resets to `0` if the target chapter defines `meta.clock_start_minutes`, so each clock-based episode starts at its configured `clock_start_minutes`)
 - `fired_common_event_ids` (only event IDs declared in `common_module`; chapter-local IDs stay isolated)
 - `trees` (`carry_over: True` narrative trees)
 - `recent_logs` (the last 5 log entries for seamless narrative continuity)
