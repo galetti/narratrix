@@ -16,7 +16,7 @@ Prüfe ein Zielkapitel (oder alle Kapitel eines Moduls) systematisch auf Objekt-
    - Identifiziere das Zielmodul/Kapitel unter `data/modules/<module>/chapters/<chapter>/` (`rooms.py`, `items.py`, `npcs.py`, `events.py`).
 
 2. **Raumbeschreibungen (`rooms.py`) gegen `items.py` prüfen**
-   - Lies jede Raum-`desc` und extrahiere alle konkret benannten Möbel, Türen, Geräte, Behälter, Leitern und Umgebungsdetails.
+   - Lies jede Raum-`desc` (sowie `desc_variants` und `desc_addons`) und extrahiere alle konkret benannten Möbel, Türen, Geräte, Behälter, Leitern und Umgebungsdetails.
    - Prüfe, ob jedes benannte Element in `items.py` mit passender `location`, konsistentem `id == key` und intuitiven `aliases` existiert:
      - Rein atmosphärische Details (nicht im Boden-Listing): `TYPE_SCENERY` (`"scenery"`).
      - Interaktive feste Elemente: `TYPE_FIXTURE` (`"fixture"`), `TYPE_CONTAINER` (`"container"`) oder `TYPE_SURFACE` (`"surface"`).
@@ -28,7 +28,7 @@ Prüfe ein Zielkapitel (oder alle Kapitel eines Moduls) systematisch auf Objekt-
    - Entweder das fehlende Objekt sauber modellieren (ggf. als `TYPE_SCENERY`, wenn es nur Teil der Kulisse ist) oder die `desc` zustandsneutral formulieren.
 
 4. **Naheliegende Interaktionen & Aliase ergänzen**
-   - Prüfe Türen/Lukendeckel (`linked_exit`, `is_open`, `locked`, `locked_msg`), Container (`is_open`, `capacity`/`max_weight`), Kletterobjekte (`climbable`, `target_elevation` / `climb_targets`) und Rezepte (`COMBINATIONS` mit `"use"` oder `"break"`).
+   - Prüfe Türen/Lukendeckel (`linked_exit`, `is_open`, `locked`, `locked_msg`, `hide_container_tag`), Container (`is_open`, `capacity`/`max_weight`, `owner`/`private` bei Privatbesitz/Verstecken), Kletterobjekte (`climbable`, `target_elevation` / `climb_targets`), Action-Hooks (`on_examine`/`on_read`/`on_open`/`on_play`) und Rezepte (`COMBINATIONS` mit `"use"` oder `"break"`).
    - Ergänze fehlende gebräuchliche deutsche Substantiv-/Kurz-Aliase für Parser-Komfort.
 
 5. **Validieren & Testen**

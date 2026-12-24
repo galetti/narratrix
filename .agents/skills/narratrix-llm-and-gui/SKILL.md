@@ -21,7 +21,9 @@ Apply these rules when modifying `engine/llm_bridge.py`, `engine/systems/llm_gro
 - **Guardrail-sichere KI-Personas:** Für In-Game-Computer-/KI-Charaktere (wie `C.O.R.E.`) `personality` als Bordrechner- oder Telemetrie-Interface beschreiben, damit lokale Modelle keine Meta-Floskeln wie „Als KI ...“ / „As an AI ...“ erzeugen, die vom `sanitize_reply()`-Filter blockiert werden.
 - **Remote-Comms-Grounding:** `remote_comms`-NPCs werden in `build_world_context()` auf `game.location` geerdet.
 - **Container-Grounding:** `build_world_context()` traversiert offene Container/Oberflächen rekursiv für `room_objs` und ermittelt `player_items` über `CommonHandler.is_held_by_player()`.
-- **Transaktions-Schutz im Fakten-Grounding:** `_known_facts_for_npc()` darf keine Dialog-Einträge mit `"transaction"` in die LLM-Fakten aufnehmen, damit bezahlte Hinweise (z. B. Bestechungen) nicht vor der Bezahlung vom LLM verraten werden.
+- **Transaktions- & Effekt-Leak-Schutz im Fakten-Grounding:** `_known_facts_for_npc()` hält nicht nur `"transaction"`- und `"llm_secret"`-Einträge, sondern auch alle Themen mit noch unausgelösten `learn`- oder zustandsändernden Effekten aus dem freien LLM-Wissenskontext fern, damit Geheimnisse nicht ohne Simulations-Fortschritt geleakt werden.
+- **Zweistufiger LLM-Topic-Router (`freeform`/`hybrid`):** `DialogueSystem.route_topic_via_llm()` ruft `build_topic_router_prompts()` (strikt Englisch) **lock-frei** über `LLMBridge.call(..., temperature=0.0, max_tokens=32)` auf, liefert ausschließlich freigeschaltete Topic-IDs (ohne `"transaction"` und ohne aktive `always_visible`-Verhörfragen) und löst bei gültigem Match regulär `handle_selection()` inkl. Effekten aus.
+- **Genre- & HUD-Entkopplung:** Über `settings` konfigurierbar: `genre`, `show_stability`, `allow_oracle`, `llm_share_quests`, `llm_share_hidden_inventory` (opt-in Sichtbarkeit per `visible_when_carried: True`), `weather`, `ambient_silence_text` und `map_header`. Keine hartcodierten Sci-Fi-Begriffe im generischen LLM-Prompt oder HUD.
 
 ## 2. GUI-Architektur, Theming & Cross-Platform
 

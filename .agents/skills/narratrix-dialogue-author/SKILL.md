@@ -12,16 +12,20 @@ Mache Gespräche in Narratrix-Modulen mehrdimensional, indem du `npcs.py` (und g
 
 ## Technische Grundlagen (`DialogueHandler` & `DialogueSystem`)
 
-- Einträge mit `"hidden": True` erscheinen **nicht** in der nummerierten Auswahl-Liste (`[1]`, `[2]`, …).
-- Tippt der Spieler im Gespräch freien Text ein, prüft `DialogueHandler.step()` zuerst sichtbare Topics und danach `get_hidden_topics()` ausschließlich gegen `entry["keywords"]` (`kw.lower() in text`).
+- Einträge mit `"hidden": True` erscheinen **nicht** in der nummerierten Auswahl-Liste (`[1]`, `[2]`, …). Im Modus `"settings": {"dialogue_mode": "freeform"}` bleiben überhaupt nur Themen mit `"always_visible": True` (z. B. strukturierte Schlussverhöre) im Menü sichtbar; alle übrigen freigeschalteten Themen werden per Freitext, `zeige <item>` oder LLM-Topic-Router ausgelöst.
+- Tippt der Spieler im Gespräch freien Text ein, prüft `DialogueHandler.step()` zuerst exakte nicht-versteckte Keys (`hidden: True` bleibt geschützt), danach sichtbare Topics und schließlich `get_hidden_topics()` ausschließlich gegen `entry["keywords"]` mittels **Umlaut-/ß-Normalisierung (`Resolver.normalize_term`) und längstem Keyword-Match (`DialogueSystem.match_score`)**. Trifft kein Keyword bei aktivem LLM in `"freeform"`/`"hybrid"`, ordnet `route_topic_via_llm()` freie Sätze anhand `intent`/`label`/`keywords` einem freigeschalteten Thema (ohne `transaction`) zu und führt dessen Effekte autoritativ aus.
+- **Spezial-Keys & `show_item`:**
+  - `"show_item": "<obj_id>"` (oder Liste) verknüpft ein Thema mit `zeige <item> [npc]` (auch mitten im aktiven Dialog).
+  - Reservierte Reaktions-Keys `"caught_stealing"` und `"caught_snooping"` erscheinen **nie** in Menüs oder im LLM-Router und werden automatisch von `CommonHandler.check_observed_action()` ausgelöst, wenn der NPC den Spieler beim Diebstahl/Schnüffeln in seinem Besitz erwischt (`{target}`/`{npc}`-Platzhalter).
 - **Struktur & Einmal-Gating:**
   - Alle Dialog-Optionen stehen **direkt** als Keys unter `"dialogue": {"default": {...}}` — **niemals** in einem verschachtelten `"options": {...}`-Dict (sonst zeigt die Engine `[1] Options` als defektes Einzel-Topic).
   - Einmalige Story-/Briefing-Optionen müssen sich mit `{"type": "knowledge", "value": "<gesetzter_fact>", "not": True}` selbst ausblenden, damit sie nach Auswahl nicht erneut in der Liste bleiben.
   - Bei `"transaction"`-Optionen (z. B. Bestechungen) gibt `DialogueSystem.handle_selection()` bei Erfolg **`entry["text"]`** aus (nicht `recipe["message"]`); `entry["text"]` muss daher den eigentlichen Hinweis/Erfolg liefern, nicht die Vorab-Forderung.
-- **Wichtig bei `keywords`:**
-  - Immer mehrere gebräuchliche deutsche Begriffe, Schreibvarianten (z. B. Umlaut-Alternativen) und Synonyme angeben.
+- **Wichtig bei `keywords` & `intent`:**
+  - Immer mehrere gebräuchliche deutsche Begriffe und Synonyme angeben (`ä/ö/ü/ß` werden automatisch normalisiert; zusätzliche ASCII-Varianten bleiben optional zulässig).
   - **Keine zu kurzen oder mehrdeutigen Substrings** verwenden (z. B. `"ei"`, `"bar"`, `"tor"`), da per Substring-Suche (`in text`) gematcht wird und sonst falsche Treffer in längeren Wörtern entstehen.
-  - **Reihenfolge bei Komposita:** Spezifische Themen mit zusammengesetzten Wörtern (z. B. `"schachbuch"`) müssen das Kompositum enthalten **und** im Dict **vor** allgemeineren Themen (z. B. `"buch"` für ein anderes Buch) stehen, da `get_hidden_topics()` sequenziell per Substring-Match sucht.
+  - **Spezifische Komposita** (z. B. `"schachbuch"`) gewinnen dank `match_score` automatisch über kürzere Teilwörter (z. B. `"buch"`); bei gleich langen Keywords entscheidet die Dict-Reihenfolge.
+  - Ergänze bei wichtigen `freeform`-Themen eine knappe englische `"intent"`-Beschreibung für den LLM-Topic-Router und hinterlege spielerseitige Ermittlungs-Fakten in `knowledge_notes` (`notizen`-Befehl).
 
 ## Workflow
 

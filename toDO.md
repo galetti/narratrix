@@ -31,3 +31,14 @@
 - [x] **Klavier-`Code #2` & `Decryption`:** Richtiges Stück aus `marie_song_list` spielen -> `code_sheet_2`; zugängliche/faire Variante der 8×8-Spiegelmatrix-Entschlüsselung mit `chess_book`.
 - [x] **Piraten-Rätselkette (`pirate_cave`):** `pirate_cave_key` (in Lampe in `maguy_room`) -> `in_the_well` -> `pirate_cave` -> Reliefs/Zahlen + Waagen-Rätsel (*„3 dead weigh 2 dead“* über das Narratrix-Waagensystem).
 - [x] **Leichenfund am `south_beach` (`18:30`) & Agatha-Christie-Abschlussplädoyer:** Identifikation von Lucie statt Marie, Sturm-Versammlung aller 8 Bewohner im verriegelten Salon (ohne `teleport_npc`), 6-teiliges Abschlussplädoyer zur Entlarvung von Marie („Dame in Schwarz“) & Roy.
+
+---
+
+## LLM-Ready Playtest & Dialog-Evaluation
+
+- [ ] **Headless Playtest-Runner (`tools/playtest_runner.py`):** CLI-/JSON-Tool ohne Pygame-GUI (inkl. `load_chapter`-Übergängen Ep1 → Ep1b → Ep2 → Ep3) mit strikter blinder Spielersicht (nur Logs, Raumname, Uhrzeit, Wetter, `dialogue_active` – keine internen `knowledge`-IDs oder Lösungen), `--llm`/`--no-llm`-Schalter und `--transcript out.jsonl` (Eingabe, Antwort, Latenz, Dialog-Pfad `keyword`/`llm_router`/`fallback`, neu gelernte Fakten, Quest-Übergänge).
+- [ ] **LLM-Dialog- & Router-Eval (`tools/eval_llm_dialogue.py`):** Explizit startbarer Benchmark (nicht im Pre-Commit-Hook) gegen ein echtes Modell:
+  - Freeform-Router-Trefferquote anhand von 30–50 paraphrasierten Detektivfragen ohne exaktes `keyword` (inkl. Negativfälle → `NONE`) zur Schärfung der `intent`-Beschreibungen in `npcs.py`.
+  - Anti-Spoiler- & Guardrail-Red-Teaming (Suggestivfragen an Roy, Chris & Maguy vor Bedingungs-Freischaltung).
+  - Latenz- und Fallback-Quote (`sanitize_reply` / `preserves_core_facts`).
+- [ ] **Autonomer LLM-Spieler & Skill-Anbindung (`--auto-player`):** Optionaler Modus `--auto-player --max-turns 80` in `tools/playtest_runner.py` (separates Spieler-LLM sieht nur die blinde Player-View, nutzt freie deutsche Befehle/`notizen`/`zeige`/`warte bis`/Schleich-Timing und meldet Stuck-Situationen) sowie Umstellung von `.agents/skills/narratrix-playtester/SKILL.md` auf `tools/playtest_runner.py`.
