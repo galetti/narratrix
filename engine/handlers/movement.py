@@ -71,7 +71,18 @@ class MovementHandler:
     @staticmethod
     def handle(game: GameState, args: list[str]) -> None:
         if game.hidden_in:
-            if any(w.lower() in {"raus", "out", "verlasse", "exit"} for w in args):
+            exit_hide_words = {
+                "raus",
+                "out",
+                "verlasse",
+                "verlassen",
+                "versteck",
+                "exit",
+                "heraus",
+                "herauskommen",
+                "rauskommen",
+            }
+            if any(w.lower() in exit_hide_words for w in args):
                 game.hidden_in = None
                 game.log('success', Texts.MOVE_LEAVE_HIDE)
                 game.log('location', game.rooms[game.location][ATTR_NAME])

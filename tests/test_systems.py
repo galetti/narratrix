@@ -4569,6 +4569,312 @@ class AuditBugFixRegressionTests(unittest.TestCase):
         p.parse("nimm geldschein")
         self.assertEqual(g.objects["cash"]["location"], "inventory")
 
+    def _make_letter_disambiguation_game(self) -> GameState:
+        cfg = {
+            "meta": {"title": "Letter Disambiguation Test", "start_room": "deck"},
+            "settings": {"dialogue_mode": "freeform"},
+            "rooms": {
+                "deck": {
+                    "id": "deck",
+                    "name": "Deck",
+                    "desc": "Das Deck.",
+                    "exits": {},
+                }
+            },
+            "objects": {
+                "jerome_letter": {
+                    "id": "jerome_letter",
+                    "name": "Brief an Jérôme",
+                    "aliases": ["brief", "empfehlungsschreiben", "umschlag"],
+                    "location": "inventory",
+                    "type": "item",
+                    "desc": "Ein Brief.",
+                },
+                "lady_black_letters_1_3": {
+                    "id": "lady_black_letters_1_3",
+                    "name": "Briefe der 'Lady in Black'",
+                    "aliases": ["briefe", "brief", "liebesbriefe"],
+                    "location": "inventory",
+                    "type": "item",
+                    "desc": "Drei Briefe.",
+                },
+            },
+            "npcs": [
+                {
+                    "id": "bob",
+                    "name": "Bob",
+                    "aliases": ["bob", "kapitän bob"],
+                    "location": "deck",
+                    "behavior_id": "idle",
+                    "dialogue": {
+                        "default": {
+                            "greeting": "Hallo!",
+                            "default": "Hm.",
+                            "show_jerome_letter": {
+                                "show_item": "jerome_letter",
+                                "text": "Bob liest das Empfehlungsschreiben.",
+                                "effect": {"type": "learn", "fact": "showed_jerome_letter"},
+                            },
+                            "show_lady_letters": {
+                                "show_item": "lady_black_letters_1_3",
+                                "text": "Bob wird blass beim Anblick der Briefe.",
+                                "effect": {"type": "learn", "fact": "showed_lady_letters"},
+                            },
+                            "give_jerome_letter": {
+                                "condition": {"type": "knowledge", "value": "received_jerome_letter"},
+                                "text": "Bob nimmt das Empfehlungsschreiben.",
+                                "effect": {"type": "learn", "fact": "gave_jerome_letter"},
+                            },
+                        }
+                    },
+                }
+            ],
+            "events": [],
+            "quests": {},
+            "combinations": [],
+        }
+        return GameState(cfg)
+
+    def test_dialogue_show_and_give_disambiguation_with_separator_words(self) -> None:
+        # 1. Exact & accent-insensitive disambiguation for "zeige brief" in dialogue
+        for choice in ("Brief an Jérôme", "brief an jerome"):
+            g = self._make_letter_disambiguation_game()
+            bob = g.npcs[0]
+            g.dialogue_system.start_dialogue(bob)
+            self.assertTrue(g.dialogue_active)
+
+            ActionDispatcher.dialogue_step(g, "zeige brief")
+            self.assertIsNotNone(g.disambiguation)
+            self.assertTrue(any("Meinst du:" in e["text"] for e in g.logs))
+            self.assertFalse(any("Systemfehler" in e["text"] for e in g.logs))
+
+            ActionDispatcher.dialogue_step(g, choice)
+            self.assertIsNone(g.disambiguation)
+            self.assertTrue(g.dialogue_active)
+            self.assertIn("showed_jerome_letter", g.knowledge)
+
+        # 2. Cancel disambiguation inside dialogue without leaving dialogue
+        g_cancel = self._make_letter_disambiguation_game()
+        g_cancel.dialogue_system.start_dialogue(g_cancel.npcs[0])
+        ActionDispatcher.dialogue_step(g_cancel, "zeige brief")
+        self.assertIsNotNone(g_cancel.disambiguation)
+        ActionDispatcher.dialogue_step(g_cancel, "stop")
+        self.assertIsNone(g_cancel.disambiguation)
+        self.assertTrue(g_cancel.dialogue_active)
+
+        # 3. Direct show commands with "an" / "der" inside item names
+        g_direct = self._make_letter_disambiguation_game()
+        g_direct.dialogue_system.start_dialogue(g_direct.npcs[0])
+        ActionDispatcher.dialogue_step(g_direct, "zeige Brief an Jérôme")
+        self.assertIsNone(g_direct.disambiguation)
+        self.assertIn("showed_jerome_letter", g_direct.knowledge)
+        ActionDispatcher.dialogue_step(g_direct, "zeige Briefe der 'Lady in Black'")
+        self.assertIsNone(g_direct.disambiguation)
+        self.assertIn("showed_lady_letters", g_direct.knowledge)
+
+        # 4. Disambiguation for "gib brief" inside dialogue
+        g_give = self._make_letter_disambiguation_game()
+        g_give.dialogue_system.start_dialogue(g_give.npcs[0])
+        ActionDispatcher.dialogue_step(g_give, "gib brief")
+        self.assertIsNotNone(g_give.disambiguation)
+        ActionDispatcher.dialogue_step(g_give, "brief an jerome")
+        self.assertIsNone(g_give.disambiguation)
+        self.assertTrue(g_give.dialogue_active)
+        self.assertIn("gave_jerome_letter", g_give.knowledge)
+
+        # 5. Outside dialogue: "zeige brief an bob" -> disambiguate to "Brief an Jérôme"
+        g_out = self._make_letter_disambiguation_game()
+        ActionDispatcher.dispatch(g_out, "show", ["brief", "an", "bob"])
+        self.assertIsNotNone(g_out.disambiguation)
+        ActionDispatcher.dispatch(g_out, "disambiguate", ["Brief an Jérôme"])
+        self.assertIsNone(g_out.disambiguation)
+        self.assertIn("showed_jerome_letter", g_out.knowledge)
+
+    def test_maupiti_ep1_freeform_maguy_briefing_unlocks_marie_room(self) -> None:
+        from engine.story_loader import StoryLoader
+
+        phrases = [
+            "Wie kann ich Ihnen helfen?",
+            "Können Sie mir das Zimmer aufschließen?",
+            "Kapitän Bob schickt mich wegen Marie",
+        ]
+        for phrase in phrases:
+            cfg = StoryLoader.load_chapter(
+                "data.modules.maupiti.chapters.ep1_disappearance.config",
+                raise_on_error=True,
+            )
+            g = GameState(cfg)
+            g.location = "saloon"
+            maguy = next(n for n in g.npcs if n["id"] == "maguy")
+            maguy["location"] = "saloon"
+            g.quests.start_quest("ep1_investigation")
+            self.assertTrue(g.objects["marie_door"]["is_locked"])
+
+            g.dialogue_system.start_dialogue(maguy)
+            ActionDispatcher.dialogue_step(g, phrase)
+            self.assertIn("ep1_maguy_briefed", g.knowledge, f"Failed for phrase: {phrase!r}")
+            self.assertEqual(g.quests.states["ep1_investigation"]["stage"], 1)
+            self.assertFalse(g.objects["marie_door"]["is_locked"])
+            self.assertTrue(g.objects["marie_door"]["is_open"])
+
+            ActionDispatcher.dialogue_step(g, "tschüss")
+            p = RuleBasedParser(g)
+            p.parse("gehe no")
+            self.assertEqual(g.location, "marie_room")
+
+    def test_disambiguation_strips_repeated_verb(self) -> None:
+        g = self._make_letter_disambiguation_game()
+        g.dialogue_system.start_dialogue(g.npcs[0])
+        ActionDispatcher.dialogue_step(g, "zeige brief")
+        self.assertIsNotNone(g.disambiguation)
+
+        ActionDispatcher.dialogue_step(g, "zeige Brief an Jérôme")
+        self.assertIsNone(g.disambiguation)
+        self.assertTrue(g.dialogue_active)
+        self.assertIn("showed_jerome_letter", g.knowledge)
+
+    def test_maupiti_ep1_unshadowed_keywords_and_dative(self) -> None:
+        from engine.story_loader import StoryLoader
+
+        cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep1_disappearance.config",
+            raise_on_error=True,
+        )
+        g = GameState(cfg)
+        g.add_knowledge("ep1_maguy_briefed")
+        g.add_knowledge("ep1_bob_told_disappearance")
+        g.add_knowledge("ep1_chris_heard_bob_anita")
+        # Give enough dollars so bob.bribe condition is active
+        g.objects["dollars"]["location"] = "inventory"
+        g.objects["dollars"]["count"] = 50
+
+        bob = next(n for n in g.npcs if n["id"] == "bob")
+        sue = next(n for n in g.npcs if n["id"] == "sue")
+        chris = next(n for n in g.npcs if n["id"] == "chris")
+        maguy = next(n for n in g.npcs if n["id"] == "maguy")
+
+        # bob + "lösegeld" -> hidden_extortion_letter, NOT bribe
+        bob["location"] = g.location
+        g.dialogue_system.start_dialogue(bob)
+        ActionDispatcher.dialogue_step(g, "Was stand beim Lösegeld?")
+        self.assertNotIn("ep1_bribed_bob", g.knowledge)
+        self.assertTrue(any("stillhalten und zahlen" in e["text"] for e in g.logs))
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+        # bob + "anita" -> hidden_anita (not shadowed by contradict_anita_visit)
+        g.logs.clear()
+        g.dialogue_system.start_dialogue(bob)
+        ActionDispatcher.dialogue_step(g, "Was wissen Sie über Anita?")
+        self.assertNotIn("ep1_bob_contradicted_anita", g.knowledge)
+        self.assertTrue(any("eigensinnig" in e["text"] or "Anita" in e["text"] for e in g.logs))
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+        # sue + "kapitän bob" -> hidden_bob (not shadowed by marie_yesterday)
+        sue["location"] = g.location
+        g.logs.clear()
+        g.dialogue_system.start_dialogue(sue)
+        ActionDispatcher.dialogue_step(g, "Was halten Sie von Kapitän Bob?")
+        self.assertNotIn("ep1_sue_bob_argument", g.knowledge)
+        self.assertTrue(any("besitzergreifend" in e["text"] for e in g.logs))
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+        # chris + "laderaum" -> hidden_bamboo (not shadowed by bruce_behavior)
+        chris["location"] = g.location
+        g.logs.clear()
+        g.dialogue_system.start_dialogue(chris)
+        ActionDispatcher.dialogue_step(g, "Was ist mit dem Laderaum?")
+        self.assertNotIn("ep1_chris_bruce_nervous", g.knowledge)
+        self.assertTrue(any("Luke" in e["text"] for e in g.logs))
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+        # maguy + "verschlossenen zimmer" (dative) -> lucie
+        maguy["location"] = g.location
+        g.dialogue_system.start_dialogue(maguy)
+        ActionDispatcher.dialogue_step(g, "Wer wohnt in dem verschlossenen Zimmer?")
+        self.assertIn("ep1_knows_lucie_left", g.knowledge)
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+    def test_maupiti_ep1_roy_concealed_name_during_breakin(self) -> None:
+        from engine.story_loader import StoryLoader
+
+        cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep1_disappearance.config",
+            raise_on_error=True,
+        )
+        g = GameState(cfg)
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        g.location = "marie_room"
+        roy["location"] = "saloon"
+
+        # Approaching without being identified -> masked name
+        g.add_knowledge("ep1_roy_approaching")
+        self.assertEqual(g.ai.get_display_name(roy), "Eine dunkle Gestalt")
+        g.logs.clear()
+        g.ai._broadcast_movement(roy, "saloon", "marie_room")
+        self.assertTrue(any("Eine dunkle Gestalt betritt den Bereich" in e["text"] for e in g.logs))
+        self.assertFalse(any("Roy betritt den Bereich" in e["text"] for e in g.logs))
+
+        # Hidden-spot look also masks Roy
+        g.hidden_in = "marie_bed"
+        roy["location"] = "marie_room"
+        g.logs.clear()
+        ExplorationHandler.look(g, [])
+        self.assertTrue(any("Eine dunkle Gestalt" in e["text"] for e in g.logs))
+        self.assertFalse(any("Roy" in e["text"] for e in g.logs))
+        g.hidden_in = None
+
+        # Fleeing after break-in without identification -> still masked
+        g.add_knowledge("ep1_roy_breakin_done")
+        self.assertEqual(g.ai.get_display_name(roy), "Eine dunkle Gestalt")
+
+        # Once arrived at pier -> normal name restored
+        roy["location"] = "pier"
+        self.assertEqual(g.ai.get_display_name(roy), "Roy")
+
+        # Once identified -> normal name even in marie_room
+        roy["location"] = "marie_room"
+        g.add_knowledge("ep1_roy_identified")
+        self.assertEqual(g.ai.get_display_name(roy), "Roy")
+
+    def test_hide_reflexive_pronoun_and_exit_synonyms(self) -> None:
+        from engine.story_loader import StoryLoader
+
+        cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep1_disappearance.config",
+            raise_on_error=True,
+        )
+        g = GameState(cfg)
+        g.location = "marie_room"
+        p = RuleBasedParser(g)
+
+        p.parse("verstecke dich unter Bett")
+        self.assertEqual(g.hidden_in, "marie_bed")
+
+        p.parse("herauskommen")
+        self.assertIsNone(g.hidden_in)
+
+        p.parse("verstecke dich unter Bett")
+        self.assertEqual(g.hidden_in, "marie_bed")
+
+        p.parse("verlasse versteck")
+        self.assertIsNone(g.hidden_in)
+
+    def test_maupiti_ep1_bob_accepts_follow_order_in_dialogue(self) -> None:
+        from engine.story_loader import StoryLoader
+
+        cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep1_disappearance.config",
+            raise_on_error=True,
+        )
+        g = GameState(cfg)
+        bob = next(n for n in g.npcs if n["id"] == "bob")
+        bob["location"] = g.location
+        g.add_knowledge("ep1_bob_contradicted")
+
+        g.dialogue_system.start_dialogue(bob)
+        ActionDispatcher.dialogue_step(g, "Komm mit, folge mir!")
+        self.assertEqual(bob.get("active_order", {}).get("type"), "follow")
+
 
 if __name__ == "__main__":
     unittest.main()

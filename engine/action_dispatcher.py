@@ -13,7 +13,7 @@ from engine.handlers.mechanics import MechanicsHandler
 from engine.handlers.orders import OrderHandler
 
 # NEU: Wir müssen AmbiguityError importieren
-from engine.resolver import AmbiguityError
+from engine.resolver import AmbiguityError, Resolver
 from engine.constants import ATTR_NAME
 from engine.strings import Texts
 
@@ -193,16 +193,43 @@ class ActionDispatcher:
             game.disambiguation = None
             return None
 
-        # Filtern der Kandidaten (exakte Treffer haben Vorrang vor Substrings)
+        # Falls der Spieler das Verb wiederholt (z. B. "zeige Brief an Jérôme"), Verb-Präfix entfernen
+        original_verb = state['verb']
+        original_handler = ActionDispatcher.COMMAND_MAP.get(original_verb)
+        verb_aliases: set[str] = {original_verb.lower()}
+        if original_handler is not None:
+            for key, func in ActionDispatcher.COMMAND_MAP.items():
+                if func is original_handler:
+                    verb_aliases.add(key.lower())
+        vocab_verbs = game.config.get('vocabulary', {}).get('verbs', {})
+        for syn in vocab_verbs.get(original_verb, []):
+            if isinstance(syn, str) and syn.strip():
+                verb_aliases.add(syn.strip().lower())
+        filter_parts = filter_text.split()
+        if len(filter_parts) >= 2 and filter_parts[0] in verb_aliases:
+            filter_text = " ".join(filter_parts[1:]).strip()
+
+        # Filtern der Kandidaten (exakte Treffer haben Vorrang vor Substrings; akzent-unempfindlich)
+        norm_filter = Resolver.normalize_term(filter_text)
         exact_matches = []
         substring_matches = []
         for cand in candidates:
             c_name = cand['name'].lower()
             c_aliases = [a.lower() for a in cand.get('aliases', [])]
-            if filter_text == c_name or filter_text in c_aliases:
+            norm_name = Resolver.normalize_term(cand['name'])
+            norm_aliases = [Resolver.normalize_term(a) for a in cand.get('aliases', [])]
+            if (
+                filter_text == c_name
+                or filter_text in c_aliases
+                or (norm_filter and (norm_filter == norm_name or norm_filter in norm_aliases))
+            ):
                 exact_matches.append(cand)
-            elif filter_text and (
-                filter_text in c_name or any(filter_text in a for a in c_aliases)
+            elif (
+                (filter_text and (filter_text in c_name or any(filter_text in a for a in c_aliases)))
+                or (
+                    norm_filter
+                    and (norm_filter in norm_name or any(norm_filter in a for a in norm_aliases))
+                )
             ):
                 substring_matches.append(cand)
         matches = exact_matches or substring_matches

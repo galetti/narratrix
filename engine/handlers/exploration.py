@@ -41,7 +41,9 @@ class ExplorationHandler:
         if game.hidden_in:
             return game.log('info', Texts.HIDE_ALREADY)
             
-        clean_args = Resolver.clean_args(args)
+        reflexive = {"dich", "mich", "sich"}
+        stripped_args = [w for w in args if w.lower() not in reflexive]
+        clean_args = Resolver.clean_args(stripped_args)
         try:
             target = Resolver.resolve_target(game, clean_args, location_filter=FILTER_ROOM, verb='hide')
             
@@ -83,7 +85,9 @@ class ExplorationHandler:
                 game.log('info', Texts.LOOK_HIDDEN_IN.format(container[ATTR_NAME]))
             
             # Eingeschränkter Blick in den Raum
-            visible_npcs = [n[ATTR_NAME] for n in game.npcs if n['location'] == game.location]
+            visible_npcs = [
+                game.ai.get_display_name(n) for n in game.npcs if n['location'] == game.location
+            ]
             if visible_npcs: 
                 game.log('character', Texts.HIDE_SEE_NPCS.format(', '.join(visible_npcs)))
             else: 

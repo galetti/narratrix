@@ -55,19 +55,40 @@ NPCS: list[NPCData] = [
                 },
                 "briefing": {
                     "label": "Was ist hier geschehen? Wobei brauchen Sie meine Hilfe?",
-                    "intent": "Ask Maguy what happened to Marie and how you can help investigate.",
+                    "intent": "Ask Maguy what happened to Marie, how you can help investigate, or ask for access/permission to enter Marie's room.",
                     "keywords": [
                         "was ist passiert",
                         "was ist geschehen",
                         "marie passiert",
                         "wobei helfen",
+                        "wie kann ich helfen",
                         "brauchen hilfe",
+                        "worum geht es",
+                        "was ist los",
+                        "maries zimmer",
                         "zimmerschluessel",
                         "zimmerschlüssel",
+                        "zimmertuer",
+                        "zimmertür",
+                        "schluessel",
+                        "schlüssel",
+                        "aufschliessen",
+                        "aufschließen",
+                        "oeffnen",
+                        "öffnen",
+                        "zugang",
+                        "zimmer",
+                        "tuer",
+                        "tür",
                         "geschehen",
                         "passiert",
                         "verschwinden",
                         "verschwunden",
+                        "erzaehlen",
+                        "erzählen",
+                        "ermitteln",
+                        "untersuchen",
+                        "helfen",
                         "hilfe",
                         "marie",
                     ],
@@ -94,7 +115,7 @@ NPCS: list[NPCData] = [
                 "lucie": {
                     "label": "Nach dem verschlossenen Zimmer fragen",
                     "intent": "Ask Maguy about the locked room next door (Lucie's room).",
-                    "keywords": ["verschlossene zimmer", "verschlossenes zimmer", "lucies zimmer", "nachbarzimmer", "lucie", "abgereist"],
+                    "keywords": ["verschlossene zimmer", "verschlossenes zimmer", "verschlossenen zimmer", "lucies zimmer", "nachbarzimmer", "lucie", "abgereist"],
                     "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
                     "text": "Das war Lucies Zimmer. Sie ist vor einigen Tagen abgereist, seitdem halte ich es verschlossen.",
                     "effect": {"type": "learn", "fact": "ep1_knows_lucie_left"},
@@ -494,7 +515,7 @@ NPCS: list[NPCData] = [
                 "bribe": {
                     "label": "Ihr ein paar Dollar zustecken",
                     "intent": "Offer Sue a cash bribe in exchange for information.",
-                    "keywords": ["bestechen", "bestechung", "schmiergeld", "dollar", "bezahlen", "geld"],
+                    "keywords": ["bestechen", "bestechung", "schmiergeld", "dollar geben", "dollar", "bezahlen", "geld anbieten", "geld geben"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -517,7 +538,7 @@ NPCS: list[NPCData] = [
                 "marie_yesterday": {
                     "label": "Was ist gestern zwischen Bob und Marie passiert?",
                     "intent": "Ask Sue what happened yesterday between Captain Bob and Marie.",
-                    "keywords": ["gestern passiert", "streit mit marie", "streit", "gestern", "eifersucht", "eifersuechtig", "eifersüchtig", "bob"],
+                    "keywords": ["gestern passiert", "streit mit marie", "streit zwischen bob", "bob und marie", "bobs streit", "streit", "gestern", "eifersucht", "eifersuechtig", "eifersüchtig"],
                     "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
                     "text": (
                         "Bob und Marie hatten gestern einen heftigen Streit! "
@@ -772,7 +793,7 @@ NPCS: list[NPCData] = [
                 "bribe": {
                     "label": "Ihm ein paar Dollar zustecken",
                     "intent": "Offer Captain Bob a cash bribe for candid information.",
-                    "keywords": ["bestechen", "bestechung", "schmiergeld", "dollar", "bezahlen", "geld"],
+                    "keywords": ["bestechen", "bestechung", "schmiergeld", "dollar geben", "dollar", "bezahlen", "geld anbieten", "geld geben"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -825,7 +846,7 @@ NPCS: list[NPCData] = [
                 "contradict_anita_visit": {
                     "label": "Konfrontieren: Chris hat Sie abends in Anitas Zimmer gehört!",
                     "intent": "Confront Bob with Chris overhearing him inside Anita's room in the evening.",
-                    "keywords": ["anitas zimmer", "chris hat gehoert", "chris hat gehört", "klirrendes glas", "bei anita", "anita"],
+                    "keywords": ["anitas zimmer", "besuch bei anita", "chris hat gehoert", "chris hat gehört", "klirrendes glas", "bei anita"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -1070,7 +1091,7 @@ NPCS: list[NPCData] = [
                 "bruce_behavior": {
                     "label": "Nach Bruce und der Bamboo fragen",
                     "intent": "Ask Chris about Captain Bruce's strange behavior and the Bamboo.",
-                    "keywords": ["kapitaen bruce", "kapitän bruce", "laderaum", "bruce", "bamboo", "schiff"],
+                    "keywords": ["kapitaen bruce", "kapitän bruce", "bruce verhalten", "was ist mit bruce", "bruce", "schiff"],
                     "text": "Unser Laderaum ist beschädigt, und Bruce ist völlig am Ende. Irgendetwas stimmt hier nicht.",
                     "effect": {"type": "learn", "fact": "ep1_chris_bruce_nervous"},
                 },
@@ -1279,7 +1300,22 @@ NPCS: list[NPCData] = [
                 },
                 "target": "marie_room",
                 "priority": 100,
-            }
+                "concealed_name": "Eine dunkle Gestalt",
+            },
+            {
+                "id": "ep1_roy_flee_concealed",
+                "condition": {
+                    "type": "all",
+                    "conditions": [
+                        {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                        {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
+                        {"type": "npc_location", "npc": "roy", "location": "pier", "not": True},
+                    ],
+                },
+                "target": "pier",
+                "priority": 90,
+                "concealed_name": "Eine dunkle Gestalt",
+            },
         ],
         "dialogue": {
             "default": {
@@ -1491,7 +1527,7 @@ NPCS: list[NPCData] = [
                 "bribe": {
                     "label": "Ihr ein paar Dollar zustecken",
                     "intent": "Offer Anita a cash bribe for insider rumors.",
-                    "keywords": ["bestechen", "bestechung", "schmiergeld", "dollar", "bezahlen", "geld"],
+                    "keywords": ["bestechen", "bestechung", "schmiergeld", "dollar geben", "dollar", "bezahlen", "geld anbieten", "geld geben"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -1514,7 +1550,7 @@ NPCS: list[NPCData] = [
                 "bribe_smuggling_bonus": {
                     "label": "Nach den Hintergründen der Schmuggel-Notizen fragen",
                     "intent": "Ask bribed Anita about the background of the smuggling notes you found.",
-                    "keywords": ["schmuggel-notizen", "hintergruende", "hintergründe", "schmuggel", "fracht", "notizen", "zettel", "flugblatt"],
+                    "keywords": ["schmuggel-notizen", "warum schmuggel", "hintergruende", "hintergründe", "hintergrund", "fracht", "notizen", "flugblatt"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -1724,7 +1760,7 @@ NPCS: list[NPCData] = [
                 "bribe": {
                     "label": "Ihm ein paar Dollar zustecken",
                     "intent": "Offer First Officer Anton a cash bribe.",
-                    "keywords": ["bestechen", "bestechung", "schmiergeld", "dollar", "bezahlen", "geld"],
+                    "keywords": ["bestechen", "bestechung", "schmiergeld", "dollar geben", "dollar", "bezahlen", "geld anbieten", "geld geben"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -2110,7 +2146,7 @@ NPCS: list[NPCData] = [
                 "bribe": {
                     "label": "Ihm ein paar Dollar zustecken",
                     "intent": "Offer old fisherman Juste a cash bribe.",
-                    "keywords": ["bestechen", "bestechung", "schmiergeld", "dollar", "bezahlen", "geld"],
+                    "keywords": ["bestechen", "bestechung", "schmiergeld", "dollar geben", "dollar", "bezahlen", "geld anbieten", "geld geben"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -2168,7 +2204,7 @@ NPCS: list[NPCData] = [
                 "bribe_wig_bonus": {
                     "label": "Nach Ihrem Schweigegeld noch einmal wegen der Perücke nachhaken",
                     "intent": "Press bribed Juste again for the truth about the wig in his net.",
-                    "keywords": ["schweigegeld", "wahrheit ueber peruecke", "wahrheit über perücke", "nachhaken", "verbrannt", "algen"],
+                    "keywords": ["schweigegeld", "wahrheit ueber peruecke", "wahrheit über perücke", "nachhaken", "algen"],
                     "condition": {
                         "type": "all",
                         "conditions": [

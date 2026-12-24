@@ -289,6 +289,29 @@ class InventoryHandler:
         except ResolutionError as e: game.log('error', str(e))
 
     @staticmethod
+    def _split_item_and_npc_args(game: GameState, args: list[str]) -> tuple[list[str], list[str]]:
+        separators = ("an", "to", "dem", "der")
+        sep_indices = [i for i, w in enumerate(args) if w.lower() in separators]
+
+        for idx in reversed(sep_indices):
+            left = args[:idx]
+            right = args[idx + 1 :]
+            if left and right and Resolver.find_mentioned_npc(game, right) is not None:
+                return left, right
+
+        if game.dialogue_active and game.dialogue_partner is not None:
+            if len(args) >= 2 and Resolver.find_mentioned_npc(game, [args[-1]]) is not None:
+                return args[:-1], [args[-1]]
+            return list(args), []
+
+        if sep_indices:
+            idx = sep_indices[-1]
+            return args[:idx], args[idx + 1 :]
+        if len(args) >= 2:
+            return args[:-1], [args[-1]]
+        return [], []
+
+    @staticmethod
     def give(game: GameState, args: list[str]) -> None:
         npc: NPCData | None = None
         reaction_entry: DialogueOptionData | None = None
@@ -302,16 +325,10 @@ class InventoryHandler:
                 game.log('error', Texts.GIVE_MISSING_ARGS)
                 return
 
-            separators = ["an", "to", "dem", "der"]
-            sep_indices = [i for i, w in enumerate(args) if w.lower() in separators]
-
-            if sep_indices:
-                idx = sep_indices[0]
-                item_words = args[:idx]
-                npc_words = args[idx + 1 :]
-            else:
-                item_words = args[:-1]
-                npc_words = [args[-1]]
+            item_words, npc_words = InventoryHandler._split_item_and_npc_args(game, args)
+            if not item_words:
+                game.log('error', Texts.GIVE_MISSING_ARGS)
+                return
 
             try:
                 try:
@@ -332,7 +349,10 @@ class InventoryHandler:
                         raise
                 if not item:
                     return
-                npc = Resolver.find_mentioned_npc(game, npc_words)
+                if npc_words:
+                    npc = Resolver.find_mentioned_npc(game, npc_words)
+                elif game.dialogue_active and game.dialogue_partner is not None:
+                    npc = game.dialogue_partner
                 if not npc:
                     game.log('error', Texts.GIVE_NPC_NOT_HERE)
                     return
@@ -448,25 +468,8 @@ class InventoryHandler:
                 game.log('error', Texts.SHOW_MISSING_ARGS)
                 return
 
-            separators = ["an", "to", "dem", "der"]
-            sep_indices = [i for i, w in enumerate(args) if w.lower() in separators]
-            if sep_indices:
-                idx = sep_indices[0]
-                item_words = args[:idx]
-                npc_words = args[idx + 1 :]
-            elif game.dialogue_active and game.dialogue_partner is not None:
-                # Could be "zeige <item>" inside dialogue or "zeige <item> <npc>"
-                maybe_npc = Resolver.find_mentioned_npc(game, [args[-1]]) if len(args) >= 2 else None
-                if maybe_npc is not None:
-                    item_words = args[:-1]
-                    npc_words = [args[-1]]
-                else:
-                    item_words = list(args)
-                    npc_words = []
-            elif len(args) >= 2:
-                item_words = args[:-1]
-                npc_words = [args[-1]]
-            else:
+            item_words, npc_words = InventoryHandler._split_item_and_npc_args(game, args)
+            if not item_words:
                 game.log('error', Texts.SHOW_MISSING_ARGS)
                 return
 

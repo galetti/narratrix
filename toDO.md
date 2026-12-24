@@ -15,6 +15,21 @@
   - **Fischkutter Bamboo (2):** `maupiti_bruce_cabin.png`, `maupiti_chris_cabin.png`.
 - [x] **Abschluss-Verifikation:** Visuelle Stichprobe, Format-/Transparenz-Check aller 36 PNGs (`27×` `256×192` `Format24bppRgb`, `9×` `256×256` `Format32bppArgb` mit `cornerAlpha=0`), Headless-`AssetLoader`-Test (`36/36` geladen), `python -m tools.validator --all` sowie `SDL_VIDEODRIVER=dummy python -m unittest discover tests` (`162 tests OK`).
 
+### 2. Offene Audit-Befunde (Playtester & NPC-Audit)
+- [ ] **Privaträume & Schlüssel-Verstecke ab Start absichern (Design-Entscheidung):** `bob_cabin`, `maguy_room`, `anita_room` und `sue_room` stehen ab Turn 2–8 offen (Sequence Break auf *Bobs Notgroschen*, *Briefe der 'Lady in Black'*, *Schlüssel zu Lucies Zimmer*, *Alter Eisenschlüssel*). Entweder Türen sperren oder per `owner`/`private`-Beobachtungslogik/Wissensbedingung absichern.
+- [ ] **Timing & Pacing von `ep1_roy_breakin` (`start_approach`):** Feuert derzeit mitten im Dialog mit Bob; Roy erreicht `marie_room` nach ~4 Turns. Optionalen Vorlauf/Puffer prüfen, damit Spieler nicht unvorbereitet beim Betreten abgefangen werden.
+- [ ] **LLM-Router-`intent`s, `knowledge`-Grounding & restliche Keyword-Kanten (`ep1_disappearance/npcs.py`):**
+  - 4 deutsche `intent`-Texte (`maguy.show_pirates_book`, `anita.show_garden_paper`, `bob.show_bob_letter`, `bruce.show_bullet`) an den englischen Standard angleichen.
+  - Englische `intent`-Beschreibungen für wichtige `hidden: True`-Topics (und ggf. kompaktes `knowledge`-Feld mit unveränderlichen Eckdaten pro NPC) ergänzen.
+  - Identische `_after`-`label`s differenzieren (`maguy`, `sue`, `bob`, `anton`).
+  - Restliche punktuelle P→H-Überlappungen und fehlende Alltags-Fallbacks nachschärfen (z. B. Maguy nach Briefing *„Was ist mit Marie passiert?“*, Bob *„Wo warst du gestern Abend?“*, Chris *„Was weißt du über den Einbruch?“*, `maguy.briefing` `"zimmer"` vs. `"anitas zimmer"`, `juste.confront_wig` `"nordstrand"`/`"netz"`).
+- [ ] **Text-, Grammatik- & Status-Polish:**
+  - Doppeltes Sprecher-Präfix bei Bobs Reaktion auf `Briefe der 'Lady in Black'` (`Bob: "Bob weicht deinem Blick aus …"`).
+  - Wiederkehrende Start-Begrüßung bei Maguy auch nach Briefing/Einbruch durch `state`-/`condition`-abhängige Begrüßung ersetzen.
+  - `[VERSCHLOSSEN]` vs. nur geschlossen bei unverschlossenen Containern in `schaue` (z. B. `Wandschrank` in `jerome_cabin`).
+  - Artikel-/Genus-Glitches: *„Auf dem Fensterbank“* (`sue_windowsill`), *„Auf dem Maries Kommode“* (`marie_dresser`), fehlender Artikel bei `SHOW_NO_REACTION` (*„wirft einen Blick auf Brief an Jérôme“*).
+  - `stehe auf` im Stehen (besseres Feedback statt *„Funktion steht nicht zur Verfügung“*) sowie Stage-0-Ziel *„an Deck“* vs. direkter Ausgang `corridor` → `pier`.
+
 ---
 
 ## Maupiti Folge-Episoden (Episode 2 & 3)

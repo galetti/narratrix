@@ -276,6 +276,7 @@ class NPCOverrideData(TypedDict, total=False):
     condition: ConditionSpec
     target: str
     priority: float
+    concealed_name: str
 
 
 class NPCData(TypedDict, total=False):
@@ -738,6 +739,12 @@ def _validate_npc_autonomy(
                 _require(
                     isinstance(prio, (int, float)) and not isinstance(prio, bool),
                     f"{ctx}: 'priority' muss eine Zahl sein.",
+                )
+            if "concealed_name" in entry:
+                cname = entry["concealed_name"]
+                _require(
+                    isinstance(cname, str) and bool(cname.strip()),
+                    f"{ctx}: 'concealed_name' muss ein nicht-leerer String sein.",
                 )
 
 

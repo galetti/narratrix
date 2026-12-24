@@ -270,7 +270,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `alive` / `incapacitated` | `bool` | Runtime or state lifecycle flags (`True`/`False`). When `alive is False` or `incapacitated is True`, AI movement pauses, `talk`/`give`/`order` refuse interaction, and `alive: False` hides the NPC from room presence. |
 | `waypoints` | `list[str]` | Room IDs for `"guard"` patrol. |
 | `schedule` | `list[dict]` | Weighted activity zones & mandatory appointments (`rooms` / `target`, `start_time`/`end_time` in minutes OR `"from"`/`"to"` as `"HH:MM"` strings, `condition`, `stay_minutes`, `mandatory`, `priority`). |
-| `overrides` | `list[dict]` | Condition-triggered mandatory overrides (`condition`, `target`, `priority`) that take precedence over schedules and reactive AI. |
+| `overrides` | `list[dict]` | Condition-triggered mandatory overrides (`condition`, `target`, `priority`, optional `concealed_name`) that take precedence over schedules and reactive AI. `concealed_name` masks the NPC's name in room movement broadcasts and hidden-spot sightlines while the override is active. |
 | `remote_comms` | `bool` | If `True` (with `location: LOC_VOID`), NPC is reachable via `talk` from anywhere without appearing in physical room NPC lists. |
 | `personality` | `str` | English character description for LLM dialogue grounding. For onboard AIs/robots, phrase as a telemetry/operations interface (avoid phrasing that triggers `"As an AI..."` refusals). |
 | `img` | `str` | Portrait image key (must be a PNG with transparent background). |

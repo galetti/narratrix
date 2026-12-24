@@ -17,7 +17,8 @@ Prüfe die `npcs.py` (und zugehörige Events) eines Moduls auf sauberes LLM-Grou
 
 2. **Dialogbäume, Freeform-Kompatibilität & Fallbacks prüfen**
    - Besitzt jeder ansprechbare NPC sinnvolle deterministische Fallbacks (wenn kein LLM verfügbar ist oder eine Antwort verworfen wird)?
-   - Funktionieren `give`-/`show_item`-Reaktionen, Themen-Keywords, `intent`-Beschreibungen (für `dialogue_mode: "freeform"`/`"hybrid"` ohne ungewollte Keyword-Kollisionen) und Quest-Auslöser (`set_npc_state`, `quest_update`, `learn`)?
+   - Funktionieren `give`-/`show_item`-Reaktionen, Themen-Keywords, **englische** `intent`-Beschreibungen (für `dialogue_mode: "freeform"`/`"hybrid"` inkl. kritischer `hidden: True`-Topics) und Quest-Auslöser (`set_npc_state`, `quest_update`, `learn`)?
+   - Prüfe gezielt auf **Primär-→`hidden`-Keyword-Verschattungen** im `freeform`-Modus (primäre Topics gewinnen immer vor `hidden: True`) sowie auf gefährliche kurze Substrings bei `transaction`-Topics (z. B. `"geld"` in `bribe`, das `"lösegeld"`/`"schweigegeld"` abfängt).
    - Haben Besitzer privater Räume/Verstecke stimmige `caught_stealing`/`caught_snooping`-Reaktionen?
 
 3. **Autonomie (`schedule`, `overrides`, Lebenszyklus) & Befehle (`orders`) prüfen**

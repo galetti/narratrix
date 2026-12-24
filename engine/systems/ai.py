@@ -508,9 +508,31 @@ class AISystem:
                 pending_stay = max(0, int(npc.pop('_pending_stay', 0)))  # type: ignore[misc]
                 npc['stay_until'] = self.game.time + pending_stay
 
+    def get_display_name(self, npc: NPCData) -> str:
+        """Gibt den Anzeigenamen zurück (respektiert concealed_name auf aktiven Overrides)."""
+        overrides = npc.get('overrides')
+        if isinstance(overrides, list) and overrides:
+            best_name: str | None = None
+            best_priority = float('-inf')
+            for entry in overrides:
+                if not isinstance(entry, dict):
+                    continue
+                cname = entry.get('concealed_name')
+                if not isinstance(cname, str) or not cname.strip():
+                    continue
+                if not self._is_schedule_entry_active(entry):
+                    continue
+                prio = float(entry.get('priority', 50.0))
+                if best_name is None or prio > best_priority:
+                    best_name = cname.strip()
+                    best_priority = prio
+            if best_name is not None:
+                return best_name
+        return str(npc[ATTR_NAME])
+
     def _broadcast_movement(self, npc: NPCData, old_room: str, new_room: str) -> None:
         player_loc = self.game.location
-        npc_name = npc[ATTR_NAME]
+        npc_name = self.get_display_name(npc)
 
         if player_loc == old_room:
             direction = self._get_exit_direction(old_room, new_room)

@@ -68,6 +68,7 @@ class Resolver:
             ("è", "e"),
             ("ê", "e"),
             ("à", "a"),
+            ("ô", "o"),
         ):
             cleaned = cleaned.replace(src, dst)
         return " ".join(cleaned.split())
@@ -138,6 +139,7 @@ class Resolver:
         effective_words = Resolver.clean_args(search_words) or search_words
 
         # 1. Schneller Pfad: Lokale Suche OHNE Autokorrektur
+        raw_query = Resolver.normalize_term(" ".join(search_words))
         search_query = Resolver.normalize_term(" ".join(effective_words))
         candidates = Resolver._collect_candidates(game, location_filter)
         
@@ -149,8 +151,13 @@ class Resolver:
             cand_name = Resolver.normalize_term(cand[ATTR_NAME])
             cand_aliases = [Resolver.normalize_term(a) for a in cand.get(ATTR_ALIASES, [])]
             
-            # Priorität: Exakter Match
-            if search_query == cand_name or search_query in cand_aliases:
+            # Priorität: Exakter Match (mit oder ohne Stoppwörter wie 'an'/'der')
+            if (
+                raw_query == cand_name
+                or raw_query in cand_aliases
+                or search_query == cand_name
+                or search_query in cand_aliases
+            ):
                 if cand not in exact_matches: exact_matches.append(cand)
             # Sekundär: Substring Match (nur wenn wir noch keine exakten Matches haben oder sammeln wollen)
             elif search_query in cand_name or any(search_query in a for a in cand_aliases):

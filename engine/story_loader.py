@@ -354,7 +354,7 @@ class StoryLoader:
                 "inventory": ["i", "inv", "tasche", "rucksack", "ausrüstung", "inventar"],
                 "look": ["schau", "l", "x", "untersuche", "betrachte", "scan", "status", "ansehen"],
                 "read": ["lies", "lese", "lesen", "read"],
-                "move": ["gehe", "go", "lauf", "schwebe", "wandere", "steig", "bewege", "betrete", "betreten"],
+                "move": ["gehe", "go", "lauf", "schwebe", "wandere", "steig", "bewege", "betrete", "betreten", "verlasse", "verlassen"],
                 "take": ["nimm", "greif", "einstecken", "sammle", "aufheben", "nehmen", "fange", "fangen", "auffangen", "einfangen", "catch", "capture", "ziehe", "ziehen", "pull", "hebe", "heben"],
                 "drop": ["drop", "fallenlassen", "abwerfen", "hinlegen", "ablegen", "entferne", "lass"],
                 "put": ["put", "legen", "lege", "stecken", "tun", "platziere", "stell", "packe", "stellen", "stelle"],
@@ -393,7 +393,7 @@ class StoryLoader:
                 "northwest": ["nw", "nordwest", "nordwesten"],
                 "southeast": ["se", "so", "südost", "südosten"],
                 "southwest": ["sw", "südwest", "südwesten"],
-                "out": ["raus", "draußen", "hinaus"],
+                "out": ["raus", "draußen", "hinaus", "heraus", "herauskommen", "rauskommen"],
             },
             "skip_words": [
                 "der",

@@ -91,6 +91,7 @@ class DialogueSystem:
         self.game.log('event', Texts.DIALOGUE_ENDED.format(suffix=suffix))
         self.game.dialogue_active = False
         self.game.dialogue_partner = None
+        self.game.disambiguation = None
         self._conversation_history.clear()
         self.game.events.update()
         self.game.trees.update()
