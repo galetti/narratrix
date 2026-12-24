@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import difflib
+import re
 from typing import TYPE_CHECKING
 
 from engine.action_dispatcher import ActionDispatcher
@@ -19,8 +20,9 @@ class RuleBasedParser:
         if text == "?":
             ActionDispatcher.dispatch(self.game, "help", [])
             return
-        # Einfache Bereinigung von Satzzeichen
-        for char in ".,!?;:": text = text.replace(char, "")
+        # Einfache Bereinigung von Satzzeichen (Doppelpunkte zwischen Ziffern wie 13:00 erhalten)
+        text = re.sub(r"(?<!\d):|:(?!\d)", "", text)
+        for char in ".,!?;": text = text.replace(char, "")
         words = text.split()
         
         if not words: return

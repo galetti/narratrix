@@ -61,7 +61,10 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                 "on_enter": {
                     "message": (
                         "Du hältst das Piratenbuch wieder in den Händen – und damit den Beweis, dass Roy dich in "
-                        "Maries Zimmer niedergeschlagen hat! Mit einbrechender Dämmerung kehrst du zu Maguys Salon zurück."
+                        "Maries Zimmer niedergeschlagen hat! Beim Durchblättern fällt dir auf einer der letzten "
+                        "Seiten eine mit Bleistift unterstrichene Notiz über einen Brunnen, einen Gezeitenteich "
+                        "und die Worte „Drei Tote wiegen zwei Tote“ ins Auge. Mit einbrechender Nacht kehrst du "
+                        "zu Maguys Salon zurück."
                     ),
                     "effects": [
                         {"type": "learn", "fact": "ep1_roy_identified"},

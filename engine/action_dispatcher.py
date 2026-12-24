@@ -29,6 +29,7 @@ class ActionDispatcher:
     LOCK_FREE_HANDLERS: frozenset[HandlerFunc] = frozenset({
         DialogueHandler.talk,
         InventoryHandler.give,
+        InventoryHandler.show,
     })
 
     COMMAND_MAP: dict[str, HandlerFunc] = {
@@ -42,6 +43,7 @@ class ActionDispatcher:
         'take': InventoryHandler.take, 'get': InventoryHandler.take, 'nimm': InventoryHandler.take, 'fange': InventoryHandler.take, 'catch': InventoryHandler.take,
         'drop': InventoryHandler.drop,
         'give': InventoryHandler.give, 'gib': InventoryHandler.give,
+        'show': InventoryHandler.show, 'zeige': InventoryHandler.show, 'zeig': InventoryHandler.show,
         'inv': InventoryHandler.inventory, 'i': InventoryHandler.inventory, 'inventory': InventoryHandler.inventory,
         
         # Mechanics
@@ -72,7 +74,9 @@ class ActionDispatcher:
         'oracle': SystemHandler.oracle, 'orakel': SystemHandler.oracle, 'hack': SystemHandler.oracle,
         'map': SystemHandler.map, 'karte': SystemHandler.map,
         'help': SystemHandler.help,
-        'journal': SystemHandler.journal, 'logbuch': SystemHandler.journal, 'aufgaben': SystemHandler.journal 
+        'journal': SystemHandler.journal, 'logbuch': SystemHandler.journal, 'aufgaben': SystemHandler.journal,
+        'notes': SystemHandler.notes, 'notizen': SystemHandler.notes, 'notizbuch': SystemHandler.notes,
+        'hinweise': SystemHandler.notes, 'spuren': SystemHandler.notes, 'clues': SystemHandler.notes,
     }
 
     @staticmethod

@@ -259,17 +259,182 @@ class CommonHandler:
                 )
             else:
                 weight = CommonHandler.get_scale_measured_weight(game, scale_id)
-                game.log(
-                    "info",
-                    Texts.SCALE_DISPLAY_UPDATE.format(scale=scale[ATTR_NAME], weight=weight),
+                custom_fmt = scale.get("scale_display_fmt")
+                if isinstance(custom_fmt, str) and custom_fmt:
+                    try:
+                        msg = custom_fmt.format(scale=scale[ATTR_NAME], weight=weight)
+                    except (KeyError, ValueError, IndexError):
+                        msg = Texts.SCALE_DISPLAY_UPDATE.format(scale=scale[ATTR_NAME], weight=weight)
+                else:
+                    msg = Texts.SCALE_DISPLAY_UPDATE.format(scale=scale[ATTR_NAME], weight=weight)
+                game.log("info", msg)
+
+    @staticmethod
+    def is_npc_active(npc: dict[str, Any]) -> bool:
+        """Prüft, ob ein NPC aktiv (weder tot noch handlungsunfähig) ist."""
+        return npc.get("alive", True) is not False and not bool(npc.get("incapacitated", False))
+
+    @staticmethod
+    def check_observed_action(
+        game: GameState,
+        target: dict[str, Any],
+        action: str,
+        *,
+        silent: bool = False,
+    ) -> bool:
+        """Prüft Besitz-/Beobachtungsschutz; löst bei Zeugen oder Besitzer Konfrontation aus."""
+        if not isinstance(target, dict) or CommonHandler.is_held_by_player(game, target):
+            return True
+        if target.get("linked_exit") and target.get("private") is not True:
+            return True
+        if target.get("private") is False:
+            return True
+
+        chain: list[dict[str, Any]] = []
+        visited: set[int] = set()
+        curr: dict[str, Any] | None = target
+        while isinstance(curr, dict) and id(curr) not in visited:
+            visited.add(id(curr))
+            chain.append(curr)
+            loc = curr.get("location")
+            if isinstance(loc, str) and loc in game.objects:
+                curr = game.objects[loc]
+            else:
+                break
+        current_room = game.rooms.get(game.location)
+        if isinstance(current_room, dict):
+            chain.append(current_room)
+
+        owner: str | None = None
+        is_private = False
+        restricted_actions: set[str] | None = None
+        allow_cond: Any = None
+        for node in chain:
+            if owner is None and isinstance(node.get("owner"), str) and node["owner"].strip():
+                owner = node["owner"].strip()
+            if node.get("private") is True:
+                is_private = True
+            if restricted_actions is None and isinstance(node.get("restricted_actions"), list):
+                restricted_actions = {str(a) for a in node["restricted_actions"]}
+            if allow_cond is None and node.get("allow_when_observed_if") is not None:
+                allow_cond = node["allow_when_observed_if"]
+
+        if owner:
+            is_private = True
+        if not is_private:
+            return True
+
+        active_restrictions = (
+            restricted_actions if restricted_actions is not None else {"take", "open", "break"}
+        )
+        if action not in active_restrictions:
+            return True
+
+        if allow_cond is not None and game.events.evaluate_condition(allow_cond):
+            return True
+
+        witnesses = [
+            npc
+            for npc in game.npcs
+            if npc.get("location") == game.location
+            and not npc.get("remote_comms", False)
+            and CommonHandler.is_npc_active(npc)
+        ]
+        if not witnesses:
+            return True
+        if silent:
+            return False
+
+        def _pick_field(key: str) -> Any:
+            for node in chain:
+                if key in node and node[key] is not None:
+                    return node[key]
+            return None
+
+        def _format_msg(template: str, npc_name: str) -> str:
+            try:
+                return template.format(
+                    npc=npc_name,
+                    target=target.get(ATTR_NAME, "?"),
+                    owner=owner or "",
                 )
+            except (KeyError, ValueError, IndexError):
+                return template
+
+        owner_npc = next((npc for npc in witnesses if owner and npc.get(ATTR_ID) == owner), None)
+        if owner_npc is not None:
+            owner_name = str(owner_npc.get(ATTR_NAME, owner))
+            reaction_key = "caught_stealing" if action == "take" else "caught_snooping"
+            reaction = game.dialogue_system.get_special_reaction(owner_npc, reaction_key)
+            if reaction is None and reaction_key != "caught_stealing":
+                reaction = game.dialogue_system.get_special_reaction(owner_npc, "caught_stealing")
+
+            if reaction is not None:
+                raw_text = (
+                    reaction.get("text", "")
+                    if isinstance(reaction, dict)
+                    else str(reaction)
+                )
+                if raw_text:
+                    game.log(
+                        "character",
+                        Texts.DIALOGUE_LINE.format(
+                            npc=owner_name, text=_format_msg(str(raw_text), owner_name)
+                        ),
+                    )
+                if isinstance(reaction, dict):
+                    r_effects = reaction.get("effects", reaction.get("effect"))
+                    if r_effects:
+                        game.effects.process(r_effects, context_npc=owner_npc)
+            else:
+                custom_msg = _pick_field("owner_caught_msg")
+                default_map = {
+                    "take": Texts.WITNESS_OWNER_CAUGHT_TAKE,
+                    "open": Texts.WITNESS_OWNER_CAUGHT_OPEN,
+                    "break": Texts.WITNESS_OWNER_CAUGHT_BREAK,
+                }
+                template = (
+                    str(custom_msg)
+                    if isinstance(custom_msg, str) and custom_msg
+                    else default_map.get(action, Texts.WITNESS_OWNER_CAUGHT_GENERIC)
+                )
+                log_type = "alarm" if action == "break" else "character"
+                game.log(log_type, _format_msg(template, owner_name))
+
+            on_owner_caught = _pick_field("on_owner_caught")
+            if on_owner_caught:
+                game.effects.process(on_owner_caught, context_npc=owner_npc)
+            game.events.update()
+            game.trees.update()
+            return False
+
+        witness = witnesses[0]
+        witness_name = str(witness.get(ATTR_NAME, "?"))
+        custom_witness_msg = _pick_field("witness_block_msg")
+        default_witness_map = {
+            "take": Texts.WITNESS_BLOCK_TAKE,
+            "open": Texts.WITNESS_BLOCK_OPEN,
+            "break": Texts.WITNESS_BLOCK_BREAK,
+        }
+        w_template = (
+            str(custom_witness_msg)
+            if isinstance(custom_witness_msg, str) and custom_witness_msg
+            else default_witness_map.get(action, Texts.WITNESS_BLOCK_GENERIC)
+        )
+        game.log("info", _format_msg(w_template, witness_name))
+        on_witness_caught = _pick_field("on_witness_caught")
+        if on_witness_caught:
+            game.effects.process(on_witness_caught, context_npc=witness)
+        game.events.update()
+        game.trees.update()
+        return False
 
     @staticmethod
     def format_visible_npcs(game: GameState, room_id: str) -> list[str]:
         """Ermittelt und formatiert anwesende NPCs im Raum inklusive Höhenangaben."""
         visible_npcs: list[str] = []
         for npc in game.npcs:
-            if npc.get("location") != room_id:
+            if npc.get("location") != room_id or npc.get("alive") is False:
                 continue
             npc_level = int(npc.get("level", 0))
             npc_label = npc[ATTR_NAME]

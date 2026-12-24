@@ -43,6 +43,7 @@ class SpacyParser:
         "tragen": "take", "behalten": "take", "fangen": "take", "auffangen": "take", "einfangen": "take", "catch": "take", "capture": "take",
         "ablegen": "drop", "fallenlassen": "drop", "hinlegen": "drop", "wegwerfen": "drop", "lassen": "drop",
         "geben": "give", "reichen": "give", "schenken": "give", "überreichen": "give", "händigen": "give",
+        "zeigen": "show", "zeig": "show", "zeige": "show", "präsentieren": "show",
         
         # Mechanics
         "benutzen": "use", "verwenden": "use", "kombinieren": "use", "anwenden": "use", "nutzen": "use",
@@ -67,6 +68,7 @@ class SpacyParser:
         "hilfe": "help", "helfen": "help",
         "inventar": "inv", "tasche": "inv", "rucksack": "inv",
         "journal": "journal", "logbuch": "journal", "aufgaben": "journal",
+        "notizen": "notes", "notizbuch": "notes", "hinweise": "notes", "spuren": "notes", "notes": "notes",
         "karte": "map", "plan": "map", "radar": "map",
     }
 

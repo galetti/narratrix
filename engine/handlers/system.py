@@ -165,6 +165,9 @@ class SystemHandler:
     @staticmethod
     def oracle(game: GameState, args: list[str]) -> None:
         """Debug / Story Helper Tool: Zeigt interne Zustände an."""
+        if game.config.get("settings", {}).get("allow_oracle", True) is False:
+            game.log('info', Texts.ORACLE_DISABLED)
+            return
         game.log('info', Texts.ORACLE_HEADER)
         game.log('info', Texts.ORACLE_TIME_STABILITY.format(time=game.time, stability=game.stability))
         
@@ -209,7 +212,8 @@ class SystemHandler:
     @staticmethod
     def map(game: GameState, args: list[str]) -> None:
         """Zeigt eine dynamisch generierte Karte der besuchten Räume."""
-        game.log('info', Texts.MAP_HEADER)
+        header = game.config.get("settings", {}).get("map_header") or Texts.MAP_HEADER
+        game.log('info', str(header))
         visited_ids = [r_id for r_id, r in game.rooms.items() if r.get('visited')]
         
         if not visited_ids:
@@ -291,3 +295,48 @@ class SystemHandler:
             game.log('info', Texts.JOURNAL_FAILED_TITLE)
             for title in failed:
                 game.log('error', f"[!] {title}")
+
+    @staticmethod
+    def notes(game: GameState, args: list[str]) -> None:
+        """Zeigt gesammelte Ermittlungsnotizen, aktive Ziele und Beweisstücke."""
+        game.log('event', Texts.NOTES_HEADER)
+        has_content = False
+
+        active = game.quests.get_active_quests()
+        if active:
+            has_content = True
+            game.log('info', Texts.JOURNAL_ACTIVE_TITLE)
+            for q in active:
+                game.log('success', f"[*] {q['title']}")
+                stage_desc = q.get('stage_desc', "")
+                if stage_desc:
+                    game.log('story', f"    > {stage_desc}")
+
+        notes_map = game.config.get("knowledge_notes", {})
+        learned_leads: list[str] = []
+        if isinstance(notes_map, dict):
+            for fact_id, text in notes_map.items():
+                if fact_id in game.knowledge and isinstance(text, str) and text.strip():
+                    learned_leads.append(text.strip())
+        if learned_leads:
+            has_content = True
+            game.log('info', Texts.NOTES_LEADS_TITLE)
+            for lead in learned_leads:
+                game.log('story', f"- {lead}")
+
+        evidence = [
+            str(obj.get(ATTR_NAME, obj.get("id", "?")))
+            for obj in game.objects.values()
+            if obj.get("location") == "inventory" and not obj.get("is_resource")
+        ]
+        if evidence:
+            has_content = True
+            game.log('info', Texts.NOTES_EVIDENCE_TITLE)
+            for item_name in evidence:
+                game.log('story', f"- {item_name}")
+
+        if not has_content:
+            game.log('info', Texts.NOTES_EMPTY)
+
+        if game.dialogue_active:
+            game.log('info', Texts.NOTES_DIALOGUE_HINT)

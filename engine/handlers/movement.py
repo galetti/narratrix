@@ -224,7 +224,10 @@ class MovementHandler:
                 continue
             target_elev = obj.get("target_elevation")
             has_higher_elev = isinstance(target_elev, (int, float)) and target_elev > game.elevation
-            has_passage = "destination" in obj or obj.get(ATTR_ID) in climb_targets
+            dest = obj.get("destination")
+            down_dest = current_room.get("exits", {}).get("down")
+            is_downward_dest = bool(dest and down_dest == dest)
+            has_passage = ("destination" in obj and not is_downward_dest) or obj.get(ATTR_ID) in climb_targets
             if has_higher_elev or has_passage:
                 candidates.append(obj)
         candidates.sort(key=lambda obj: int(obj.get("level", 0)) > game.elevation)

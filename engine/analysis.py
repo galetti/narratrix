@@ -250,6 +250,8 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
     walk(config.get("combinations", []), "combinations")
     walk(config.get("npcs", []), "npcs")
     walk(config.get("narrative_trees", {}), "narrative_trees")
+    walk(config.get("rooms", {}), "rooms")
+    walk(config.get("objects", {}), "objects")
 
     return issues
 
@@ -522,7 +524,7 @@ def validate_narrative_trees(config: dict[str, Any]) -> list[str]:
             for idx, item in enumerate(node):
                 walk_conditions(item, f"{context}[{idx}]")
 
-    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees"):
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees", "rooms", "objects"):
         walk_conditions(config.get(section, {}), section)
 
     return issues
@@ -582,7 +584,7 @@ def _extract_load_chapter_targets(config: dict[str, Any]) -> list[tuple[str, Any
             for idx, item in enumerate(node):
                 walk(item, f"{context}[{idx}]")
 
-    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees"):
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees", "rooms", "objects"):
         if section in config:
             walk(config[section], section)
     return targets
@@ -617,7 +619,7 @@ def _collect_tree_state_conditions(config: dict[str, Any]) -> list[tuple[str, di
             for idx, item in enumerate(node):
                 walk(item, f"{context}[{idx}]")
 
-    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees"):
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees", "rooms", "objects"):
         if section in config:
             walk(config[section], section)
     return collected

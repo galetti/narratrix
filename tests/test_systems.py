@@ -4002,6 +4002,573 @@ class AuditBugFixRegressionTests(unittest.TestCase):
         self.assertIn("axiom_paid_hint", game.knowledge)
         self.assertEqual(game.objects["test_credits"]["count"], 15)
 
+    def test_dynamic_room_object_rendering_weather_forget_and_transfer(self) -> None:
+        cfg = validate_game_config(
+            {
+                "meta": {
+                    "title": "DynTest",
+                    "start_room": "dock",
+                    "clock_start_minutes": 480,
+                },
+                "settings": {"weather": "clear"},
+                "rooms": {
+                    "dock": {
+                        "id": "dock",
+                        "name": "Pier",
+                        "desc": "Ein ruhiger Pier mit {locker}.",
+                        "outdoor": True,
+                        "exits": {"north": "hut"},
+                        "state": "intact",
+                        "desc_variants": [
+                            {
+                                "condition": {"type": "room_state", "room": "dock", "state": "wrecked"},
+                                "text": "Zerborstene Planken ächzen um {locker}.",
+                                "priority": 10,
+                            }
+                        ],
+                        "desc_addons": [
+                            {
+                                "condition": {"type": "weather", "values": ["storm", "cyclone"]},
+                                "text": "Peitschender Regen schlägt über die Kaimauer.",
+                            }
+                        ],
+                        "img_variants": [
+                            {
+                                "condition": {"type": "weather", "value": "storm"},
+                                "img": "dock_storm",
+                                "priority": 5,
+                            }
+                        ],
+                        "img": "dock_clear",
+                    },
+                    "hut": {
+                        "id": "hut",
+                        "name": "Hütte",
+                        "desc": "Eine schlichte Hütte.",
+                        "exits": {"south": "dock"},
+                    },
+                },
+                "objects": {
+                    "locker": {
+                        "id": "locker",
+                        "name": "Spind",
+                        "location": "dock",
+                        "type": "container",
+                        "is_open": False,
+                        "hide_container_tag": True,
+                        "persist_across_chapters": True,
+                        "desc": "Ein Metallspind.",
+                        "desc_addons": [
+                            {
+                                "condition": {"type": "weather", "value": "storm"},
+                                "text": "Regentropfen perlen am Schloss ab.",
+                            }
+                        ],
+                    }
+                },
+                "npcs": [],
+                "narrative_matrix": [],
+                "events": [],
+                "combinations": [],
+                "quests": {},
+            }
+        )
+        g = GameState(cfg, silent=True)
+        # hide_container_tag omits [VERSCHLOSSEN] from room description
+        initial_desc = g.render_room_desc("dock")
+        self.assertIn("Ein ruhiger Pier mit Spind.", initial_desc)
+        self.assertNotIn("[VERSCHLOSSEN]", initial_desc)
+        self.assertEqual(g.get_room_img("dock"), "dock_clear")
+
+        # set_weather + set_room_state + forget
+        g.add_knowledge("temp_clue")
+        g.effects.process({"type": "set_weather", "value": "storm"})
+        g.effects.process({"type": "set_room_state", "room": "dock", "value": "wrecked"})
+        g.effects.process({"type": "forget", "fact": "temp_clue"})
+        self.assertNotIn("temp_clue", g.knowledge)
+        updated_desc = g.render_room_desc("dock")
+        self.assertIn("Zerborstene Planken", updated_desc)
+        self.assertIn("Peitschender Regen", updated_desc)
+        self.assertEqual(g.get_room_img("dock"), "dock_storm")
+        self.assertIn("Regentropfen", g.render_object_desc(g.objects["locker"]))
+
+        # Chapter transfer preserves room_states, weather (when target chapter doesn't override), and persist_across_chapters objects
+        g.objects["locker"]["is_open"] = True
+        transfer = g.export_transfer_state()
+        cfg2 = copy.deepcopy(cfg)
+        cfg2["settings"].pop("weather", None)
+        cfg2["rooms"]["dock"].pop("state", None)
+        g2 = GameState(cfg2, silent=True, transfer_state=transfer)
+        self.assertEqual(g2.weather, "storm")
+        self.assertEqual(g2.rooms["dock"].get("state"), "wrecked")
+        self.assertTrue(g2.objects["locker"].get("is_open"))
+
+    def test_acoustics_storm_damping_and_listen_tree_sounds(self) -> None:
+        from engine.handlers.exploration import ExplorationHandler
+
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "AcoustTest", "start_room": "beach"},
+                "rooms": {
+                    "beach": {"id": "beach", "name": "Strand", "desc": "Sand.", "outdoor": True, "exits": {"north": "cliff"}},
+                    "cliff": {"id": "cliff", "name": "Klippe", "desc": "Fels.", "outdoor": True, "exits": {"south": "beach"}},
+                },
+                "objects": {},
+                "npcs": [],
+                "narrative_trees": {
+                    "noise_tree": {
+                        "start_node": "active",
+                        "auto_start": True,
+                        "nodes": {
+                            "active": {
+                                "branches": [
+                                    {
+                                        "id": "cliff_clink",
+                                        "to": "done",
+                                        "origin_id": "cliff",
+                                        "volume": 0.9,
+                                        "sound_msg": "Metallisches Klirren dringt herüber.",
+                                        "condition": {"type": "knowledge", "value": "stop_clink", "not": True},
+                                    }
+                                ],
+                            },
+                            "done": {"terminal": True},
+                        },
+                    }
+                },
+                "narrative_matrix": [],
+                "events": [],
+                "combinations": [],
+                "quests": {},
+            }
+        )
+        g = GameState(cfg, silent=False)
+        clear_vol = g.acoustics._max_transmission("cliff", "beach")
+        g.effects.process({"type": "set_weather", "value": "cyclone"})
+        storm_vol = g.acoustics._max_transmission("cliff", "beach")
+        self.assertLess(storm_vol, clear_vol)
+
+        g.effects.process({"type": "set_weather", "value": "clear"})
+        ExplorationHandler.listen(g, [])
+        self.assertTrue(any("Metallisches Klirren" in e["text"] for e in g.logs))
+
+    def test_ai_from_to_schedules_can_open_doors_and_incapacitated_guards(self) -> None:
+        from engine.handlers.dialogue import DialogueHandler
+        from engine.handlers.orders import OrderHandler
+
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "AITest", "start_room": "hall", "clock_start_minutes": 480},
+                "rooms": {
+                    "hall": {"id": "hall", "name": "Halle", "desc": "Halle {door_ab}.", "exits": {"east": "office"}},
+                    "office": {"id": "office", "name": "Büro", "desc": "Büro.", "exits": {"west": "hall"}},
+                },
+                "objects": {
+                    "door_ab": {
+                        "id": "door_ab",
+                        "name": "Bürotür",
+                        "location": "hall",
+                        "linked_exit": "east",
+                        "type": "fixture",
+                        "is_open": False,
+                        "is_locked": False,
+                        "desc": "Tür.",
+                    }
+                },
+                "npcs": [
+                    {
+                        "id": "helper",
+                        "name": "Helfer",
+                        "location": "hall",
+                        "behavior_id": "routine",
+                        "can_open_doors": True,
+                        "orders": {"enabled": True},
+                        "schedule": [
+                            {
+                                "id": "late_shift",
+                                "from": "09:00",
+                                "to": "09:30",
+                                "target": "office",
+                                "mandatory": True,
+                                "priority": 50,
+                            }
+                        ],
+                        "dialogue": {"default": {"greeting": "Hallo.", "default": "Ja."}},
+                    }
+                ],
+                "narrative_matrix": [],
+                "events": [],
+                "combinations": [],
+                "quests": {},
+            }
+        )
+        g = GameState(cfg, silent=True)
+        helper = g.npcs[0]
+        # Before 09:00, schedule stays inactive
+        g.tick(10)
+        self.assertEqual(helper["location"], "hall")
+        # Jump to 09:05 -> tick 1 computes path, tick 2 opens unlocked door_ab and moves NPC
+        g.time = 65
+        g.tick(1)
+        g.tick(1)
+        self.assertTrue(g.objects["door_ab"].get("is_open"))
+        self.assertEqual(helper["location"], "office")
+
+        # Incapacitated NPC refuses talk and order
+        g.location = "office"
+        helper["incapacitated"] = True
+        DialogueHandler.talk(g, ["helfer"])
+        self.assertFalse(g.dialogue_active)
+        OrderHandler.handle(g, ["helfer", "folge", "mir"])
+        self.assertIsNone(helper.get("active_order"))
+
+    def test_hooks_show_stepped_wait_umlauts_and_longest_keyword(self) -> None:
+        from engine.handlers.dialogue import DialogueHandler
+
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "HookTest", "start_room": "study", "clock_start_minutes": 600},
+                "vocabulary": StoryLoader._get_default_vocabulary(),
+                "rooms": {"study": {"id": "study", "name": "Studio", "desc": "Ein Raum."}},
+                "objects": {
+                    "note": {
+                        "id": "note",
+                        "name": "Notiz",
+                        "aliases": ["notiz", "zettel"],
+                        "location": "inventory",
+                        "weight": 0.1,
+                        "desc": "Eine Notiz.",
+                        "openable": True,
+                        "is_open": False,
+                        "read_text": "Geheimtext.",
+                        "on_examine": {"type": "learn", "fact": "examined_note"},
+                        "on_open": {"type": "learn", "fact": "opened_note"},
+                        "on_read": {"type": "learn", "fact": "read_note"},
+                    }
+                },
+                "npcs": [
+                    {
+                        "id": "claire",
+                        "name": "Claire",
+                        "aliases": ["claire"],
+                        "location": "study",
+                        "behavior_id": "idle",
+                        "dialogue": {
+                            "default": {
+                                "greeting": "Hallo.",
+                                "default": "Hm.",
+                                "short_kw": {
+                                    "label": "Kurz",
+                                    "hidden": True,
+                                    "keywords": ["straße", "perücke"],
+                                    "text": "Kurze Antwort.",
+                                    "effect": {"type": "learn", "fact": "hit_short"},
+                                },
+                                "long_kw": {
+                                    "label": "Lang",
+                                    "hidden": True,
+                                    "keywords": ["hauptstraße"],
+                                    "text": "Spezifische Antwort.",
+                                    "effect": {"type": "learn", "fact": "hit_long"},
+                                },
+                                "show_note": {
+                                    "label": "Notiz zeigen",
+                                    "hidden": True,
+                                    "show_item": "note",
+                                    "keywords": ["notiz"],
+                                    "text": "Claire liest deine Notiz aufmerksam.",
+                                    "effect": {"type": "learn", "fact": "showed_note"},
+                                },
+                            }
+                        },
+                    }
+                ],
+                "narrative_matrix": [
+                    {
+                        "id": "midday_ping",
+                        "trigger": "time",
+                        "trigger_time": 12,
+                        "title": "Mittagschlag",
+                        "description": "Die Standuhr schlägt zwölf.",
+                        "effects": {"type": "learn", "fact": "clock_struck"},
+                    }
+                ],
+                "events": [],
+                "combinations": [],
+                "quests": {},
+            }
+        )
+        g = GameState(cfg, silent=False)
+        p = RuleBasedParser(g)
+
+        p.parse("schaue notiz")
+        p.parse("öffne notiz")
+        p.parse("lies notiz")
+        self.assertTrue({"examined_note", "opened_note", "read_note"}.issubset(g.knowledge))
+
+        # zeige works via parser outside and inside dialogue
+        p.parse("zeige notiz an claire")
+        self.assertIn("showed_note", g.knowledge)
+
+        # Umlaut normalization (ue/ss) + longest keyword match wins
+        DialogueHandler.talk(g, ["claire"])
+        DialogueHandler.step(g, "Hauptstrasse")
+        self.assertIn("hit_long", g.knowledge)
+        self.assertNotIn("hit_short", g.knowledge)
+        DialogueHandler.step(g, "peruecke")
+        self.assertIn("hit_short", g.knowledge)
+        DialogueHandler.step(g, "tschüss")
+
+        # Stepped warte bis HH:MM interrupts at 10:12 event
+        p.parse("warte bis 10:30")
+        self.assertIn("clock_struck", g.knowledge)
+        self.assertEqual(g.time, 12)
+
+    def test_freeform_dialogue_effect_leak_guard_llm_topic_router_and_notes(self) -> None:
+        from engine.handlers.dialogue import DialogueHandler
+
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "FreeformTest", "start_room": "salon"},
+                "settings": {"dialogue_mode": "freeform"},
+                "use_llm_dialogue": True,
+                "knowledge_notes": {
+                    "claire_secret": "Claire hat ein Versteck unter dem Dielenbrett erwähnt.",
+                },
+                "rooms": {"salon": {"id": "salon", "name": "Salon", "desc": "Ein Salon."}},
+                "objects": {
+                    "coin": {
+                        "id": "coin",
+                        "name": "Münze",
+                        "location": "inventory",
+                        "weight": 0.1,
+                        "desc": "Silbermünze.",
+                    },
+                    "clue_note": {
+                        "id": "clue_note",
+                        "name": "Geheimzettel",
+                        "location": "void",
+                        "weight": 0.1,
+                        "desc": "Ein Zettel.",
+                    },
+                },
+                "combinations": [
+                    {
+                        "id": "pay_claire",
+                        "verb": "use",
+                        "items": ["coin", "claire"],
+                        "ingredients": {"coin": 1},
+                        "message": "Du reichst Claire die Münze.",
+                    }
+                ],
+                "npcs": [
+                    {
+                        "id": "claire",
+                        "name": "Claire",
+                        "aliases": ["claire"],
+                        "location": "salon",
+                        "behavior_id": "idle",
+                        "dialogue": {
+                            "default": {
+                                "greeting": "Guten Tag.",
+                                "default": "Dazu sage ich nichts weiter.",
+                                "secret_clue": {
+                                    "label": "Geheimnis unter den Dielen",
+                                    "intent": "Ask Claire about anything hidden under the floorboards.",
+                                    "keywords": ["dielenbrett"],
+                                    "text": "Unter dem losen Brett liegt ein Zettel!",
+                                    "effects": [
+                                        {"type": "learn", "fact": "claire_secret"},
+                                        {"type": "spawn_item", "item": "clue_note", "location": "inventory"},
+                                    ],
+                                },
+                                "quiz_choice": {
+                                    "label": "Strukturierte Verhörfrage",
+                                    "always_visible": True,
+                                    "text": "Du wählst die strukturierte Antwort.",
+                                    "effect": {"type": "learn", "fact": "quiz_picked"},
+                                },
+                                "paid_favor": {
+                                    "label": "Bestechen",
+                                    "transaction": "pay_claire",
+                                    "text": "Danke für die Münze.",
+                                },
+                            }
+                        },
+                    }
+                ],
+                "narrative_matrix": [],
+                "events": [],
+                "quests": {},
+            }
+        )
+        g = GameState(cfg, silent=False)
+        p = RuleBasedParser(g)
+        claire = g.npcs[0]
+
+        # 1. Effect-leak guard: untriggered secret_clue text MUST NOT leak into _known_facts_for_npc
+        facts_before = g.dialogue_system._known_facts_for_npc(claire)
+        self.assertFalse(any("Unter dem losen Brett" in f for f in facts_before))
+
+        # 2. freeform hides normal options, keeps always_visible visible
+        with patch("engine.systems.dialogue_system.LLMBridge.call", return_value="Guten Tag!"):
+            DialogueHandler.talk(g, ["claire"])
+        visible, _ = g.dialogue_system.get_visible_topics(claire)
+        self.assertEqual([k for k, _ in visible], ["quiz_choice"])
+
+        # 3. LLM topic router maps natural phrasing (no keyword match) -> fires effects!
+        with patch("engine.systems.dialogue_system.LLMBridge.call", side_effect=["secret_clue", "Unter dem losen Brett liegt der Zettel!"]):
+            DialogueHandler.step(g, "Haben Sie etwas unter dem Boden versteckt?")
+        self.assertIn("claire_secret", g.knowledge)
+        self.assertEqual(g.objects["clue_note"]["location"], "inventory")
+
+        # 4. Transaction topics are NEVER triggered by the LLM router even if LLM outputs them
+        with patch("engine.systems.dialogue_system.LLMBridge.call", side_effect=["paid_favor", "Dazu sage ich nichts."]):
+            DialogueHandler.step(g, "Wollen wir über Geld reden?")
+        self.assertEqual(g.objects["coin"]["location"], "inventory")
+
+        # 5. notizen inside and outside dialogue
+        DialogueHandler.step(g, "notizen")
+        self.assertTrue(g.dialogue_active)
+        self.assertTrue(any("Dielenbrett" in e["text"] for e in g.logs))
+        with patch("engine.systems.dialogue_system.LLMBridge.call", return_value=None):
+            DialogueHandler.step(g, "1")
+            DialogueHandler.step(g, "tschüss")
+        self.assertIn("quiz_picked", g.knowledge)
+        p.parse("notizen")
+        self.assertTrue(any("Geheimzettel" in e["text"] for e in g.logs))
+
+    def test_observation_privacy_owner_caught_and_allow_condition(self) -> None:
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "PrivacyTest", "start_room": "office"},
+                "vocabulary": StoryLoader._get_default_vocabulary(),
+                "rooms": {
+                    "office": {
+                        "id": "office",
+                        "name": "Büro",
+                        "desc": "Ein Büro mit {door} und {safe}.",
+                        "owner": "boss",
+                        "private": True,
+                        "on_owner_caught": {"type": "learn", "fact": "boss_angry"},
+                        "on_witness_caught": {"type": "learn", "fact": "clerk_saw"},
+                        "allow_when_observed_if": {"type": "knowledge", "value": "search_warrant"},
+                        "exits": {"south": "hall"},
+                    },
+                    "hall": {"id": "hall", "name": "Flur", "desc": "Ein Flur.", "exits": {"north": "office"}},
+                },
+                "objects": {
+                    "door": {
+                        "id": "door",
+                        "name": "Bürotür",
+                        "aliases": ["tür", "tuer"],
+                        "location": "office",
+                        "linked_exit": "south",
+                        "type": "fixture",
+                        "is_open": False,
+                        "is_locked": False,
+                        "desc": "Tür.",
+                    },
+                    "safe": {
+                        "id": "safe",
+                        "name": "Tresor",
+                        "aliases": ["tresor"],
+                        "location": "office",
+                        "type": "container",
+                        "is_open": False,
+                        "is_locked": False,
+                        "desc": "Tresor.",
+                    },
+                    "cash": {
+                        "id": "cash",
+                        "name": "Geldschein",
+                        "aliases": ["geldschein", "geld"],
+                        "location": "safe",
+                        "weight": 0.1,
+                        "desc": "Bargeld.",
+                    },
+                    "apple": {
+                        "id": "apple",
+                        "name": "Apfel",
+                        "aliases": ["apfel"],
+                        "location": "office",
+                        "private": False,
+                        "weight": 0.2,
+                        "desc": "Ein öffentlicher Apfel.",
+                    },
+                },
+                "npcs": [
+                    {
+                        "id": "boss",
+                        "name": "Boss",
+                        "aliases": ["boss"],
+                        "location": "office",
+                        "behavior_id": "idle",
+                        "dialogue": {
+                            "default": {
+                                "greeting": "Ja?",
+                                "default": "Hm.",
+                                "caught_stealing": {
+                                    "text": "Hände weg von {target}!",
+                                    "effect": {"type": "learn", "fact": "boss_confronted"},
+                                },
+                                "caught_snooping": {
+                                    "text": "{target} bleibt geschlossen!",
+                                },
+                            }
+                        },
+                    },
+                    {
+                        "id": "clerk",
+                        "name": "Bote",
+                        "aliases": ["bote"],
+                        "location": "hall",
+                        "behavior_id": "idle",
+                        "dialogue": {"default": {"greeting": "Tag.", "default": "..."}},
+                    },
+                ],
+                "narrative_matrix": [],
+                "events": [],
+                "combinations": [],
+                "quests": {},
+            }
+        )
+        g = GameState(cfg, silent=False)
+        p = RuleBasedParser(g)
+        boss = next(n for n in g.npcs if n["id"] == "boss")
+        clerk = next(n for n in g.npcs if n["id"] == "clerk")
+
+        # Reserved keys never show up in regular unlocked topics
+        self.assertEqual(g.dialogue_system.get_all_unlocked_topics(boss), [])
+
+        # Door remains openable even when observed
+        p.parse("öffne tür")
+        self.assertTrue(g.objects["door"].get("is_open"))
+
+        # Owner blocks open & triggers on_owner_caught + caught_snooping
+        p.parse("öffne tresor")
+        self.assertFalse(g.objects["safe"].get("is_open"))
+        self.assertIn("boss_angry", g.knowledge)
+        self.assertTrue(any("bleibt geschlossen" in e["text"] for e in g.logs))
+
+        # take all grabs public apple while skipping private cash when observed
+        g.objects["safe"]["is_open"] = True
+        p.parse("nimm alles")
+        self.assertEqual(g.objects["apple"]["location"], "inventory")
+        self.assertEqual(g.objects["cash"]["location"], "safe")
+
+        # Non-owner witness blocks & triggers on_witness_caught
+        boss["location"] = "hall"
+        clerk["location"] = "office"
+        p.parse("nimm geldschein")
+        self.assertEqual(g.objects["cash"]["location"], "safe")
+        self.assertIn("clerk_saw", g.knowledge)
+
+        # allow_when_observed_if overrides observation block cleanly
+        g.add_knowledge("search_warrant")
+        p.parse("nimm geldschein")
+        self.assertEqual(g.objects["cash"]["location"], "inventory")
+
 
 if __name__ == "__main__":
     unittest.main()

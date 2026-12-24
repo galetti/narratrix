@@ -34,6 +34,8 @@ class EventManager:
             minutes = int(parts[1])
         except ValueError:
             return None
+        if hours == 24 and minutes == 0:
+            return 1440
         if not (0 <= hours < 24 and 0 <= minutes < 60):
             return None
         return hours * 60 + minutes
@@ -42,6 +44,8 @@ class EventManager:
     def _minute_in_range(minute: int, start_min: int, end_min: int) -> bool:
         if start_min == end_min:
             return True
+        if end_min == 1440:
+            return start_min <= minute < 1440
         if start_min < end_min:
             return start_min <= minute < end_min
         return minute >= start_min or minute < end_min
@@ -151,6 +155,17 @@ class EventManager:
             result = condition.get("value") in self.game.knowledge
         elif condition_type == "location":
             result = self.game.location == condition.get("value")
+        elif condition_type == "room_state":
+            room_id = condition.get("room") or self.game.location
+            room = self.game.rooms.get(room_id) if isinstance(room_id, str) else None
+            target_state = condition.get("state", condition.get("value"))
+            result = bool(room is not None and room.get("state", "normal") == target_state)
+        elif condition_type == "weather":
+            values = condition.get("values")
+            if isinstance(values, list):
+                result = self.game.weather in values
+            else:
+                result = self.game.weather == condition.get("value")
         elif condition_type == "item_location":
             item_id = condition.get("item")
             item = self.game.objects.get(item_id) if isinstance(item_id, str) else None
@@ -474,3 +489,31 @@ class EventManager:
             self._trigger_depth -= 1
             if event_id is not None:
                 self._active_events.discard(event_id)
+
+    def get_active_sound_sources(self) -> list[dict[str, Any]]:
+        """Return currently active sound-emitting events and narrative-tree branches."""
+        sources: list[dict[str, Any]] = []
+        for ev in self.events:
+            if not ev.get("sound_msg") or not ev.get("origin_id"):
+                continue
+            cond = ev.get("condition")
+            if cond and not self.evaluate_condition(cond):
+                continue
+            sources.append(dict(ev))
+
+        trees = getattr(self.game, "trees", None)
+        if trees is not None:
+            for tree_id, state in trees.states.items():
+                if state.get("status") != "active":
+                    continue
+                active_node = state.get("active_node")
+                tree_def = trees.definitions.get(tree_id, {})
+                node_def = tree_def.get("nodes", {}).get(active_node, {}) if active_node else {}
+                for branch in node_def.get("branches", []):
+                    if not branch.get("sound_msg") or not branch.get("origin_id"):
+                        continue
+                    cond = branch.get("condition")
+                    if cond and not self.evaluate_condition(cond):
+                        continue
+                    sources.append(dict(branch))
+        return sources

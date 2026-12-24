@@ -83,11 +83,31 @@ class EditorPositionData(TypedDict, total=False):
     z: int
 
 
+class DescriptionVariantData(TypedDict, total=False):
+    condition: ConditionSpec
+    text: str
+    priority: int
+
+
+class DescriptionAddonData(TypedDict, total=False):
+    condition: ConditionSpec
+    text: str
+
+
+class ImageVariantData(TypedDict, total=False):
+    condition: ConditionSpec
+    img: str
+    priority: int
+
+
 class RoomData(TypedDict, total=False):
     id: str
     name: str
     desc: str
+    desc_variants: list[DescriptionVariantData]
+    desc_addons: list[DescriptionAddonData]
     img: str
+    img_variants: list[ImageVariantData]
     exits: dict[str, str]
     acoustics: dict[str, float | AcousticConnectionData]
     climb_targets: dict[str, str]
@@ -96,6 +116,14 @@ class RoomData(TypedDict, total=False):
     state: str
     gravity: float
     outdoor: bool
+    owner: str
+    private: bool
+    restricted_actions: list[str]
+    witness_block_msg: str
+    owner_caught_msg: str
+    on_owner_caught: EffectData | list[EffectData]
+    on_witness_caught: EffectData | list[EffectData]
+    allow_when_observed_if: ConditionSpec
     _editor: EditorPositionData
 
 
@@ -108,6 +136,8 @@ class ObjectData(TypedDict, total=False):
     id: str
     name: str
     desc: str
+    desc_variants: list[DescriptionVariantData]
+    desc_addons: list[DescriptionAddonData]
     aliases: list[str]
     location: str
     type: str
@@ -145,6 +175,7 @@ class ObjectData(TypedDict, total=False):
     max_weight: float
     capacity: float
     is_scale: bool
+    scale_display_fmt: str
     is_resource: bool
     resource_id: str
     count: int
@@ -156,6 +187,21 @@ class ObjectData(TypedDict, total=False):
     break_drops: list[str]
     break_noise: float
     hiding_spot: bool
+    hide_container_tag: bool
+    visible_when_carried: bool
+    persist_across_chapters: bool
+    on_examine: EffectData | list[EffectData]
+    on_read: EffectData | list[EffectData]
+    on_open: EffectData | list[EffectData]
+    on_play: EffectData | list[EffectData]
+    owner: str
+    private: bool
+    restricted_actions: list[str]
+    witness_block_msg: str
+    owner_caught_msg: str
+    on_owner_caught: EffectData | list[EffectData]
+    on_witness_caught: EffectData | list[EffectData]
+    allow_when_observed_if: ConditionSpec
     _orig_desc: str
 
 
@@ -168,6 +214,10 @@ class DialogueOptionData(TypedDict, total=False):
     hidden: bool
     keywords: list[str]
     transaction: str
+    show_item: str | list[str]
+    llm_secret: bool
+    always_visible: bool
+    intent: str
 
 
 DialogueEntry = str | DialogueOptionData
@@ -218,6 +268,7 @@ class NPCScheduleEntryData(TypedDict, total=False):
     stay_minutes: int
     mandatory: bool
     priority: float
+    # "from" and "to" (HH:MM strings) are supported and accessed via dict syntax at runtime
 
 
 class NPCOverrideData(TypedDict, total=False):
@@ -249,6 +300,9 @@ class NPCData(TypedDict, total=False):
     toughness: int
     personality: str
     remote_comms: bool
+    can_open_doors: bool
+    alive: bool
+    incapacitated: bool
     img: str
     dialogue: dict[str, dict[str, DialogueEntry]]
     orders: NPCOrderConfigData
@@ -391,7 +445,9 @@ class LogEntry(TypedDict):
 class GameSnapshot(TypedDict, total=False):
     time: int
     time_display: str
+    weather: str
     stability: float
+    show_stability: bool
     game_over: bool
     pending_chapter_load: str | None
     location: str
@@ -431,6 +487,8 @@ class ModuleConfigData(TypedDict, total=False):
     start_chapter: str
     chapters: list[str]
     theme: str | dict[str, Any]
+    settings: dict[str, Any]
+    knowledge_notes: dict[str, str]
     common_module: str | None
     asset_dir: str | None
     minimap: bool | MinimapConfigData
@@ -440,6 +498,7 @@ class ModuleConfigData(TypedDict, total=False):
 class GameConfigData(TypedDict, total=False):
     meta: dict[str, Any]
     settings: dict[str, Any]
+    knowledge_notes: dict[str, str]
     theme: str | dict[str, Any]
     common_module: str | None
     asset_dir: str | None
@@ -450,6 +509,7 @@ class GameConfigData(TypedDict, total=False):
     rooms: dict[str, RoomData]
     objects: dict[str, ObjectData]
     npcs: list[NPCData]
+    exclude_npcs: list[str]
     combinations: list[RecipeData]
     narrative_matrix: list[EventData]
     matrix: list[EventData]
@@ -475,6 +535,8 @@ SUPPORTED_TRIGGERS: set[str] = {"time", "location", "condition", "complex", "man
 SUPPORTED_CONDITIONS: set[str] = {
     "knowledge",
     "location",
+    "room_state",
+    "weather",
     "item_location",
     "object_state",
     "scale_weight",
@@ -499,6 +561,7 @@ SUPPORTED_CONDITIONS: set[str] = {
 }
 VALID_SCALE_WEIGHT_OPS: set[str] = {"==", ">=", "<=", ">", "<"}
 VALID_TIME_PHASES: set[str] = {"morning", "afternoon", "evening", "night", "day", "dark"}
+VALID_RESTRICTED_ACTIONS: set[str] = {"take", "open", "break", "use"}
 SUPPORTED_EFFECTS: set[str] = {
     "move_npc",
     "teleport_npc",
@@ -506,7 +569,11 @@ SUPPORTED_EFFECTS: set[str] = {
     "teleport_player",
     "set_state",
     "set_npc_state",
+    "update_room",
+    "set_room_state",
+    "set_weather",
     "learn",
+    "forget",
     "spawn_item",
     "receive_item",
     "update_object",
@@ -543,6 +610,19 @@ def _unique_ids(entries: Iterable[dict[str, Any]], label: str) -> set[str]:
         _require(entry_id not in ids, f"Doppelte {label}-ID '{entry_id}'.")
         ids.add(entry_id)
     return ids
+
+
+def _is_valid_hhmm(value: Any) -> bool:
+    if not isinstance(value, str) or ":" not in value:
+        return False
+    parts = value.strip().split(":", 1)
+    if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+        return False
+    hours = int(parts[0])
+    minutes = int(parts[1])
+    if hours == 24 and minutes == 0:
+        return True
+    return 0 <= hours < 24 and 0 <= minutes < 60
 
 
 def _validate_npc_autonomy(
@@ -604,6 +684,15 @@ def _validate_npc_autonomy(
                 _require(
                     int(end_t) > int(start_t),  # type: ignore[arg-type]
                     f"{ctx}: 'end_time' muss größer als 'start_time' sein.",
+                )
+            if "from" in entry or "to" in entry:
+                _require(
+                    "from" in entry and "to" in entry,
+                    f"{ctx}: 'from' und 'to' müssen paarweise angegeben werden.",
+                )
+                _require(
+                    _is_valid_hhmm(entry.get("from")) and _is_valid_hhmm(entry.get("to")),
+                    f"{ctx}: 'from' und 'to' müssen gültige HH:MM-Zeitstrings sein.",
                 )
             if "stay_minutes" in entry:
                 stay = entry["stay_minutes"]
@@ -698,6 +787,33 @@ def _validate_condition(
             condition.get("value") in room_ids,
             f"{context}: Bedingung 'location' verweist auf unbekannten Raum '{condition.get('value')}'.",
         )
+    elif condition_type == "room_state":
+        room_ref = condition.get("room")
+        if room_ref is not None:
+            _require(
+                isinstance(room_ref, str) and room_ref in room_ids,
+                f"{context}: Bedingung 'room_state' verweist auf unbekannten Raum '{room_ref}'.",
+            )
+        state_val = condition.get("state", condition.get("value"))
+        _require(
+            isinstance(state_val, str) and bool(state_val),
+            f"{context}: Bedingung 'room_state' benötigt nicht-leeres 'state' oder 'value'.",
+        )
+    elif condition_type == "weather":
+        values = condition.get("values")
+        if values is not None:
+            _require(
+                isinstance(values, list)
+                and bool(values)
+                and all(isinstance(v, str) and bool(v) for v in values),
+                f"{context}: Bedingung 'weather' benötigt eine nicht-leere String-Liste 'values'.",
+            )
+        else:
+            val = condition.get("value")
+            _require(
+                isinstance(val, str) and bool(val),
+                f"{context}: Bedingung 'weather' benötigt nicht-leeres 'value' oder 'values'.",
+            )
     elif condition_type == "item_location":
         _require(
             condition.get("item") in object_ids,
@@ -932,6 +1048,41 @@ def _validate_effect(
                 effect.get("room") in room_ids,
                 f"{context}: Effekt 'set_gravity' verweist auf unbekannten Raum '{effect.get('room')}'.",
             )
+    elif effect_type == "update_room":
+        room_ref = effect.get("room") or effect.get("target")
+        if room_ids is not None:
+            _require(
+                isinstance(room_ref, str) and room_ref in room_ids,
+                f"{context}: Effekt 'update_room' verweist auf unbekannten Raum '{room_ref}'.",
+            )
+        _require(
+            isinstance(effect.get("updates"), dict),
+            f"{context}: Effekt 'update_room' benötigt ein 'updates'-Dict.",
+        )
+    elif effect_type == "set_room_state":
+        room_ref = effect.get("room") or effect.get("target")
+        if room_ref is not None and room_ids is not None:
+            _require(
+                isinstance(room_ref, str) and room_ref in room_ids,
+                f"{context}: Effekt 'set_room_state' verweist auf unbekannten Raum '{room_ref}'.",
+            )
+        state_val = effect.get("value", effect.get("state"))
+        _require(
+            isinstance(state_val, str) and bool(state_val),
+            f"{context}: Effekt 'set_room_state' benötigt nicht-leeres 'value'.",
+        )
+    elif effect_type == "set_weather":
+        weather_val = effect.get("value", effect.get("weather"))
+        _require(
+            isinstance(weather_val, str) and bool(weather_val),
+            f"{context}: Effekt 'set_weather' benötigt nicht-leeres 'value'.",
+        )
+    elif effect_type == "forget":
+        fact_val = effect.get("fact") or effect.get("value")
+        _require(
+            isinstance(fact_val, str) and bool(fact_val),
+            f"{context}: Effekt 'forget' benötigt 'fact' oder 'value'.",
+        )
 
 
 def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
@@ -950,6 +1101,23 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             isinstance(ui_mode, str) and ui_mode in SUPPORTED_UI_MODES,
             f"Ungültiger 'ui_mode': {ui_mode!r} (erlaubt: {sorted(SUPPORTED_UI_MODES)}).",
         )
+    settings_cfg = config.get("settings")
+    if settings_cfg is not None:
+        _require(isinstance(settings_cfg, dict), "'settings' muss ein Dict sein.")
+        if "dialogue_mode" in settings_cfg and settings_cfg["dialogue_mode"] is not None:
+            d_mode = settings_cfg["dialogue_mode"]
+            _require(
+                isinstance(d_mode, str) and d_mode in {"menu", "hybrid", "freeform"},
+                f"Ungültiger 'settings.dialogue_mode': {d_mode!r} (erlaubt: 'menu', 'hybrid', 'freeform').",
+            )
+    knowledge_notes = config.get("knowledge_notes")
+    if knowledge_notes is not None:
+        _require(isinstance(knowledge_notes, dict), "'knowledge_notes' muss ein Dict sein.")
+        for note_fact, note_text in knowledge_notes.items():
+            _require(
+                isinstance(note_fact, str) and bool(note_fact) and isinstance(note_text, str),
+                "Alle Einträge in 'knowledge_notes' müssen String -> String sein.",
+            )
 
     room_ids = set(rooms)
     for room_id, room in rooms.items():
@@ -1034,7 +1202,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 isinstance(obj["playable"], bool),
                 f"Objekt '{object_id}': 'playable' muss ein Boolean sein.",
             )
-        for text_field in ("open_desc", "read_text", "play_text", "play_audience_text"):
+        for text_field in ("open_desc", "read_text", "play_text", "play_audience_text", "scale_display_fmt"):
             if text_field in obj and obj[text_field] is not None:
                 _require(
                     isinstance(obj[text_field], str) and bool(obj[text_field]),
@@ -1071,11 +1239,13 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 isinstance(noise, (int, float)) and not isinstance(noise, bool) and noise >= 0,
                 f"Objekt '{object_id}': break_noise muss eine Zahl >= 0 sein.",
             )
-        if "hiding_spot" in obj:
-            _require(
-                isinstance(obj["hiding_spot"], bool),
-                f"Objekt '{object_id}': hiding_spot muss ein Boolean sein.",
-            )
+        for bool_field in ("hiding_spot", "hide_container_tag", "visible_when_carried", "persist_across_chapters"):
+            if bool_field in obj:
+                _require(
+                    isinstance(obj[bool_field], bool),
+                    f"Objekt '{object_id}': {bool_field} muss ein Boolean sein.",
+                )
+
     for npc in npcs:
         _require(
             isinstance(npc.get("name"), str) and bool(npc.get("name")),
@@ -1384,11 +1554,39 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     has_context_npc,
                     f"{context}: '{effect_type}' benötigt 'npc' außerhalb von NPC-Dialogen.",
                 )
-        elif effect_type == "learn":
+        elif effect_type == "learn" or effect_type == "forget":
             fact_val = effect.get("fact") or effect.get("value")
             _require(
                 isinstance(fact_val, str) and bool(fact_val),
-                f"{context}: 'learn' benötigt 'fact' oder 'value'.",
+                f"{context}: '{effect_type}' benötigt 'fact' oder 'value'.",
+            )
+        elif effect_type == "update_room":
+            room_ref = effect.get("room") or effect.get("target")
+            _require(
+                isinstance(room_ref, str) and room_ref in room_ids,
+                f"{context}: 'update_room' verweist auf unbekannten Raum '{room_ref}'.",
+            )
+            _require(
+                isinstance(effect.get("updates"), dict),
+                f"{context}: 'update_room' benötigt 'updates'-Dict.",
+            )
+        elif effect_type == "set_room_state":
+            room_ref = effect.get("room") or effect.get("target")
+            if room_ref is not None:
+                _require(
+                    isinstance(room_ref, str) and room_ref in room_ids,
+                    f"{context}: 'set_room_state' verweist auf unbekannten Raum '{room_ref}'.",
+                )
+            state_val = effect.get("value", effect.get("state"))
+            _require(
+                isinstance(state_val, str) and bool(state_val),
+                f"{context}: 'set_room_state' benötigt nicht-leeres 'value'.",
+            )
+        elif effect_type == "set_weather":
+            weather_val = effect.get("value", effect.get("weather"))
+            _require(
+                isinstance(weather_val, str) and bool(weather_val),
+                f"{context}: 'set_weather' benötigt nicht-leeres 'value'.",
             )
         elif effect_type in {"spawn_item", "receive_item"}:
             item_id = effect.get("item") or effect.get("item_id")
@@ -1447,6 +1645,30 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
 
     def walk_content(node: Any, context: str, *, has_context_npc: bool = False) -> None:
         if isinstance(node, dict):
+            if "show_item" in node:
+                show_val = node["show_item"]
+                if isinstance(show_val, str):
+                    _require(
+                        show_val in object_ids,
+                        f"{context}: show_item verweist auf unbekanntes Objekt '{show_val}'.",
+                    )
+                elif isinstance(show_val, list):
+                    _require(
+                        bool(show_val) and all(isinstance(s, str) and s in object_ids for s in show_val),
+                        f"{context}: show_item-Liste enthält ungültige Objekt-ID.",
+                    )
+                else:
+                    raise ConfigurationError(f"{context}: show_item muss String oder String-Liste sein.")
+            if "always_visible" in node:
+                _require(
+                    isinstance(node["always_visible"], bool),
+                    f"{context}: 'always_visible' muss ein Boolean sein.",
+                )
+            if "intent" in node:
+                _require(
+                    isinstance(node["intent"], str),
+                    f"{context}: 'intent' muss ein String sein.",
+                )
             if "condition" in node:
                 _validate_condition(node["condition"], context, refs=cond_refs)
             if "transaction" in node:
@@ -1538,6 +1760,80 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             validate_effect_references(
                 effect, f"Rezept #{recipe_index} Effekt #{effect_index}"
             )
+    def _validate_desc_entries(entries: Any, ctx: str, *, field_name: str, is_img: bool = False) -> None:
+        _require(isinstance(entries, list), f"{ctx}.{field_name} muss eine Liste sein.")
+        value_key = "img" if is_img else "text"
+        for idx, entry in enumerate(entries):
+            e_ctx = f"{ctx}.{field_name}[{idx}]"
+            _require(isinstance(entry, dict), f"{e_ctx}: Eintrag muss ein Dict sein.")
+            _require("condition" in entry, f"{e_ctx}: Eintrag benötigt 'condition'.")
+            _validate_condition(entry["condition"], e_ctx, refs=cond_refs)
+            _require(
+                isinstance(entry.get(value_key), str) and bool(entry.get(value_key)),
+                f"{e_ctx}: Eintrag benötigt nicht-leeren String '{value_key}'.",
+            )
+            if "priority" in entry:
+                prio = entry["priority"]
+                _require(
+                    isinstance(prio, (int, float)) and not isinstance(prio, bool),
+                    f"{e_ctx}: 'priority' muss eine Zahl sein.",
+                )
+
+    def _validate_privacy_fields(entity: dict[str, Any], ctx: str) -> None:
+        if "owner" in entity and entity["owner"] is not None:
+            _require(
+                isinstance(entity["owner"], str) and bool(entity["owner"].strip()),
+                f"{ctx}: 'owner' muss ein nicht-leerer String sein.",
+            )
+        if "private" in entity:
+            _require(isinstance(entity["private"], bool), f"{ctx}: 'private' muss ein Boolean sein.")
+        if "restricted_actions" in entity:
+            actions = entity["restricted_actions"]
+            _require(
+                isinstance(actions, list)
+                and all(isinstance(act, str) and act in VALID_RESTRICTED_ACTIONS for act in actions),
+                f"{ctx}: 'restricted_actions' darf nur Werte aus {sorted(VALID_RESTRICTED_ACTIONS)} enthalten.",
+            )
+        for msg_key in ("witness_block_msg", "owner_caught_msg"):
+            if msg_key in entity and entity[msg_key] is not None:
+                _require(isinstance(entity[msg_key], str), f"{ctx}: '{msg_key}' muss ein String sein.")
+        if "allow_when_observed_if" in entity and entity["allow_when_observed_if"] is not None:
+            _validate_condition(entity["allow_when_observed_if"], f"{ctx}.allow_when_observed_if", refs=cond_refs)
+        for hook_key in ("on_owner_caught", "on_witness_caught"):
+            if hook_key in entity and entity[hook_key] is not None:
+                hook_effects = entity[hook_key]
+                if not isinstance(hook_effects, list):
+                    hook_effects = [hook_effects]
+                for effect_index, effect in enumerate(hook_effects):
+                    h_ctx = f"{ctx}.{hook_key} #{effect_index}"
+                    _validate_effect(effect, h_ctx, room_ids=room_ids)
+                    validate_effect_references(effect, h_ctx, has_context_npc=True)
+
+    for room_id, room in rooms.items():
+        if "desc_variants" in room:
+            _validate_desc_entries(room["desc_variants"], f"Raum '{room_id}'", field_name="desc_variants")
+        if "desc_addons" in room:
+            _validate_desc_entries(room["desc_addons"], f"Raum '{room_id}'", field_name="desc_addons")
+        if "img_variants" in room:
+            _validate_desc_entries(room["img_variants"], f"Raum '{room_id}'", field_name="img_variants", is_img=True)
+        _validate_privacy_fields(room, f"Raum '{room_id}'")
+
+    for object_id, obj in objects.items():
+        if "desc_variants" in obj:
+            _validate_desc_entries(obj["desc_variants"], f"Objekt '{object_id}'", field_name="desc_variants")
+        if "desc_addons" in obj:
+            _validate_desc_entries(obj["desc_addons"], f"Objekt '{object_id}'", field_name="desc_addons")
+        _validate_privacy_fields(obj, f"Objekt '{object_id}'")
+        for hook_key in ("on_examine", "on_read", "on_open", "on_play"):
+            if hook_key in obj and obj[hook_key] is not None:
+                hook_effects = obj[hook_key]
+                if not isinstance(hook_effects, list):
+                    hook_effects = [hook_effects]
+                for effect_index, effect in enumerate(hook_effects):
+                    h_ctx = f"Objekt '{object_id}'.{hook_key} #{effect_index}"
+                    _validate_effect(effect, h_ctx, room_ids=room_ids)
+                    validate_effect_references(effect, h_ctx, has_context_npc=False)
+
     for npc in npcs:
         _validate_npc_autonomy(npc["id"], npc, room_ids, cond_refs, f"NPC '{npc['id']}'")
         states_dict = npc.get("states")

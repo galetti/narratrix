@@ -4,6 +4,7 @@ from collections import deque
 from typing import TYPE_CHECKING
 
 from engine.access import get_exit_doors
+from engine.constants import STATE_BROKEN
 from engine.strings import Texts
 
 if TYPE_CHECKING:
@@ -14,17 +15,23 @@ class Pathfinder:
     def __init__(self, game: GameState) -> None:
         self.game: GameState = game
 
-    def _is_exit_passable(self, room_id: str, direction: str) -> bool:
-        return all(
-            door.get("is_open", True)
-            for door in get_exit_doors(self.game, room_id, direction)
-        )
+    def _is_exit_passable(
+        self, room_id: str, direction: str, can_open_unlocked: bool = False
+    ) -> bool:
+        for door in get_exit_doors(self.game, room_id, direction):
+            if door.get("is_open", True) or door.get("state") == STATE_BROKEN:
+                continue
+            if can_open_unlocked and not door.get("is_locked", False):
+                continue
+            return False
+        return True
 
     def find_path(
         self,
         start_room_id: str | None,
         target_room_id: str | None,
         respect_blockers: bool = True,
+        can_open_unlocked_doors: bool = False,
     ) -> list[str] | None:
         if not start_room_id or not target_room_id:
             return None
@@ -40,7 +47,9 @@ class Pathfinder:
             current = path[-1]
             room = self.game.rooms[current]
             for direction, target in room.get("exits", {}).items():
-                if respect_blockers and not self._is_exit_passable(current, direction):
+                if respect_blockers and not self._is_exit_passable(
+                    current, direction, can_open_unlocked=can_open_unlocked_doors
+                ):
                     continue
                 if target in visited or target not in self.game.rooms:
                     continue

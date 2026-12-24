@@ -11,6 +11,7 @@ COMMON_NPCS: list[NPCData] = [
         "desc": "Die fromme, resolut auftretende Besitzerin des Gästehauses auf Maupiti.",
         "location": "saloon",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Maguy, the pious, protective innkeeper of the guesthouse on Maupiti Island. "
@@ -38,6 +39,7 @@ COMMON_NPCS: list[NPCData] = [
         "desc": "Eine junge Bewohnerin bei Maguy mit einem nervösen, fast überdrehten Lachen.",
         "location": "in_front_of_maguys",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Sue, a lively young woman staying at Maguy's house and Anita's best friend. "
@@ -65,6 +67,7 @@ COMMON_NPCS: list[NPCData] = [
         "desc": "Eine scharfzüngige, politisch engagierte Bewohnerin von Maguys Haus.",
         "location": "anita_room",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Anita, a sharp-tongued, politically outspoken woman living at Maguy's guesthouse. "
@@ -92,6 +95,7 @@ COMMON_NPCS: list[NPCData] = [
         "desc": "Kapitän der Jacht Brisban. Er wirkt aufgewühlt und angespannt.",
         "location": "bob_cabin",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Bob, captain of the yacht Brisban and Marie's jealous but devoted partner. "
@@ -119,6 +123,7 @@ COMMON_NPCS: list[NPCData] = [
         "desc": "Erster Offizier der Brisban, ruhig und verschlossen.",
         "location": "anton_cabin",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Anton, first mate of the Brisban. You are quiet, observant, "
@@ -146,6 +151,7 @@ COMMON_NPCS: list[NPCData] = [
         "desc": "Kapitän des Fischkutters Bamboo. Er hat tiefe Augenringe und wirkt extrem nervös.",
         "location": "pier",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Bruce, captain of the fishing boat Bamboo. You look exhausted, irritable, "
@@ -173,6 +179,7 @@ COMMON_NPCS: list[NPCData] = [
         "desc": "Seemann auf der Bamboo. Er beobachtet die Umgebung mit kühler, berechnender Ruhe.",
         "location": "roy_cabin",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Roy, a sailor aboard the Bamboo. You are calculating, cold-blooded, "
@@ -200,6 +207,7 @@ COMMON_NPCS: list[NPCData] = [
         "desc": "Ein ruhiger, kettenrauchender Seemann der Bamboo mit wachsamen Augen.",
         "location": "chris_cabin",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Chris, a quiet, chain-smoking crewman on the Bamboo. "
@@ -227,6 +235,7 @@ COMMON_NPCS: list[NPCData] = [
         "desc": "Ein alter, abergläubischer Fischer von Maupiti, der das Meer besser kennt als jeder andere.",
         "location": "north_beach",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Juste, an old superstitious fisherman of Maupiti Island. "

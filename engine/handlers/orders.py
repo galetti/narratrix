@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from engine.constants import ATTR_ALIASES, ATTR_NAME
+from engine.handlers.common import CommonHandler
 from engine.resolver import Resolver
 from engine.schema import NPCCustomOrderData, NPCData
 from engine.strings import Texts
@@ -306,6 +307,9 @@ class OrderHandler:
             return
 
         npc_name = str(npc.get(ATTR_NAME, npc["id"]))
+        if not CommonHandler.is_npc_active(npc):
+            game.log("error", Texts.ORDER_NPC_INACTIVE.format(npc=npc_name))
+            return
         orders_cfg = npc.get("orders") if isinstance(npc.get("orders"), dict) else {}
         is_local = npc.get("location") == game.location
         is_remote_capable = bool(
@@ -428,7 +432,11 @@ class OrderHandler:
                         Texts.ORDER_NO_EXIT.format(npc=npc_name, direction=dir_label),
                     )
                     return
-                if not game.pathfinder._is_exit_passable(current_loc, direction):
+                if not game.pathfinder._is_exit_passable(
+                    current_loc,
+                    direction,
+                    can_open_unlocked=bool(npc.get("can_open_doors", False)),
+                ):
                     blocked_msg = orders_cfg.get("blocked_msg") or Texts.ORDER_PATH_BLOCKED
                     game.log(
                         "error",
@@ -460,7 +468,11 @@ class OrderHandler:
                 if current_loc == target_room_id:
                     game.log("info", Texts.ORDER_ALREADY_THERE.format(npc=npc_name))
                     return
-                path = game.pathfinder.find_path(current_loc, target_room_id)
+                path = game.pathfinder.find_path(
+                    current_loc,
+                    target_room_id,
+                    can_open_unlocked_doors=bool(npc.get("can_open_doors", False)),
+                )
                 if path is None:
                     blocked_msg = orders_cfg.get("blocked_msg") or Texts.ORDER_PATH_BLOCKED
                     game.log(

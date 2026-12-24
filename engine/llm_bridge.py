@@ -133,6 +133,9 @@ class LLMBridge:
         cls,
         provider: LLMProviderSpec,
         messages: list[dict[str, str]],
+        *,
+        temperature: float = 0.7,
+        max_tokens: int = 1024,
     ) -> str | None:
         if requests is None:
             return None
@@ -146,8 +149,8 @@ class LLMBridge:
         payload: dict[str, Any] = {
             "model": model_name,
             "messages": messages,
-            "temperature": 0.7,
-            "max_tokens": 1024,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
         }
         try:
             response = requests.post(
@@ -205,6 +208,8 @@ class LLMBridge:
         fallback_api_key: str | None = None,
         providers: list[dict[str, Any]] | None = None,
         response_filter: Callable[[str], str | None] | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
     ) -> str | None:
         if requests is None:
             return None
@@ -242,8 +247,15 @@ class LLMBridge:
         if not active_chain:
             return None
 
+        resolved_temp = 0.7 if temperature is None else float(temperature)
+        resolved_max_tokens = 1024 if max_tokens is None else int(max_tokens)
         for spec in active_chain:
-            raw = LLMBridge._post_completion(spec, messages)
+            raw = LLMBridge._post_completion(
+                spec,
+                messages,
+                temperature=resolved_temp,
+                max_tokens=resolved_max_tokens,
+            )
             if not raw:
                 continue
             if response_filter is not None:

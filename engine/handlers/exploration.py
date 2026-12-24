@@ -172,9 +172,7 @@ class ExplorationHandler:
         try:
             target = Resolver.resolve_target(game, clean_args, location_filter=FILTER_RECURSIVE, verb='look')
             if target:
-                desc = target.get(ATTR_DESC, Texts.LOOK_DEFAULT)
-                if target.get("openable") and target.get("is_open") and target.get("open_desc"):
-                    desc = str(target["open_desc"])
+                desc = game.render_object_desc(target)
                 status: list[str] = []
                 
                 # Temperatur Info
@@ -203,7 +201,14 @@ class ExplorationHandler:
                         total_weight = CommonHandler.get_scale_measured_weight(
                             game, target[ATTR_ID]
                         )
-                        status.append(Texts.LOOK_SCALE_DISPLAY.format(total_weight))
+                        custom_fmt = target.get("scale_display_fmt")
+                        if isinstance(custom_fmt, str) and custom_fmt:
+                            try:
+                                status.append(custom_fmt.format(scale=target[ATTR_NAME], weight=total_weight))
+                            except (KeyError, ValueError, IndexError):
+                                status.append(Texts.LOOK_SCALE_DISPLAY.format(total_weight))
+                        else:
+                            status.append(Texts.LOOK_SCALE_DISPLAY.format(total_weight))
 
                 # Container Status
                 if target.get('type') in [TYPE_CONTAINER, TYPE_SURFACE]:
@@ -227,6 +232,11 @@ class ExplorationHandler:
                 
                 if status: desc += " " + " ".join(status)
                 game.log('story', desc)
+                on_examine = target.get("on_examine")
+                if on_examine:
+                    game.effects.process(on_examine)
+                    game.events.update()
+                    game.trees.update()
         except ResolutionError as e:
             game.log('error', str(e))
 
@@ -254,6 +264,11 @@ class ExplorationHandler:
                     game.log("info", Texts.READ_CLOSED.format(target=target[ATTR_NAME]))
                     return
                 game.log("story", str(read_text))
+                on_read = target.get("on_read")
+                if on_read:
+                    game.effects.process(on_read)
+                    game.events.update()
+                    game.trees.update()
                 return
             ExplorationHandler.look(game, args)
         except ResolutionError as exc:
@@ -358,11 +373,7 @@ class ExplorationHandler:
                         tool_bonus = float(active_tool.get("acoustic_boost", 0.0))
                         best_vol = 0.0
                         best_event = None
-                        for ev in game.events.events:
-                            if not ev.get("sound_msg") or not ev.get("origin_id"):
-                                continue
-                            if not game.events.evaluate_condition(ev.get("condition", {})):
-                                continue
+                        for ev in game.events.get_active_sound_sources():
                             vol = ExplorationHandler._volume_through_neighbor(
                                 game,
                                 ev["origin_id"],
@@ -383,10 +394,24 @@ class ExplorationHandler:
                                     message=best_event["sound_msg"],
                                 ),
                             )
-                            can_trigger = not best_event.get("triggered") or best_event.get("repeat", False)
-                            if can_trigger:
-                                best_event["triggered"] = True
-                                best_event["last_triggered_at"] = game.time
+                            source_event = (
+                                next(
+                                    (e for e in game.events.events if e.get("id") == best_event.get("id")),
+                                    None,
+                                )
+                                if best_event.get("id")
+                                else None
+                            )
+                            if source_event is not None:
+                                can_trigger = not source_event.get("triggered") or source_event.get("repeat", False)
+                                if can_trigger:
+                                    source_event["triggered"] = True
+                                    source_event["last_triggered_at"] = game.time
+                                    if source_event.get("listen_effects"):
+                                        game.effects.process(source_event["listen_effects"])
+                                    if source_event.get("effects"):
+                                        game.effects.process(source_event["effects"])
+                            elif best_event.get("listen_effects") or best_event.get("effects"):
                                 if best_event.get("listen_effects"):
                                     game.effects.process(best_event["listen_effects"])
                                 if best_event.get("effects"):
@@ -412,11 +437,7 @@ class ExplorationHandler:
 
                 if target_room_id:
                     best_vol = 0.0
-                    for ev in game.events.events:
-                        if not ev.get("sound_msg") or not ev.get("origin_id"):
-                            continue
-                        if not game.events.evaluate_condition(ev.get("condition", {})):
-                            continue
+                    for ev in game.events.get_active_sound_sources():
                         vol = ExplorationHandler._volume_through_neighbor(
                             game,
                             ev["origin_id"],
@@ -459,13 +480,8 @@ class ExplorationHandler:
                 return
 
         audible_count = 0
-        for event in game.events.events:
-            origin = event.get("origin_id")
-            if not origin or "sound_msg" not in event:
-                continue
-            if not game.events.evaluate_condition(event.get("condition", {})):
-                continue
-
+        for event in game.events.get_active_sound_sources():
+            origin = event["origin_id"]
             vol, direction = game.acoustics.get_audibility_info(
                 origin, game.location, use_player_tools=bool(inventory_boost_tool)
             )
@@ -486,8 +502,12 @@ class ExplorationHandler:
                 )
 
         if audible_count == 0:
-            game.log(
-                "info",
-                Texts.LISTEN_QUIET_STATION,
-            )
+            custom_silence = game.config.get("settings", {}).get("ambient_silence_text")
+            if isinstance(custom_silence, str) and custom_silence:
+                silence_msg = custom_silence
+            elif str(game.config.get("settings", {}).get("genre", "")).startswith("1950s"):
+                silence_msg = Texts.LISTEN_QUIET_DEFAULT
+            else:
+                silence_msg = Texts.LISTEN_QUIET_STATION
+            game.log("info", silence_msg)
         game.tick(1)

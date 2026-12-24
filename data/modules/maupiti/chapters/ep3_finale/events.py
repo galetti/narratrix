@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from engine.constants import LOC_VOID
 from engine.schema import EventData, NarrativeTreeData, QuestDefinitionData
 
 QUESTS: dict[str, QuestDefinitionData] = {
@@ -75,7 +76,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "condition": {
                             "type": "all",
                             "conditions": [
-                                {"type": "time_of_day", "from": "16:00", "to": "16:59"},
+                                {"type": "time_of_day", "from": "16:00", "to": "17:00"},
                                 {"type": "inventory", "item": "strongbox", "not": True},
                                 {"type": "knowledge", "value": "ep2_roy_took_strongbox", "not": True},
                             ],
@@ -103,7 +104,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "jump_to_low_afternoon_no_spawn",
                         "priority": 80,
                         "to": "tide_low_afternoon",
-                        "condition": {"type": "time_of_day", "from": "16:00", "to": "16:59"},
+                        "condition": {"type": "time_of_day", "from": "16:00", "to": "17:00"},
                         "message": (
                             "Tiefste Ebbe am Gezeitenteich: Die Inschrift „Walassou“ liegt vollständig frei!"
                         ),
@@ -125,7 +126,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "jump_to_medium_evening",
                         "priority": 70,
                         "to": "tide_medium_evening",
-                        "condition": {"type": "time_of_day", "from": "17:00", "to": "23:59"},
+                        "condition": {"type": "time_of_day", "from": "17:00", "to": "24:00"},
                         "effects": [
                             {"type": "learn", "fact": "ep3_tide_medium_evening"},
                         ],
@@ -138,7 +139,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "to_low_afternoon",
                         "priority": 100,
                         "to": "tide_low_afternoon",
-                        "condition": {"type": "time_of_day", "from": "16:00", "to": "16:59"},
+                        "condition": {"type": "time_of_day", "from": "16:00", "to": "17:00"},
                         "message": (
                             "Tiefste Ebbe am Gezeitenteich: Die Inschrift „Walassou“ liegt vollständig frei!"
                         ),
@@ -163,7 +164,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "condition": {
                             "type": "all",
                             "conditions": [
-                                {"type": "time_of_day", "from": "16:00", "to": "16:59"},
+                                {"type": "time_of_day", "from": "16:00", "to": "17:00"},
                                 {"type": "inventory", "item": "strongbox", "not": True},
                                 {"type": "knowledge", "value": "ep2_roy_took_strongbox", "not": True},
                             ],
@@ -187,15 +188,49 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                             {"type": "learn", "fact": "ep3_low_tide_walassou"},
                         ],
                     },
+                    {
+                        "id": "midday_skip_to_evening",
+                        "priority": 50,
+                        "to": "tide_medium_evening",
+                        "condition": {"type": "time_of_day", "from": "17:00", "to": "24:00"},
+                        "effects": [{"type": "learn", "fact": "ep3_tide_medium_evening"}],
+                    },
                 ],
             },
             "tide_low_afternoon": {
                 "branches": [
                     {
+                        "id": "to_medium_evening_submerge",
+                        "priority": 110,
+                        "to": "tide_medium_evening",
+                        "condition": {
+                            "type": "all",
+                            "conditions": [
+                                {"type": "time_of_day", "from": "17:00", "to": "24:00"},
+                                {"type": "item_location", "item": "strongbox", "location": "pond"},
+                            ],
+                        },
+                        "message": "Die Flut kehrt zurück, überspült den Gezeitenteich und versenkt die unberührte Geldkassette wieder im Schlick.",
+                        "effects": [
+                            {"type": "spawn_item", "item": "strongbox", "location": LOC_VOID},
+                            {
+                                "type": "update_object",
+                                "target": "pond_water",
+                                "updates": {
+                                    "desc": (
+                                        "Das Wasser des Gezeitenteichs steigt wieder langsam an "
+                                        "und verdeckt den Grund nach und nach."
+                                    )
+                                },
+                            },
+                            {"type": "learn", "fact": "ep3_tide_medium_evening"},
+                        ],
+                    },
+                    {
                         "id": "to_medium_evening",
                         "priority": 100,
                         "to": "tide_medium_evening",
-                        "condition": {"type": "time_of_day", "from": "17:00", "to": "19:59"},
+                        "condition": {"type": "time_of_day", "from": "17:00", "to": "24:00"},
                         "message": "Die Flut kehrt zurück und umspült wieder die Felsen am Gezeitenteich.",
                         "effects": [
                             {
@@ -210,7 +245,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                             },
                             {"type": "learn", "fact": "ep3_tide_medium_evening"},
                         ],
-                    }
+                    },
                 ],
             },
             "tide_medium_evening": {
@@ -219,7 +254,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "to_full_night",
                         "priority": 100,
                         "to": "tide_full_night",
-                        "condition": {"type": "time_of_day", "from": "20:00", "to": "23:59"},
+                        "condition": {"type": "time_of_day", "from": "20:00", "to": "24:00"},
                         "effects": [
                             {
                                 "type": "update_object",
@@ -278,7 +313,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "shots_window_passed_evening",
                         "priority": 5,
                         "to": "after_shots",
-                        "condition": {"type": "time_of_day", "from": "18:30", "to": "23:59"},
+                        "condition": {"type": "time_of_day", "from": "18:30", "to": "24:00"},
                         "effects": [
                             {"type": "learn", "fact": "ep3_shots_fired"},
                             {"type": "quest_update", "id": "ep3_final_investigation", "stage": 1},
@@ -292,13 +327,14 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "body_washes_up",
                         "priority": 100,
                         "to": "body_found",
-                        "condition": {"type": "time_of_day", "from": "18:30", "to": "19:29"},
+                        "condition": {"type": "time_of_day", "from": "18:30", "to": "19:30"},
                         "origin_id": "south_beach",
                         "volume": 0.85,
                         "sound_msg": "Am Südstrand taumelt Bruce vor einem dunklen Schatten in der Brandung zurück!",
                         "muffled_msg": "Vom Südstrand dringt ein erstickter Schrei durch den auffrischenden Abendwind.",
                         "effects": [
                             {"type": "spawn_item", "item": "lucie_body", "location": "south_beach"},
+                            {"type": "set_weather", "value": "storm"},
                             {"type": "learn", "fact": "ep3_body_washed_up"},
                             {"type": "quest_update", "id": "ep3_final_investigation", "stage": 2},
                         ],
@@ -307,13 +343,14 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "body_and_report_late",
                         "priority": 50,
                         "to": "storm_gathering",
-                        "condition": {"type": "time_of_day", "from": "19:30", "to": "23:59"},
+                        "condition": {"type": "time_of_day", "from": "19:30", "to": "24:00"},
                         "message": (
-                            "Ein zweiter Sturm zieht über Maupiti auf! Bruce stürzt bleich in den Salon: "
-                            "„Ich habe Marie gefunden… sie ist tot!“ – während der Wind alle ins Gästehaus treibt."
+                            "Ein zweiter Zyklon bricht über Maupiti herein! Bruce stürzt bleich ins Gästehaus: "
+                            "„Ich habe Marie gefunden… sie ist tot!“ – während der Sturm alle in den Salon treibt."
                         ),
                         "effects": [
                             {"type": "spawn_item", "item": "lucie_body", "location": "south_beach"},
+                            {"type": "set_weather", "value": "cyclone"},
                             {"type": "learn", "fact": "ep3_body_washed_up"},
                             {"type": "learn", "fact": "ep3_body_reported"},
                             {"type": "learn", "fact": "ep3_storm_gathering_called"},
@@ -328,13 +365,14 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "bruce_reports_body",
                         "priority": 100,
                         "to": "storm_gathering",
-                        "condition": {"type": "time_of_day", "from": "19:30", "to": "23:59"},
+                        "condition": {"type": "time_of_day", "from": "19:30", "to": "24:00"},
                         "message": (
-                            "Sturmböen peitschen gegen die Fensterläden. Bruce verkündet tonlos: "
+                            "Ein zweiter Zyklon peitscht gegen die Fensterläden. Bruce verkündet tonlos: "
                             "„Ich habe Marie am Südstrand gefunden. Sie ist tot.“ "
                             "Alle Bewohner eilen vor dem Unwetter in den Salon von Maguys Villa!"
                         ),
                         "effects": [
+                            {"type": "set_weather", "value": "cyclone"},
                             {"type": "learn", "fact": "ep3_body_reported"},
                             {"type": "learn", "fact": "ep3_storm_gathering_called"},
                         ],
@@ -360,11 +398,19 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "priority": 100,
                         "to": "scale_solved",
                         "condition": {
-                            "type": "scale_weight",
-                            "item": "pirate_scale",
-                            "op": "==",
-                            "value": 2.0,
-                            "tolerance": 0.05,
+                            "type": "all",
+                            "conditions": [
+                                {
+                                    "type": "scale_weight",
+                                    "item": "pirate_scale",
+                                    "op": "==",
+                                    "value": 2.0,
+                                    "tolerance": 0.05,
+                                },
+                                {"type": "item_location", "item": "pirate_skull_1", "location": "pirate_scale"},
+                                {"type": "item_location", "item": "pirate_skull_2", "location": "pirate_scale"},
+                                {"type": "item_location", "item": "pirate_skull_3", "location": "pirate_scale"},
+                            ],
                         },
                         "message": (
                             "Die steinerne Waage rastet mit einem dumpfen Knirschen exakt bei zwei Kilogramm ein! "
@@ -468,6 +514,8 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                 "target": "saloon_front_door",
                                 "updates": {"is_open": True, "is_locked": False},
                             },
+                            {"type": "set_weather", "value": "rain"},
+                            {"type": "forget", "fact": "ep3_storm_gathering_called"},
                         ],
                     }
                 ],
@@ -516,6 +564,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                 "outcome": "case_solved_perfect",
                             },
                             {"type": "learn", "fact": "ep3_case_solved_perfect"},
+                            {"type": "set_npc_state", "npc": "roy", "value": "arrested"},
                         ],
                     },
                     {
@@ -526,9 +575,50 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                             "type": "all",
                             "conditions": [
                                 {"type": "knowledge", "value": "ep3_quiz_q6_answered"},
-                                {"type": "knowledge", "value": "ep3_quiz_q2_correct"},
-                                {"type": "knowledge", "value": "ep3_quiz_q3_correct"},
-                                {"type": "knowledge", "value": "ep3_quiz_q5_correct"},
+                                {
+                                    "type": "any",
+                                    "conditions": [
+                                        {
+                                            "type": "all",
+                                            "conditions": [
+                                                {"type": "knowledge", "value": "ep3_quiz_q2_correct"},
+                                                {"type": "knowledge", "value": "ep3_quiz_q3_correct"},
+                                                {"type": "knowledge", "value": "ep3_quiz_q5_correct"},
+                                            ],
+                                        },
+                                        {
+                                            "type": "all",
+                                            "conditions": [
+                                                {"type": "knowledge", "value": "ep3_quiz_q2_correct"},
+                                                {"type": "knowledge", "value": "ep3_quiz_q3_correct"},
+                                                {
+                                                    "type": "any",
+                                                    "conditions": [
+                                                        {"type": "knowledge", "value": "ep3_quiz_q1_correct"},
+                                                        {"type": "knowledge", "value": "ep3_quiz_q4_correct"},
+                                                        {"type": "knowledge", "value": "ep3_quiz_q6_correct"},
+                                                    ],
+                                                },
+                                            ],
+                                        },
+                                        {
+                                            "type": "all",
+                                            "conditions": [
+                                                {"type": "knowledge", "value": "ep3_quiz_q1_correct"},
+                                                {"type": "knowledge", "value": "ep3_quiz_q4_correct"},
+                                                {"type": "knowledge", "value": "ep3_quiz_q5_correct"},
+                                                {"type": "knowledge", "value": "ep3_quiz_q6_correct"},
+                                                {
+                                                    "type": "any",
+                                                    "conditions": [
+                                                        {"type": "knowledge", "value": "ep3_quiz_q2_correct"},
+                                                        {"type": "knowledge", "value": "ep3_quiz_q3_correct"},
+                                                    ],
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
                             ],
                         },
                         "message": (
@@ -543,6 +633,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                 "outcome": "case_solved_partial",
                             },
                             {"type": "learn", "fact": "ep3_case_solved_partial"},
+                            {"type": "set_npc_state", "npc": "roy", "value": "arrested"},
                         ],
                     },
                     {
@@ -607,21 +698,26 @@ EVENTS: list[EventData] = [
         ],
     },
     {
-        "id": "ep3_inspect_lucie_body",
+        "id": "ep3_identify_lucie_from_photo",
         "trigger": "condition",
         "condition": {
             "type": "all",
             "conditions": [
-                {"type": "location", "value": "south_beach"},
-                {"type": "knowledge", "value": "ep3_body_washed_up"},
+                {"type": "knowledge", "value": "ep3_lucie_body_inspected"},
+                {
+                    "type": "any",
+                    "conditions": [
+                        {"type": "knowledge", "value": "ep3_saw_lucie_photo"},
+                        {"type": "inventory", "item": "lucie_photo"},
+                    ],
+                },
             ],
         },
         "message": (
-            "Du kniest neben der angespülten Leiche am Südstrand nieder: kurzes schwarzes Haar, "
-            "ein schlichtes Dienstarmband – das ist nicht die blonde Marie, sondern Lucie!"
+            "Du vergleichst die Gesichtszüge und das kurze schwarze Haar der Toten mit dem Foto aus "
+            "Chris' Kajüte: Es gibt keinen Zweifel – die Tote am Südstrand ist Lucie!"
         ),
         "effects": [
-            {"type": "learn", "fact": "ep3_lucie_body_inspected"},
             {"type": "learn", "fact": "ep3_lucie_identified"},
         ],
     },

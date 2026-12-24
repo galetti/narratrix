@@ -4,7 +4,9 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING, Any, Callable
 
-from engine.constants import ATTR_NAME
+from engine.access import get_exit_doors
+from engine.constants import ATTR_NAME, LOC_VOID
+from engine.handlers.common import CommonHandler
 from engine.strings import Texts
 from engine.schema import NPCData
 
@@ -98,6 +100,8 @@ class AISystem:
     def process_all_npcs(self, minutes: int = 1) -> None:
         """Wird jeden Tick aufgerufen."""
         for npc in self.game.npcs:
+            if not CommonHandler.is_npc_active(npc) or npc.get("location") == LOC_VOID:
+                continue
             self._prepare_active_order(npc)
             self._handle_movement(npc, minutes)
             if self._finalize_or_hold_active_order(npc):
@@ -171,6 +175,11 @@ class AISystem:
             return False
         if 'end_time' in entry and self.game.time >= int(entry['end_time']):
             return False
+        if 'from' in entry and 'to' in entry:
+            if not self.game.events.evaluate_condition(
+                {'type': 'time_of_day', 'from': entry['from'], 'to': entry['to']}
+            ):
+                return False
         if 'condition' in entry:
             return self.game.events.evaluate_condition(entry['condition'])
         return True
@@ -230,17 +239,42 @@ class AISystem:
         if entry is None:
             return False
         target = entry.get('target')
-        if not isinstance(target, str) or target not in self.game.rooms:
-            rooms = self._entry_rooms(entry)
-            if not rooms:
-                return False
-            target = max(rooms.items(), key=lambda kv: kv[1])[0]
-        if target not in self.game.rooms:
+        if isinstance(target, str) and target in self.game.rooms:
+            npc['stay_until'] = 0
+            npc.pop('_pending_stay', None)  # type: ignore[misc]
+            if npc.get('location') != target:
+                self.move_npc(npc['id'], target)
+            return True
+
+        rooms = {
+            rid: w
+            for rid, w in self._entry_rooms(entry).items()
+            if rid in self.game.rooms
+        }
+        if not rooms:
             return False
-        npc['stay_until'] = 0
-        npc.pop('_pending_stay', None)  # type: ignore[misc]
-        if npc.get('location') != target:
-            self.move_npc(npc['id'], target)
+        if len(rooms) == 1:
+            chosen = next(iter(rooms))
+            npc['stay_until'] = 0
+            npc.pop('_pending_stay', None)  # type: ignore[misc]
+            if npc.get('location') != chosen:
+                self.move_npc(npc['id'], chosen)
+            return True
+
+        if npc.get('path') and npc.get('target_location') in rooms:
+            return True
+        current_loc = npc.get('location')
+        if current_loc in rooms and self.game.time < int(npc.get('stay_until', 0)):
+            return True
+        room_ids = list(rooms.keys())
+        weights = [rooms[rid] for rid in room_ids]
+        chosen = self.game.rng.choices(room_ids, weights=weights, k=1)[0]
+        stay_minutes = max(0, int(entry.get('stay_minutes', 5)))
+        if chosen == current_loc:
+            npc['stay_until'] = self.game.time + stay_minutes
+            return True
+        if self.move_npc(npc['id'], chosen):
+            npc['_pending_stay'] = stay_minutes
         return True
 
     def _act_schedule(self, npc: NPCData, sys: AISystem) -> bool:
@@ -396,7 +430,11 @@ class AISystem:
         if npc.get('target_location') == target_room_id and npc.get('path'):
             return True
 
-        path = self.game.pathfinder.find_path(start_room, target_room_id)
+        path = self.game.pathfinder.find_path(
+            start_room,
+            target_room_id,
+            can_open_unlocked_doors=bool(npc.get('can_open_doors', False)),
+        )
         if path:
             npc['path'] = path
             npc['target_location'] = target_room_id
@@ -409,6 +447,7 @@ class AISystem:
         path = npc.get('path')
         if not path: return
 
+        can_open = bool(npc.get('can_open_doors', False))
         speed = npc.get('speed', 1.0)
         current_acc = npc.get('move_acc', 0.0) + (speed * minutes)
         
@@ -422,16 +461,30 @@ class AISystem:
                 npc['move_acc'] = 0.0
                 return
             exits = self.game.rooms[old_room_id].get('exits', {})
-            has_passable = any(
-                self.game.pathfinder._is_exit_passable(old_room_id, key)
+            matching_dirs = [
+                key
                 for key, value in exits.items()
                 if value == next_room_id
-            )
-            if not has_passable:
+                and self.game.pathfinder._is_exit_passable(
+                    old_room_id, key, can_open_unlocked=can_open
+                )
+            ]
+            if not matching_dirs:
                 npc['path'] = []
                 npc['target_location'] = None
                 npc['move_acc'] = 0.0
                 return
+            if can_open:
+                for door in get_exit_doors(self.game, old_room_id, matching_dirs[0]):
+                    if not door.get('is_open', True) and not door.get('is_locked', False):
+                        door['is_open'] = True
+                        if old_room_id == self.game.location or next_room_id == self.game.location:
+                            self.game.log(
+                                'character',
+                                Texts.NPC_OPENS_DOOR.format(
+                                    npc=npc[ATTR_NAME], door=door[ATTR_NAME]
+                                ),
+                            )
             
             npc['location'] = next_room_id
             npc['level'] = 0
@@ -481,6 +534,8 @@ class AISystem:
     def notify_noise(self, origin_id: str, volume: float) -> None:
         source_volume = max(0.0, float(volume))
         for npc in self.game.npcs:
+            if not CommonHandler.is_npc_active(npc) or npc.get('location') == LOC_VOID:
+                continue
             if npc.get('behavior_id') != 'guard':
                 continue
             propagated, _ = self.game.acoustics.get_audibility_info(

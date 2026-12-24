@@ -103,12 +103,16 @@ class InventoryHandler:
                 and CommonHandler.get_total_weight(game, obj) < float('inf')
             ]
             taken: list[str] = []
+            skipped_observed: list[dict[str, Any]] = []
             affected_scales: list[dict[str, Any]] = []
             for item in candidates:
                 if item.get(ATTR_MATTER) == MATTER_LIQUID: continue
                 
                 # Check Reach (Reichweite)
                 if not is_directly_reachable(game, item, upward_reach=1):
+                    continue
+                if not CommonHandler.check_observed_action(game, item, "take", silent=True):
+                    skipped_observed.append(item)
                     continue
 
                 affected_scales.extend(CommonHandler.get_scale_ancestors(game, item.get('location')))
@@ -127,8 +131,13 @@ class InventoryHandler:
             if taken:
                 game.log('success', Texts.TAKE_ALL_SUCCESS.format(', '.join(taken)))
                 CommonHandler.log_scale_updates(game, affected_scales)
+                if skipped_observed:
+                    game.log('info', Texts.TAKE_ALL_SKIPPED_OBSERVED)
                 game.tick(len(taken))
-            else: game.log('info', Texts.TAKE_ALL_NOTHING)
+            elif skipped_observed:
+                CommonHandler.check_observed_action(game, skipped_observed[0], "take")
+            else:
+                game.log('info', Texts.TAKE_ALL_NOTHING)
             return
 
         clean_args = Resolver.clean_args(item_words)
@@ -216,6 +225,9 @@ class InventoryHandler:
                             game, target, tool_words
                         )
                     return game.log('error', Texts.TAKE_LIQUID_ERROR)
+
+                if not CommonHandler.check_observed_action(game, target, "take"):
+                    return
 
                 old_scales = CommonHandler.get_scale_ancestors(game, target.get('location'))
 
@@ -324,6 +336,9 @@ class InventoryHandler:
                 if not npc:
                     game.log('error', Texts.GIVE_NPC_NOT_HERE)
                     return
+                if not CommonHandler.is_npc_active(npc):
+                    game.log('error', Texts.TALK_NPC_INACTIVE.format(npc=npc[ATTR_NAME]))
+                    return
                 if not is_directly_reachable(game, npc):
                     game.log('error', reach_error(game, npc))
                     return
@@ -391,14 +406,16 @@ class InventoryHandler:
                 for t_id in trigger_ids:
                     game.add_knowledge(t_id)
 
+                was_dialogue_active = game.dialogue_active
                 game.dialogue_active = True
                 game.dialogue_partner = npc
                 game.dialogue_system._conversation_history.clear()
 
-                game.log(
-                    'event',
-                    Texts.DIALOGUE_HEADER.format(npc=npc[ATTR_NAME].upper()),
-                )
+                if not was_dialogue_active:
+                    game.log(
+                        'event',
+                        Texts.DIALOGUE_HEADER.format(npc=npc[ATTR_NAME].upper()),
+                    )
             except ResolutionError as e:
                 game.log('error', str(e))
                 return
@@ -413,6 +430,135 @@ class InventoryHandler:
             if effects:
                 game.effects.process(effects, context_npc=npc)
             game.tick(1)
+            if not was_dialogue_active and game.dialogue_active and game.dialogue_partner is npc:
+                game.dialogue_system.show_topics(npc)
+
+    @staticmethod
+    def show(game: GameState, args: list[str]) -> None:
+        npc: NPCData | None = None
+        reaction_entry: DialogueOptionData | None = None
+        item_name = ""
+        was_dialogue_active = False
+
+        with game.lock:
+            if game.hidden_in:
+                game.log('error', Texts.ERR_HIDDEN)
+                return
+            if not args:
+                game.log('error', Texts.SHOW_MISSING_ARGS)
+                return
+
+            separators = ["an", "to", "dem", "der"]
+            sep_indices = [i for i, w in enumerate(args) if w.lower() in separators]
+            if sep_indices:
+                idx = sep_indices[0]
+                item_words = args[:idx]
+                npc_words = args[idx + 1 :]
+            elif game.dialogue_active and game.dialogue_partner is not None:
+                # Could be "zeige <item>" inside dialogue or "zeige <item> <npc>"
+                maybe_npc = Resolver.find_mentioned_npc(game, [args[-1]]) if len(args) >= 2 else None
+                if maybe_npc is not None:
+                    item_words = args[:-1]
+                    npc_words = [args[-1]]
+                else:
+                    item_words = list(args)
+                    npc_words = []
+            elif len(args) >= 2:
+                item_words = args[:-1]
+                npc_words = [args[-1]]
+            else:
+                game.log('error', Texts.SHOW_MISSING_ARGS)
+                return
+
+            try:
+                try:
+                    item = Resolver.resolve_target(
+                        game, item_words, location_filter=FILTER_INVENTORY, verb='show_item'
+                    )
+                except AmbiguityError as exc:
+                    resource_ids = {
+                        cand.get("resource_id")
+                        for cand in exc.candidates
+                        if isinstance(cand.get("resource_id"), str) and cand.get("resource_id")
+                    }
+                    if len(resource_ids) == 1 and len(exc.candidates) > 1 and all(
+                        cand.get("resource_id") in resource_ids for cand in exc.candidates
+                    ):
+                        item = exc.candidates[0]
+                    else:
+                        raise
+                if not item:
+                    return
+                item_name = str(item[ATTR_NAME])
+                if npc_words:
+                    npc = Resolver.find_mentioned_npc(game, npc_words)
+                elif game.dialogue_active and game.dialogue_partner is not None:
+                    npc = game.dialogue_partner
+                if not npc:
+                    game.log('error', Texts.SHOW_NPC_NOT_HERE)
+                    return
+                if not CommonHandler.is_npc_active(npc):
+                    game.log('error', Texts.TALK_NPC_INACTIVE.format(npc=npc[ATTR_NAME]))
+                    return
+                if not npc.get("remote_comms", False) and not is_directly_reachable(game, npc):
+                    game.log('error', reach_error(game, npc))
+                    return
+
+                current_state = npc.get('state', 'default')
+                if 'states' in npc:
+                    dialogue_db = npc['states'].get(current_state, {}).get('dialogue', {})
+                else:
+                    dialogue_db = npc.get('dialogue', {}).get(current_state, {})
+
+                item_id = item[ATTR_ID]
+                for _topic, entry in dialogue_db.items():
+                    if not isinstance(entry, dict) or 'show_item' not in entry:
+                        continue
+                    show_spec = entry['show_item']
+                    matches_item = (
+                        show_spec == item_id
+                        or (isinstance(show_spec, list) and item_id in show_spec)
+                    )
+                    if not matches_item:
+                        continue
+                    if 'condition' in entry and not game.events.evaluate_condition(entry['condition']):
+                        continue
+                    reaction_entry = entry  # type: ignore[assignment]
+                    break
+
+                if not reaction_entry:
+                    game.log(
+                        'character',
+                        Texts.SHOW_NO_REACTION.format(npc=npc[ATTR_NAME], item=item_name),
+                    )
+                    return
+
+                was_dialogue_active = game.dialogue_active
+                game.dialogue_active = True
+                game.dialogue_partner = npc
+                if not was_dialogue_active:
+                    game.dialogue_system._conversation_history.clear()
+                    game.log(
+                        'event',
+                        Texts.DIALOGUE_HEADER.format(npc=npc[ATTR_NAME].upper()),
+                    )
+            except ResolutionError as e:
+                game.log('error', str(e))
+                return
+
+        if npc is None or reaction_entry is None:
+            return
+
+        game.dialogue_system.print_dialogue(npc, reaction_entry, prompt_context=item_name)
+
+        with game.lock:
+            effects = reaction_entry.get('effects', reaction_entry.get('effect'))
+            if effects:
+                game.effects.process(effects, context_npc=npc)
+            game.events.update()
+            game.trees.update()
+            if not was_dialogue_active and game.dialogue_active and game.dialogue_partner is npc:
+                game.dialogue_system.show_topics(npc)
 
     @staticmethod
     def _capture_floating_liquid(

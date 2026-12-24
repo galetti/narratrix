@@ -22,6 +22,7 @@ CHAPTER_CONFIG: dict[str, Any] = {
     },
     "settings": {
         "language": "de",
+        "weather": "windy",
     },
     "rooms": ROOMS,
     "objects": ITEMS,

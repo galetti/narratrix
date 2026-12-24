@@ -11,6 +11,7 @@ NPCS: list[NPCData] = [
         "desc": "Die resolute Besitzerin des Gästehauses auf Maupiti.",
         "location": "saloon",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Maguy, innkeeper on Maupiti Island. Night has fallen after the cyclone, "
@@ -28,8 +29,16 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Guten Abend, Monsieur Lange. Die Nacht legt sich über Maupiti, und im Haus liegt Spannung in der Luft.",
                 "default": "Diese Nacht hat zu viele Schatten, Monsieur Lange. Fragen Sie ruhig konkret nach, wenn Sie etwas herausgefunden haben.",
+                "caught_stealing": {
+                    "text": "Aber Monsieur Lange! Nicht in dieser Nacht – legen Sie {target} sofort wieder hin!",
+                },
+                "caught_snooping": {
+                    "text": "In meinem Salon wird nicht heimlich an {target} herumgeschnüffelt, Monsieur Lange.",
+                },
                 "arc_bamboo_heist": {
                     "label": "Mit Maguy über das zurückeroberte Piratenbuch und die Nacht sprechen",
+                    "intent": "Talk to Maguy about the recovered pirate book and what is happening tonight.",
+                    "keywords": ["zurueckerobert", "zurückerobert", "piratenbuch", "anonymer brief", "abend", "nacht", "brief", "hilfe"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -50,6 +59,8 @@ NPCS: list[NPCData] = [
                 },
                 "arc_bob_witness": {
                     "label": "Mit Maguy über Roys vereitelten Einbruch und die Nacht sprechen",
+                    "intent": "Talk to Maguy about Bob catching Roy and the events of the night.",
+                    "keywords": ["vereitelt", "buecherschrank", "bücherschrank", "anonymer brief", "abend", "nacht", "brief", "einbruch"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -70,6 +81,8 @@ NPCS: list[NPCData] = [
                 },
                 "arc_stealth_unknown": {
                     "label": "Mit Maguy über den unbekannten Einbrecher und die Nacht sprechen",
+                    "intent": "Talk to Maguy about the unknown burglar and the events of the night.",
+                    "keywords": ["unbekannter einbrecher", "anonymer brief", "einbrecher", "abend", "nacht", "brief", "einbruch"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -89,6 +102,8 @@ NPCS: list[NPCData] = [
                 },
                 "brief_night_fallback": {
                     "label": "Maguy nach den Ereignissen des Abends fragen",
+                    "intent": "Ask Maguy what is going on tonight and about the anonymous letter.",
+                    "keywords": ["ereignisse des abends", "was ist los", "anonymer brief", "abend", "nacht", "brief", "passiert", "hilfe"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -106,6 +121,8 @@ NPCS: list[NPCData] = [
                 },
                 "report_juste_murder": {
                     "label": "Maguy von Justes Tod berichten",
+                    "intent": "Report old Juste's murder to Maguy.",
+                    "keywords": ["juste ist tot", "juste ermordet", "mord an juste", "juste", "ermordet", "mord", "leiche", "tot"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -362,6 +379,7 @@ NPCS: list[NPCData] = [
                 "hidden_diamond": {
                     "label": "Nach dem Diamanten fragen",
                     "hidden": True,
+                    "show_item": "diamond",
                     "condition": {"type": "inventory", "item": "diamond"},
                     "keywords": ["diamant", "edelstein", "juwel"],
                     "text": (
@@ -372,6 +390,7 @@ NPCS: list[NPCData] = [
                 "hidden_medaillon": {
                     "label": "Nach dem goldenen Medaillon fragen",
                     "hidden": True,
+                    "show_item": "medaillon",
                     "condition": {"type": "inventory", "item": "medaillon"},
                     "keywords": ["medaillon", "amulett", "anhaenger", "anhänger", "initialen"],
                     "text": (
@@ -449,6 +468,7 @@ NPCS: list[NPCData] = [
         "desc": "Seemann auf der Bamboo. In der Dunkelheit wirkt sein Blick noch kälter als am Tag.",
         "location": "pier",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Roy, a calculating sailor aboard the Bamboo. Depending on how Episode 1 went, "
@@ -466,10 +486,10 @@ NPCS: list[NPCData] = [
             },
             {
                 "id": "ep2_roy_midnight_prowl",
-                "from": "01:30",
+                "from": "01:15",
                 "to": "02:15",
                 "mandatory": True,
-                "rooms": {"juste_hut": 50, "north_beach": 50},
+                "rooms": {"in_front_of_justes": 50, "north_beach": 50},
                 "stay_minutes": 5,
             },
             {
@@ -490,8 +510,16 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Die Nacht auf einer kleinen Insel hat viele Schatten, Monsieur Lange.",
                 "default": "Kümmern Sie sich um Ihre eigenen Angelegenheiten.",
+                "caught_stealing": {
+                    "text": "Lassen Sie {target} sofort liegen, Detektiv, sonst wird diese Nacht für Sie noch ungemütlicher.",
+                },
+                "caught_snooping": {
+                    "text": "Finger weg von {target}! Ich dulde keine Schnüffler an meinen Sachen.",
+                },
                 "confront_exposed": {
                     "label": "Roy auf den Vorfall in Maries Zimmer ansprechen",
+                    "intent": "Confront Roy about the break-in in Marie's room.",
+                    "keywords": ["maries zimmer", "piratenbuch", "einbrecher", "einbruch", "vorfall"],
                     "condition": {
                         "type": "any",
                         "conditions": [
@@ -506,6 +534,8 @@ NPCS: list[NPCData] = [
                 },
                 "feigned_innocence": {
                     "label": "Roy nach den Ereignissen des Tages fragen",
+                    "intent": "Ask Roy about today's events and the guesthouse break-in.",
+                    "keywords": ["heute passiert", "ereignisse des tages", "einbruch", "einbrecher", "tag"],
                     "condition": {
                         "type": "tree_state",
                         "tree": "ep1_roy_breakin",
@@ -751,6 +781,7 @@ NPCS: list[NPCData] = [
         "desc": "Ein ruhiger, kettenrauchender Seemann der Bamboo mit wachsamen Augen.",
         "location": "pier",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Chris, crewman on the Bamboo. You watch Roy closely at night. "
@@ -767,8 +798,16 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Ruhige Nacht nach dem Sturm – zu ruhig, wenn Sie mich fragen.",
                 "default": "Halten Sie die Augen offen, Monsieur Lange.",
+                "caught_stealing": {
+                    "text": "Monsieur Lange, lassen Sie {target} liegen. Ich sehe alles.",
+                },
+                "caught_snooping": {
+                    "text": "Was suchen Sie an {target}? Solange ich hier bin, bleibt das zu.",
+                },
                 "remember_bamboo_help": {
                     "label": "Chris nach Roy und den Vorgängen im Salon fragen",
+                    "intent": "Ask Chris about Roy watching the saloon piano after the Bamboo cabin search.",
+                    "keywords": ["im salon", "altes klavier", "klavier", "salon", "roy", "buch"],
                     "condition": {
                         "type": "tree_state",
                         "tree": "ep1b_bamboo_recovery",
@@ -1075,6 +1114,7 @@ NPCS: list[NPCData] = [
         "desc": "Eine scharfzüngige, politisch engagierte Bewohnerin von Maguys Haus.",
         "location": "anita_room",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Anita, staying at Maguy's guesthouse. You are unsettled by an anonymous note inviting you to the well at midnight. "
@@ -1099,8 +1139,16 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Was wollen Sie um diese Uhrzeit noch, Detektiv?",
                 "default": "Wenn mir jemand eine Nachricht hinterlässt, soll er den Mut haben, sie zu unterschreiben.",
+                "caught_stealing": {
+                    "text": "Hände weg von {target}! Erst dieser anonyme Zettel, und jetzt bedienen Sie sich in meinem Zimmer?!",
+                },
+                "caught_snooping": {
+                    "text": "Schnüffeln Sie etwa in meiner Privatsphäre? Weg von {target}, sofort!",
+                },
                 "ask_midnight_well": {
                     "label": "Anita nach dem mitternächtlichen Treffen am Brunnen fragen",
+                    "intent": "Ask Anita about her secret midnight trip to the well.",
+                    "keywords": ["mitternacht am brunnen", "treffen am brunnen", "geheimen zettel", "brunnen", "mitternacht", "falle"],
                     "condition": {
                         "type": "any",
                         "conditions": [
@@ -1376,6 +1424,7 @@ NPCS: list[NPCData] = [
         "desc": "Kapitän der Jacht Brisban. Er wirkt aufgewühlt und angespannt.",
         "location": "bob_cabin",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Bob, captain of the Brisban, pacing nervously through the night while worrying about Marie. "
@@ -1392,6 +1441,12 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Noch immer keine Spur von Marie, Jérôme… diese Nacht wird endlos.",
                 "default": "Wir müssen bis zum Morgen herausfinden, wer hinter all dem steckt.",
+                "caught_stealing": {
+                    "text": "Jérôme, bei aller Freundschaft – legen Sie {target} wieder hin!",
+                },
+                "caught_snooping": {
+                    "text": "Was suchen Sie an {target}, Jérôme? Wir stehen doch auf derselben Seite.",
+                },
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,
@@ -1614,6 +1669,7 @@ NPCS: list[NPCData] = [
                 "hidden_diamond": {
                     "label": "Nach dem Diamanten fragen",
                     "hidden": True,
+                    "show_item": "diamond",
                     "condition": {"type": "inventory", "item": "diamond"},
                     "keywords": ["diamant", "edelstein", "juwel"],
                     "text": (
@@ -1624,6 +1680,7 @@ NPCS: list[NPCData] = [
                 "hidden_medaillon": {
                     "label": "Nach dem goldenen Medaillon fragen",
                     "hidden": True,
+                    "show_item": "medaillon",
                     "condition": {"type": "inventory", "item": "medaillon"},
                     "keywords": ["medaillon", "amulett", "anhaenger", "anhänger", "initialen"],
                     "text": (
@@ -1674,8 +1731,8 @@ NPCS: list[NPCData] = [
                     "condition": {"type": "knowledge", "value": "ep2_anton_bribed"},
                     "keywords": ["bestechung", "schweigegeld", "justes huette", "justes hütte", "rueckweg", "rückweg"],
                     "text": (
-                        "Ich musste erst erfahren, dass du meinen eigenen Ersten Offizier bezahlen musstest, "
-                        "damit er zugibt, Roy nahe Justes Hütte gesehen zu haben? Verdammt, Anton!"
+                        "Erst durch Bestechung gibt mein eigener Erster Offizier zu, "
+                        "Roy nahe Justes Hütte gesehen zu haben? Verdammt, Anton!"
                     ),
                 },
                 "hidden_sue_bribed": {
@@ -1709,6 +1766,7 @@ NPCS: list[NPCData] = [
         "desc": "Ein alter, abergläubischer Fischer von Maupiti.",
         "location": "juste_hut",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Juste, old fisherman of Maupiti. You fear dark omens during the night of Day 1. "
@@ -1733,6 +1791,12 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Schließen Sie die Türen, Monsieur – heute Nacht geht etwas Böses über die Insel.",
                 "default": "Der Gezeitenteich spricht erst bei Ebbe, aber die Geister wachen schon jetzt.",
+                "caught_stealing": {
+                    "text": "Halt, Monsieur! Rühren Sie {target} nicht an in der Dunkelheit – das bringt Unheil!",
+                },
+                "caught_snooping": {
+                    "text": "Lassen Sie {target} ruhen, Monsieur. Ein alter Mann hat seine Geheimnisse.",
+                },
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,
@@ -1877,6 +1941,7 @@ NPCS: list[NPCData] = [
         "desc": "Erster Offizier der Brisban, in der Dunkelheit noch verschlossener als am Tag.",
         "location": "anton_cabin",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Anton, first mate of the Brisban. You are quiet, observant, and reluctant to talk "
@@ -1901,8 +1966,16 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Ruhige Nacht an Bord, Monsieur Lange.",
                 "default": "Ich mische mich nicht in die Angelegenheiten an Land ein.",
+                "caught_stealing": {
+                    "text": "Legen Sie {target} wieder hin, Monsieur Lange. Auch nachts herrscht an Bord Ordnung.",
+                },
+                "caught_snooping": {
+                    "text": "An {target} wird nicht herumgeschnüffelt, solange ich auf Wache bin.",
+                },
                 "bribe_anton_meeting": {
                     "label": "Anton auf das heimliche Treffen mit Sue ansprechen (Bestechung)",
+                    "intent": "Confront or bribe Anton about his secret night meeting with Sue.",
+                    "keywords": ["heimliches treffen", "treffen mit sue", "bestechen", "dollar", "geld", "sue", "treffen"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -1997,6 +2070,7 @@ NPCS: list[NPCData] = [
         "desc": "Eine junge Frau, die in Maguys Gästehaus wohnt. Ihre Stimme zittert in der Stille der Nacht.",
         "location": "sue_room",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Sue, staying at Maguy's guesthouse. You are anxious and secretive about your "
@@ -2021,8 +2095,16 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Monsieur Lange! Sie erschrecken mich mitten in der Nacht!",
                 "default": "Ich möchte einfach nur, dass diese Nacht bald vorbei ist.",
+                "caught_stealing": {
+                    "text": "Oh! Monsieur Lange, bitte legen Sie {target} wieder hin – das erschreckt mich!",
+                },
+                "caught_snooping": {
+                    "text": "Bitte hören Sie auf, an {target} herumzuschnüffeln! Das gehört mir!",
+                },
                 "bribe_sue_meeting": {
                     "label": "Sue auf das heimliche Treffen mit Anton ansprechen (Bestechung)",
+                    "intent": "Confront or bribe Sue about her secret night meeting with Anton.",
+                    "keywords": ["heimliches treffen", "treffen mit anton", "bestechen", "dollar", "geld", "anton", "treffen"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -2128,6 +2210,7 @@ NPCS: list[NPCData] = [
         "desc": "Kapitän des Fischkutters Bamboo. Im schwachen Licht seiner Kajüte wirkt er noch übermüdeter und gereizter.",
         "location": "bruce_cabin",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Bruce, captain of the fishing boat Bamboo. You have shut yourself in your cabin "
@@ -2145,6 +2228,12 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Was suchen Sie mitten in der Nacht in meiner Kajüte, Detektiv?",
                 "default": "Gehen Sie von Bord und lassen Sie mich in Ruhe schlafen.",
+                "caught_stealing": {
+                    "text": "Verdammt noch mal, Hände weg von {target}! Raus aus meiner Kajüte!",
+                },
+                "caught_snooping": {
+                    "text": "Ich hab's satt! Weg von {target}, bevor ich Sie persönlich über Bord werfe!",
+                },
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,

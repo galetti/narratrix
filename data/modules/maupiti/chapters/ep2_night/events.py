@@ -127,9 +127,9 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "condition": {
                             "type": "all",
                             "conditions": [
-                                {"type": "time_of_day", "from": "23:00", "to": "23:59"},
+                                {"type": "time_of_day", "from": "23:00", "to": "24:00"},
                                 {"type": "npc_location", "npc": "roy", "location": "saloon"},
-                                {"type": "inventory", "item": "code_sheet_1", "not": True},
+                                {"type": "item_location", "item": "code_sheet_1", "location": "saloon_piano"},
                             ],
                         },
                         "origin_id": "saloon",
@@ -148,9 +148,9 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "condition": {
                             "type": "all",
                             "conditions": [
-                                {"type": "time_of_day", "from": "23:00", "to": "23:59"},
+                                {"type": "time_of_day", "from": "23:00", "to": "24:00"},
                                 {"type": "npc_location", "npc": "roy", "location": "saloon"},
-                                {"type": "inventory", "item": "code_sheet_1"},
+                                {"type": "item_location", "item": "code_sheet_1", "location": "saloon_piano", "not": True},
                             ],
                         },
                         "origin_id": "saloon",
@@ -163,7 +163,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "midnight_bypass",
                         "priority": 10,
                         "to": "after_piano",
-                        "condition": {"type": "time_of_day", "from": "00:00", "to": "00:59"},
+                        "condition": {"type": "time_of_day", "from": "00:00", "to": "08:30"},
                     },
                 ],
             },
@@ -176,7 +176,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "condition": {
                             "type": "all",
                             "conditions": [
-                                {"type": "time_of_day", "from": "00:00", "to": "01:29"},
+                                {"type": "time_of_day", "from": "00:00", "to": "01:30"},
                                 {"type": "location", "value": "well"},
                                 {"type": "npc_location", "npc": "anita", "location": "well"},
                             ],
@@ -191,7 +191,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "anita_at_well_unseen",
                         "priority": 50,
                         "to": "after_midnight_well",
-                        "condition": {"type": "time_of_day", "from": "00:15", "to": "01:29"},
+                        "condition": {"type": "time_of_day", "from": "00:15", "to": "08:30"},
                         "effects": [{"type": "learn", "fact": "ep2_anita_went_to_well"}],
                     },
                 ],
@@ -202,12 +202,28 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "juste_murder_clues",
                         "priority": 100,
                         "to": "after_murder_window",
-                        "condition": {"type": "time_of_day", "from": "01:30", "to": "02:29"},
+                        "condition": {"type": "time_of_day", "from": "01:30", "to": "08:30"},
                         "origin_id": "roy_cabin",
                         "volume": 0.65,
                         "sound_msg": "In Roys Kabine knistert das alte Funkgerät mit einer kurzen, verschlüsselten Durchsage.",
                         "muffled_msg": "Vom Fischkutter Bamboo weht leises Funkrauschen herüber.",
                         "effects": [
+                            {"type": "spawn_item", "item": "juste_body", "location": "juste_hut"},
+                            {
+                                "type": "update_object",
+                                "target": "juste",
+                                "updates": {
+                                    "location": LOC_VOID,
+                                    "alive": False,
+                                    "schedule": [],
+                                },
+                            },
+                            {
+                                "type": "update_object",
+                                "target": "juste_hut_door",
+                                "updates": {"is_open": False, "is_locked": True},
+                            },
+                            {"type": "set_weather", "value": "rain"},
                             {"type": "spawn_item", "item": "diamond", "location": "juste_hut"},
                             {"type": "spawn_item", "item": "medaillon", "location": "north_beach"},
                             {"type": "spawn_item", "item": "juste_key", "location": "pier"},
@@ -252,7 +268,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "anton_sue_missed",
                         "priority": 10,
                         "to": "before_tide",
-                        "condition": {"type": "time_of_day", "from": "03:31", "to": "04:59"},
+                        "condition": {"type": "time_of_day", "from": "03:30", "to": "08:30"},
                     },
                 ],
             },
@@ -262,7 +278,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "low_tide_strongbox",
                         "priority": 100,
                         "to": "low_tide_window",
-                        "condition": {"type": "time_of_day", "from": "05:00", "to": "06:59"},
+                        "condition": {"type": "time_of_day", "from": "05:00", "to": "08:30"},
                         "message": (
                             "Die Ebbe setzt ein: Am Gezeitenteich sinkt der Wasserspiegel und legt den Grund frei."
                         ),
@@ -299,7 +315,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "condition": {
                             "type": "all",
                             "conditions": [
-                                {"type": "time_of_day", "from": "05:30", "to": "06:59"},
+                                {"type": "time_of_day", "from": "05:30", "to": "07:00"},
                                 {"type": "npc_location", "npc": "roy", "location": "pond"},
                                 {"type": "inventory", "item": "strongbox", "not": True},
                             ],
@@ -317,7 +333,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "dawn_timeout",
                         "priority": 10,
                         "to": "awaiting_dawn",
-                        "condition": {"type": "time_of_day", "from": "07:00", "to": "08:00"},
+                        "condition": {"type": "time_of_day", "from": "07:00", "to": "09:00"},
                     },
                 ],
             },
@@ -327,14 +343,14 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "id": "juste_body_discovered",
                         "priority": 100,
                         "to": "dawn_complete",
-                        "condition": {"type": "time_of_day", "from": "07:00", "to": "08:30"},
+                        "condition": {"type": "time_of_day", "from": "07:00", "to": "19:30"},
                         "origin_id": "juste_hut",
                         "volume": 0.95,
-                        "sound_msg": "Aus Justes Hütte gellt ein entsetzter Schrei durch den Morgen: Der alte Fischer ist tot!",
+                        "sound_msg": "Vor Justes Hütte ertönt ein entsetzter Ruf – der alte Fischer liegt ermordet in seiner Hütte!",
                         "muffled_msg": "Von Justes Hütte her hallt ein erschrockener Aufschrei über die Bucht.",
                         "message": (
-                            "Mit dem ersten Morgenlicht erreicht dich eine Schreckensnachricht: "
-                            "Der alte Juste liegt tot in seiner Hütte!"
+                            "Mit dem ersten Morgenlicht erreicht dich die Schreckensnachricht: "
+                            "Der alte Juste wurde tot in seiner Hütte entdeckt!"
                         ),
                         "effects": [
                             {"type": "spawn_item", "item": "juste_body", "location": "juste_hut"},
@@ -343,6 +359,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                 "target": "juste",
                                 "updates": {
                                     "location": LOC_VOID,
+                                    "alive": False,
                                     "schedule": [],
                                 },
                             },
@@ -368,6 +385,18 @@ EVENTS: list[EventData] = [
             {"type": "learn", "fact": "ep2_started"},
             {"type": "quest_start", "id": "ep2_night_investigation"},
         ],
+    },
+    {
+        "id": "ep2_briefed_stage_1",
+        "trigger": "condition",
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "quest_state", "quest": "ep2_night_investigation", "stage": 0},
+                {"type": "knowledge", "value": "ep2_maguy_night_briefed"},
+            ],
+        },
+        "effects": [{"type": "quest_update", "id": "ep2_night_investigation", "stage": 1}],
     },
     {
         "id": "ep2_transition_to_ep3",

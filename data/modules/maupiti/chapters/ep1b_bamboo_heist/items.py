@@ -1,8 +1,21 @@
 from __future__ import annotations
 
+from engine.constants import STATE_BROKEN, TYPE_CONTAINER
 from engine.schema import ObjectData, RecipeData
 
 ITEMS: dict[str, ObjectData] = {
+    "marie_bookshelf": {
+        "id": "marie_bookshelf",
+        "name": "Bücherschrank",
+        "aliases": ["buecherschrank", "regal", "schrank"],
+        "location": "marie_room",
+        "type": TYPE_CONTAINER,
+        "state": STATE_BROKEN,
+        "is_open": True,
+        "is_locked": False,
+        "persist_across_chapters": True,
+        "desc": "Der Bücherschrank hat eingeschlagene Glastüren; Glassplitter funkeln zwischen den alten Abenteuerromanen.",
+    },
     "roy_drawer": {
         "id": "roy_drawer",
         "name": "Schublade in Roys Kabine",
@@ -24,7 +37,7 @@ ITEMS: dict[str, ObjectData] = {
         "locked_msg": "Die Kajütenschublade ist fest abgeschlossen. Ohne einen passenden Schlüssel kommst du hier nicht weiter.",
         "openable": True,
         "max_weight": 8.0,
-        "takeable": False,
+        "movable": False,
     },
     "roy_drawer_key": {
         "id": "roy_drawer_key",
@@ -42,9 +55,8 @@ ITEMS: dict[str, ObjectData] = {
             "schubladenschlüssel",
         ],
         "desc": "Ein kleiner, leicht öliger Messingschlüssel, den Chris für die Kajütenschlösser der Bamboo aufbewahrt.",
-        "location": "chris_cabin",
+        "location": "chris_cupboard",
         "type": "item",
-        "takeable": True,
         "weight": 0.1,
     },
     "pirates_book": {
@@ -65,8 +77,6 @@ ITEMS: dict[str, ObjectData] = {
         ),
         "location": "roy_drawer",
         "type": "item",
-        "takeable": True,
-        "readable": True,
         "read_text": (
             "„Die Piraten der Gesellschaftsinseln“ – auf einer der letzten Seiten sind mit Bleistift "
             "ein Brunnen, ein Gezeitenteich und die Worte „Drei Tote wiegen zwei Tote“ unterstrichen."

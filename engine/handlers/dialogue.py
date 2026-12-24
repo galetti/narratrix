@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from engine.resolver import Resolver
 from engine.constants import ATTR_NAME
 from engine.access import is_directly_reachable, reach_error
+from engine.handlers.common import CommonHandler
 from engine.schema import DialogueEntry
 from engine.strings import Texts
 
@@ -27,6 +28,9 @@ class DialogueHandler:
                 else:
                     game.log('error', Texts.TALK_WHO)
                     return
+            if not CommonHandler.is_npc_active(target_npc):
+                game.log('error', Texts.TALK_NPC_INACTIVE.format(npc=target_npc[ATTR_NAME]))
+                return
             if game.hidden_in and not target_npc.get("remote_comms", False):
                 game.log('error', Texts.ERR_HIDDEN)
                 return
@@ -43,8 +47,11 @@ class DialogueHandler:
     def step(game: GameState, user_input: str) -> None:
         text = user_input.strip().lower()
         give_args: list[str] | None = None
+        show_args: list[str] | None = None
+        show_notes = False
         chosen_entry: DialogueEntry | None = None
         chosen_topic_key: str | None = None
+        try_llm_router = False
 
         with game.lock:
             npc = game.dialogue_partner
@@ -57,43 +64,99 @@ class DialogueHandler:
                 game.dialogue_system.end_dialogue()
                 return
 
-            # "Gib Item" Sonderfall im Dialog
-            args = text.split()
-            if args and args[0] in ["gib", "give", "geb", "geben", "reich"]:
-                if "an" not in args and "to" not in args:
-                    give_args = args[1:] + ["an", npc[ATTR_NAME]]
-                else:
-                    give_args = args[1:]
+            if text in {"notizen", "notizbuch", "hinweise", "spuren", "notes", "clues"}:
+                show_notes = True
             else:
-                # Auswahl-Logik
-                visible_topics, _ = game.dialogue_system.get_visible_topics(npc)
-
-                if text.isdigit():
-                    idx = int(text) - 1
-                    if 0 <= idx < len(visible_topics):
-                        chosen_topic_key, chosen_entry = visible_topics[idx]
+                # "Gib/Zeige Item" Sonderfall im Dialog
+                args = text.split()
+                if args and args[0] in ["gib", "give", "geb", "geben", "reich"]:
+                    if "an" not in args and "to" not in args:
+                        give_args = args[1:] + ["an", npc[ATTR_NAME]]
+                    else:
+                        give_args = args[1:]
+                elif args and args[0] in ["zeige", "zeig", "zeigen", "show"]:
+                    if "an" not in args and "to" not in args:
+                        show_args = args[1:] + ["an", npc[ATTR_NAME]]
+                    else:
+                        show_args = args[1:]
                 else:
-                    # Textsuche (erst sichtbare Topics, danach versteckte Keyword-Topics)
-                    for topic, entry in visible_topics:
-                        if game.dialogue_system.matches_topic_input(topic, entry, text):
-                            chosen_entry = entry
-                            chosen_topic_key = topic
-                            break
-                    if not chosen_entry:
-                        for topic, entry in game.dialogue_system.get_hidden_topics(npc):
-                            if game.dialogue_system.matches_topic_input(
-                                topic, entry, text, include_topic_and_label=False
+                    visible_topics, _ = game.dialogue_system.get_visible_topics(npc)
+                    unlocked_topics = game.dialogue_system.get_all_unlocked_topics(npc)
+
+                    if text.isdigit():
+                        idx = int(text) - 1
+                        if 0 <= idx < len(visible_topics):
+                            chosen_topic_key, chosen_entry = visible_topics[idx]
+                    else:
+                        # 1. Exakter interner Topic-Key für nicht-versteckte Topics (Tests/Makros)
+                        norm_text = Resolver.normalize_term(text)
+                        for topic, entry in unlocked_topics:
+                            if isinstance(entry, dict) and entry.get("hidden", False):
+                                continue
+                            if text == topic.lower() or (
+                                norm_text and norm_text == Resolver.normalize_term(topic)
                             ):
                                 chosen_entry = entry
                                 chosen_topic_key = topic
                                 break
 
+                        # 2. Textsuche über sichtbare Topics (Topic/Label/Keywords)
+                        if not chosen_entry:
+                            best_vis_score = 0
+                            for topic, entry in visible_topics:
+                                score = game.dialogue_system.match_score(topic, entry, text)
+                                if score > best_vis_score:
+                                    best_vis_score = score
+                                    chosen_entry = entry
+                                    chosen_topic_key = topic
+
+                        # 3. Keyword-Suche über alle übrigen freigeschalteten Topics (längstes Keyword)
+                        if not chosen_entry:
+                            best_hid_score = 0
+                            for topic, entry in game.dialogue_system.get_hidden_topics(npc):
+                                score = game.dialogue_system.match_score(
+                                    topic, entry, text, include_topic_and_label=False
+                                )
+                                if score > best_hid_score:
+                                    best_hid_score = score
+                                    chosen_entry = entry
+                                    chosen_topic_key = topic
+
+                        # 4. Bei aktivem LLM im Freeform/Hybrid-Modus semantischen Router versuchen
+                        if (
+                            not chosen_entry
+                            and game.config.get("use_llm_dialogue", False)
+                            and game.dialogue_system._dialogue_mode() in {"freeform", "hybrid"}
+                        ):
+                            try_llm_router = True
+
+        if show_notes:
+            from engine.handlers.system import SystemHandler
+
+            with game.lock:
+                SystemHandler.notes(game, [])
+            return
+
         if give_args is not None:
             from engine.handlers.inventory import InventoryHandler
             InventoryHandler.give(game, give_args)
             with game.lock:
-                game.dialogue_system.refresh_topics()
+                if game.dialogue_active:
+                    game.dialogue_system.refresh_topics()
             return
+
+        if show_args is not None:
+            from engine.handlers.inventory import InventoryHandler
+            InventoryHandler.show(game, show_args)
+            with game.lock:
+                if game.dialogue_active:
+                    game.dialogue_system.refresh_topics()
+            return
+
+        if not chosen_entry and try_llm_router:
+            routed = game.dialogue_system.route_topic_via_llm(npc, user_input.strip())
+            if routed:
+                chosen_topic_key, chosen_entry = routed
 
         if chosen_entry:
             game.dialogue_system.handle_selection(chosen_entry, chosen_topic_key)

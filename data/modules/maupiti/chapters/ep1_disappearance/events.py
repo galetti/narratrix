@@ -323,7 +323,13 @@ EVENTS: list[EventData] = [
     {
         "id": "ep1_anita_room_whisper",
         "trigger": "manual",
-        "condition": {"type": "knowledge", "value": "ep1_started"},
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "knowledge", "value": "ep1_started"},
+                {"type": "knowledge", "value": "ep1_piano_opened", "not": True},
+            ],
+        },
         "origin_id": "anita_room",
         "volume": 0.75,
         "sound_msg": "Die alte Münze öffnet das Klavierfach – der erste Code liegt bald darin!",
@@ -429,7 +435,14 @@ EVENTS: list[EventData] = [
         "condition": {
             "type": "all",
             "conditions": [
-                {"type": "location", "value": "pier"},
+                {
+                    "type": "any",
+                    "conditions": [
+                        {"type": "location", "value": "pier"},
+                        {"type": "location", "value": "in_front_of_maguys"},
+                        {"type": "location", "value": "in_front_of_justes"},
+                    ],
+                },
                 {"type": "npc_location", "npc": "juste", "location": "juste_hut"},
             ],
         },

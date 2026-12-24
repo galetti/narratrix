@@ -104,9 +104,13 @@ class NarrativeTreeManager:
         self.definitions = copy.deepcopy(trees_data)
         self.states = {tid: self._default_state() for tid in self.definitions}
         if transfer_trees:
+            reset_clock = self.game.config.get("meta", {}).get("clock_start_minutes") is not None
             for tid, state in transfer_trees.items():
                 if isinstance(tid, str) and isinstance(state, dict):
-                    self.states[tid] = copy.deepcopy(state)
+                    copied = copy.deepcopy(state)
+                    if reset_clock and copied.get("status") == "active":
+                        copied["entered_at"] = int(self.game.time)
+                    self.states[tid] = copied
         self._eval_order = self._compute_eval_order()
 
         for tid in self._eval_order:

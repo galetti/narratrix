@@ -56,22 +56,34 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
 
     valid_placeholders = set(config["objects"]) | set(config["rooms"])
     for room_id, room in config["rooms"].items():
-        for placeholder in re.findall(r"\{(\w+)\}", room.get("desc", "")):
-            if placeholder not in valid_placeholders:
-                print(
-                    f"❌ DATENFEHLER: Raum '{room_id}': Unbekannter Platzhalter '{{{placeholder}}}'."
-                )
-                return 1
+        texts_to_check = [room.get("desc", "")]
+        for key in ("desc_variants", "desc_addons"):
+            for entry in room.get(key, []):
+                if isinstance(entry, dict) and isinstance(entry.get("text"), str):
+                    texts_to_check.append(entry["text"])
+        for text_block in texts_to_check:
+            for placeholder in re.findall(r"\{(\w+)\}", text_block):
+                if placeholder not in valid_placeholders:
+                    print(
+                        f"❌ DATENFEHLER: Raum '{room_id}': Unbekannter Platzhalter '{{{placeholder}}}'."
+                    )
+                    return 1
 
     warnings: list[str] = []
     asset_dir = _resolve_asset_dir(config)
     for room_id, room in config["rooms"].items():
-        image_id = room.get("img")
-        if image_id and not any(
-            (asset_dir / f"{image_id}{extension}").exists()
-            for extension in (".png", ".jpg", ".jpeg")
-        ):
-            warnings.append(f"Raum '{room_id}': Bild '{image_id}' fehlt.")
+        room_images: list[str] = []
+        if room.get("img"):
+            room_images.append(str(room["img"]))
+        for variant in room.get("img_variants", []):
+            if isinstance(variant, dict) and variant.get("img"):
+                room_images.append(str(variant["img"]))
+        for image_id in room_images:
+            if not any(
+                (asset_dir / f"{image_id}{extension}").exists()
+                for extension in (".png", ".jpg", ".jpeg")
+            ):
+                warnings.append(f"Raum '{room_id}': Bild '{image_id}' fehlt.")
     for npc in config["npcs"]:
         image_ids: list[str] = []
         if npc.get("img"):

@@ -1153,9 +1153,25 @@ class GameGUI:
             badge_y = cur_y + 4
             elevation = snap.get("elevation", 0)
             stab_val = int(snap.get("stability", 100))
-            stab_col = (255, 100, 100) if stab_val < 50 else (100, 220, 150)
+            show_stab = bool(snap.get("show_stability", True))
+            weather = str(snap.get("weather") or "clear")
+            weather_badges = {
+                "windy": "💨 Wind",
+                "rain": "🌧 Regen",
+                "storm": "⛈ Sturm",
+                "cyclone": "🌪 Zyklon",
+            }
+            weather_suffix = f" | {weather_badges[weather]}" if weather in weather_badges else ""
             time_label = snap.get("time_display") or f"T+{snap.get('time', 0)}m"
-            time_text = f"{time_label} | 🛡 {stab_val}%"
+            if show_stab:
+                stab_col = (255, 100, 100) if stab_val < 50 else (100, 220, 150)
+                time_text = f"{time_label} | 🛡 {stab_val}%{weather_suffix}"
+            elif stab_val < 100:
+                stab_col = (255, 100, 100) if stab_val < 50 else (240, 190, 110)
+                time_text = f"{time_label} | ♥ {stab_val}%{weather_suffix}"
+            else:
+                stab_col = theme.COLOR_TEXT
+                time_text = f"{time_label}{weather_suffix}"
             time_surf = self.font_badge.render(time_text, True, stab_col)
             time_w = time_surf.get_width() + 10
 
@@ -1214,8 +1230,11 @@ class GameGUI:
                 cur_y += 22
 
             # --- ZEILE 3: Akustik- & Umgebungssensor (Stimmungen / Geräusche) ---
+            cur_time = int(snap.get("time", 0))
             sound_event: str | None = None
             for entry in reversed(snap.get("logs", [])):
+                if abs(cur_time - int(entry.get("turn", 0))) > 5:
+                    continue
                 if entry.get("type") == "event":
                     t = entry.get("text", "")
                     if any(k in t.lower() for k in ("hörst", "geräusch", "wummern", "pulsieren", "schall", "lärm", "stimmen")):
@@ -1233,11 +1252,18 @@ class GameGUI:
                 self.screen.blit(sound_icon, (cur_x, cur_y))
                 self.screen.blit(sound_txt, (cur_x + sound_icon.get_width(), cur_y))
             else:
+                weather_ambient = {
+                    "cyclone": "Tosender Sturm draußen",
+                    "storm": "Stürmisches Unwetter draußen",
+                    "rain": "Prasselnder Regen",
+                    "windy": "Auffrischender Wind",
+                }
+                default_ambient = weather_ambient.get(str(snap.get("weather") or "clear"), "Ruhig")
                 ambient_icon = self.font_sensor.render("🤫 UMGEBUNG: ", True, theme.COLOR_TEXT_DIM)
                 max_a_w = max(40, text_right_limit - (cur_x + ambient_icon.get_width()))
                 ambient_txt = self.font_sensor.render(
                     self._truncate_to_width(
-                        self.font_sensor, "Ruhig (keine auffälligen Schallemissionen)", max_a_w
+                        self.font_sensor, default_ambient, max_a_w
                     ),
                     True,
                     (130, 140, 150),

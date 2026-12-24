@@ -1,17 +1,20 @@
 # narratrix_engine/engine/systems/dialogue_system.py
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING, Any
 
 from engine.constants import ATTR_NAME
 from engine.llm_bridge import LLMBridge
+from engine.resolver import Resolver
 from engine.schema import ConditionSpec, DialogueEntry, NPCData
 from engine.strings import Texts
 from engine.systems.llm_grounding import (
     MAX_PLAYER_INPUT_CHARS,
     MAX_REPLY_CHARS,
     build_prompts,
+    build_topic_router_prompts,
     entry_text,
     preserves_core_facts,
     sanitize_reply,
@@ -19,6 +22,34 @@ from engine.systems.llm_grounding import (
 
 _CONTROL_TOKEN_RE = re.compile(r"<(?:start|end)_of_turn>|<\|[^|]*\|>", re.IGNORECASE)
 _WS_RE = re.compile(r"\s+")
+_STATE_MUTATING_EFFECTS: frozenset[str] = frozenset(
+    {
+        "spawn_item",
+        "receive_item",
+        "quest_start",
+        "quest_update",
+        "quest_complete",
+        "quest_fail",
+        "set_npc_state",
+        "set_state",
+        "update_object",
+        "update_room",
+        "set_room_state",
+        "set_weather",
+        "trigger_event",
+        "load_chapter",
+        "forget",
+        "move_npc",
+        "teleport_npc",
+        "move_player",
+        "teleport_player",
+        "damage_stability",
+        "game_over",
+        "tree_start",
+        "tree_cancel",
+        "tree_jump",
+    }
+)
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -154,43 +185,97 @@ class DialogueSystem:
             return npc['states'].get(state, {}).get('dialogue', {})
         return npc.get('dialogue', {}).get(state, {})
 
+    def _dialogue_mode(self) -> str:
+        settings = self.game.config.get("settings", {})
+        if not isinstance(settings, dict):
+            return "menu"
+        mode = str(settings.get("dialogue_mode") or "menu").strip().lower()
+        return mode if mode in {"menu", "hybrid", "freeform"} else "menu"
+
+    def get_all_unlocked_topics(
+        self, npc: NPCData
+    ) -> list[tuple[str, DialogueEntry]]:
+        """Gibt alle aktuell per Bedingung freigeschalteten Topics (ohne Spezialkeys) zurück."""
+        current_state = npc.get("state", "default")
+        dialogue_db = self._get_dialogue_db(npc, current_state)
+        unlocked: list[tuple[str, DialogueEntry]] = []
+        for topic, entry in dialogue_db.items():
+            if topic in ("greeting", "default", "caught_stealing", "caught_snooping"):
+                continue
+            if not self._check_condition_wrapper(entry):
+                continue
+            unlocked.append((topic, entry))
+        return unlocked
+
+    def get_special_reaction(
+        self, npc: NPCData, reaction_key: str
+    ) -> DialogueEntry | None:
+        """Gibt eine bedingte Spezialreaktion des NPCs (z. B. caught_stealing) zurück."""
+        current_state = npc.get("state", "default")
+        dialogue_db = self._get_dialogue_db(npc, current_state)
+        entry = dialogue_db.get(reaction_key)
+        if not entry:
+            return None
+        if not self._check_condition_wrapper(entry):
+            return None
+        return entry
+
     def get_visible_topics(
         self, npc: NPCData
     ) -> tuple[list[tuple[str, DialogueEntry]], dict[str, DialogueEntry]]:
         current_state = npc.get('state', 'default')
         dialogue_db = self._get_dialogue_db(npc, current_state)
-        
+        freeform = self._dialogue_mode() == "freeform"
+
         visible: list[tuple[str, DialogueEntry]] = []
-        for topic, entry in dialogue_db.items():
-            if topic in ['greeting', 'default']: continue
-            
-            if not self._check_condition_wrapper(entry):
-                continue
-            
-            is_hidden = False
-            if isinstance(entry, dict) and entry.get('hidden', False):
-                is_hidden = True
-            
-            if not is_hidden:
-                visible.append((topic, entry))
+        for topic, entry in self.get_all_unlocked_topics(npc):
+            if freeform:
+                if isinstance(entry, dict) and entry.get("always_visible", False) is True:
+                    visible.append((topic, entry))
+            else:
+                if not (isinstance(entry, dict) and entry.get("hidden", False)):
+                    visible.append((topic, entry))
         return visible, dialogue_db
 
     def get_hidden_topics(
         self, npc: NPCData
     ) -> list[tuple[str, DialogueEntry]]:
-        """Gibt alle aktuell freigeschalteten, aber versteckten Dialog-Optionen zurück."""
-        current_state = npc.get("state", "default")
-        dialogue_db = self._get_dialogue_db(npc, current_state)
+        """Gibt alle aktuell freigeschalteten, nicht im Menü sichtbaren Dialog-Optionen zurück."""
+        visible_keys = {k for k, _ in self.get_visible_topics(npc)[0]}
+        return [
+            (topic, entry)
+            for topic, entry in self.get_all_unlocked_topics(npc)
+            if topic not in visible_keys
+        ]
 
-        hidden: list[tuple[str, DialogueEntry]] = []
-        for topic, entry in dialogue_db.items():
-            if topic in ["greeting", "default"]:
-                continue
-            if not self._check_condition_wrapper(entry):
-                continue
-            if isinstance(entry, dict) and entry.get("hidden", False):
-                hidden.append((topic, entry))
-        return hidden
+    @staticmethod
+    def match_score(
+        topic: str,
+        entry: DialogueEntry,
+        text: str,
+        *,
+        include_topic_and_label: bool = True,
+    ) -> int:
+        """Gibt die Länge des längsten Treffers (0 = kein Treffer) zurück."""
+        norm_text = Resolver.normalize_term(text)
+        best = 0
+        if include_topic_and_label:
+            norm_topic = Resolver.normalize_term(topic)
+            if norm_topic and norm_topic in norm_text:
+                best = max(best, len(norm_topic))
+        if isinstance(entry, dict):
+            if include_topic_and_label:
+                norm_label = Resolver.normalize_term(str(entry.get("label", "")))
+                if norm_label and norm_label in norm_text:
+                    best = max(best, len(norm_label))
+            keywords = entry.get("keywords", [])
+            if isinstance(keywords, list):
+                for kw in keywords:
+                    if isinstance(kw, str) and kw.strip():
+                        norm_kw = Resolver.normalize_term(kw)
+                        if norm_kw and norm_kw in norm_text:
+                            best = max(best, len(norm_kw))
+        return best
 
     @staticmethod
     def matches_topic_input(
@@ -201,26 +286,21 @@ class DialogueSystem:
         include_topic_and_label: bool = True,
     ) -> bool:
         """Prüft, ob eine Benutzereingabe zu einem Topic-Key, Label oder Keyword passt."""
-        if include_topic_and_label and topic.lower() in text:
-            return True
-        if isinstance(entry, dict):
-            if include_topic_and_label:
-                label = entry.get("label", "")
-                if label and label.lower() in text:
-                    return True
-            keywords = entry.get("keywords", [])
-            if isinstance(keywords, list):
-                return any(
-                    isinstance(kw, str) and kw.strip() and kw.lower() in text
-                    for kw in keywords
-                )
-        return False
+        return (
+            DialogueSystem.match_score(
+                topic, entry, text, include_topic_and_label=include_topic_and_label
+            )
+            > 0
+        )
 
     def show_topics(self, npc: NPCData) -> None:
         visible, _ = self.get_visible_topics(npc)
         
         if not visible:
-            self.game.log('info', Texts.DIALOGUE_NO_TOPICS)
+            if self._dialogue_mode() == "freeform":
+                self.game.log('info', Texts.DIALOGUE_FREEFORM_PROMPT)
+            else:
+                self.game.log('info', Texts.DIALOGUE_NO_TOPICS)
             return
 
         options: list[str] = []
@@ -241,18 +321,154 @@ class DialogueSystem:
         if not condition: return True
         return self.game.events.evaluate_condition(condition)
 
+    def _entry_has_untriggered_effects(self, entry: DialogueEntry) -> bool:
+        if not isinstance(entry, dict):
+            return False
+        if entry.get("transaction"):
+            return True
+        raw_effects = entry.get("effects", entry.get("effect"))
+        if not raw_effects:
+            return False
+        effects_list = raw_effects if isinstance(raw_effects, list) else [raw_effects]
+        for eff in effects_list:
+            if not isinstance(eff, dict):
+                continue
+            eff_type = eff.get("type")
+            if eff_type == "learn":
+                fact = eff.get("fact") or eff.get("value")
+                if isinstance(fact, str) and fact and fact not in self.game.knowledge:
+                    return True
+            elif eff_type in _STATE_MUTATING_EFFECTS:
+                return True
+        return False
+
     def _known_facts_for_npc(self, npc: NPCData) -> list[str]:
-        visible, dialogue_db = self.get_visible_topics(npc)
-        facts = [
-            entry_text(entry)
-            for _, entry in visible
-            if not (isinstance(entry, dict) and entry.get("transaction"))
-            and entry_text(entry)
-        ]
+        current_state = npc.get('state', 'default')
+        dialogue_db = self._get_dialogue_db(npc, current_state)
+        facts: list[str] = []
+        for _, entry in self.get_all_unlocked_topics(npc):
+            if isinstance(entry, dict) and (
+                entry.get("transaction")
+                or entry.get("llm_secret")
+                or self._entry_has_untriggered_effects(entry)
+            ):
+                continue
+            txt = entry_text(entry)
+            if txt and txt not in facts:
+                facts.append(txt)
         default_fact = entry_text(dialogue_db.get("default"))
         if default_fact:
             facts.append(default_fact)
         return facts
+
+    @staticmethod
+    def _parse_routed_topic(raw: str | None, valid_ids: set[str]) -> str | None:
+        if not raw:
+            return None
+        cleaned = _CONTROL_TOKEN_RE.sub("", raw).strip().strip("`").strip()
+        if cleaned.startswith("{") and cleaned.endswith("}"):
+            try:
+                parsed = json.loads(cleaned)
+                if isinstance(parsed, dict):
+                    topic_val = parsed.get("topic")
+                    cleaned = str(topic_val).strip() if topic_val else ""
+            except ValueError:
+                pass
+        cleaned = cleaned.strip().strip('"').strip("'").rstrip(".,:;!?")
+        if cleaned in valid_ids:
+            return cleaned
+        lowered_map = {tid.lower(): tid for tid in valid_ids}
+        return lowered_map.get(cleaned.lower())
+
+    def route_topic_via_llm(
+        self, npc: NPCData, user_text: str
+    ) -> tuple[str, DialogueEntry] | None:
+        """Ordnet freie Spielereingaben per LLM strikt einem freigeschalteten Topic zu."""
+        with self.game.lock:
+            if not self.game.config.get("use_llm_dialogue", False):
+                return None
+            if self._dialogue_mode() not in {"freeform", "hybrid"}:
+                return None
+            if npc.get("state") == "disabled":
+                return None
+
+            visible_list, _ = self.get_visible_topics(npc)
+            has_structured_quiz = bool(visible_list)
+            candidate_entries: dict[str, DialogueEntry] = {}
+            candidates: list[tuple[str, str]] = []
+            for topic_id, entry in self.get_all_unlocked_topics(npc):
+                if isinstance(entry, dict) and entry.get("transaction"):
+                    continue
+                if (
+                    has_structured_quiz
+                    and isinstance(entry, dict)
+                    and entry.get("always_visible", False)
+                ):
+                    continue
+                desc = topic_id
+                if isinstance(entry, dict):
+                    base_desc = str(entry.get("intent") or entry.get("label") or topic_id).strip()
+                    kws = entry.get("keywords")
+                    if isinstance(kws, list) and kws:
+                        kw_str = ", ".join(str(k) for k in kws[:6] if isinstance(k, str) and k.strip())
+                        desc = f"{base_desc} (keywords: {kw_str})" if kw_str else base_desc
+                    else:
+                        desc = base_desc
+                candidate_entries[topic_id] = entry
+                candidates.append((topic_id, desc))
+
+            if not candidates:
+                return None
+
+            llm_url = self.game.config.get("llm_url")
+            llm_model = self.game.config.get("llm_model")
+            llm_kwargs: dict[str, Any] = {}
+            for cfg_key, arg_name in (
+                ("llm_api_key", "api_key"),
+                ("llm_fallback_url", "fallback_url"),
+                ("llm_fallback_model", "fallback_model"),
+                ("llm_fallback_api_key", "fallback_api_key"),
+                ("llm_providers", "providers"),
+            ):
+                value = self.game.config.get(cfg_key)
+                if value:
+                    llm_kwargs[arg_name] = value
+            sys_prompt, user_msg = build_topic_router_prompts(
+                self.game, npc, user_text, candidates
+            )
+
+        try:
+            raw = LLMBridge.call(
+                sys_prompt,
+                user_msg,
+                api_url=llm_url,
+                model=llm_model,
+                temperature=0.0,
+                max_tokens=32,
+                **llm_kwargs,
+            )
+        except TypeError:
+            raw = LLMBridge.call(
+                sys_prompt,
+                user_msg,
+                api_url=llm_url,
+                model=llm_model,
+                **llm_kwargs,
+            )
+
+        matched_id = self._parse_routed_topic(raw, set(candidate_entries))
+        if not matched_id:
+            return None
+
+        with self.game.lock:
+            if self.game.dialogue_partner is not npc:
+                return None
+            for topic_id, entry in self.get_all_unlocked_topics(npc):
+                if topic_id == matched_id and not (
+                    isinstance(entry, dict) and entry.get("transaction")
+                ):
+                    return topic_id, entry
+        return None
 
     @staticmethod
     def _clean_history_text(text: str, limit: int) -> str:

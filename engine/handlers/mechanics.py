@@ -158,6 +158,8 @@ class MechanicsHandler:
                 return
             if not is_directly_reachable(game, target):
                 return game.log("error", reach_error(game, target))
+            if not CommonHandler.check_observed_action(game, target, "use"):
+                return
             if target.get("type") == TYPE_FIXTURE or target.get("usable", False):
                 if target.get("state") in {"on", "off"}:
                     target["state"] = "on" if target["state"] == "off" else "off"
@@ -233,6 +235,9 @@ class MechanicsHandler:
 
             if target.get("play_noise") and getattr(game, "ai", None) is not None:
                 game.ai.notify_noise(game.location, float(target["play_noise"]))
+            on_play = target.get("on_play")
+            if on_play:
+                game.effects.process(on_play)
             game.tick(1)
         except ResolutionError as exc:
             game.log("error", str(exc))
@@ -270,6 +275,8 @@ class MechanicsHandler:
                     "info",
                     Texts.OPEN_ALREADY_OPEN.format(target=target[ATTR_NAME]),
                 )
+            if not CommonHandler.check_observed_action(game, target, "open"):
+                return
             if target.get("is_locked", False):
                 key_id = target.get("key_id")
                 key = game.objects.get(key_id) if isinstance(key_id, str) else None
@@ -295,6 +302,9 @@ class MechanicsHandler:
                 ]
                 if contents:
                     game.log("info", Texts.OPEN_CONTAINS.format(', '.join(contents)))
+            on_open = target.get("on_open")
+            if on_open:
+                game.effects.process(on_open)
             game.tick(1)
         except ResolutionError as exc:
             game.log("error", str(exc))
@@ -356,6 +366,8 @@ class MechanicsHandler:
 
             target_is_npc = target in game.npcs
             target_is_door = bool(target.get("linked_exit"))
+            if not target_is_npc and not CommonHandler.check_observed_action(game, target, "break"):
+                return
 
             if tool_words:
                 tool_filter = (
@@ -510,11 +522,77 @@ class MechanicsHandler:
 
     @staticmethod
     def wait(game: GameState, args: list[str]) -> None:
+        lower_args = [w.lower() for w in args]
+        if lower_args and lower_args[0] in {"bis", "until"}:
+            clock_start = game.config.get("meta", {}).get("clock_start_minutes")
+            if not isinstance(clock_start, int) or isinstance(clock_start, bool) or clock_start < 0:
+                game.log("error", Texts.WAIT_NO_CLOCK)
+                return
+            if len(args) < 2:
+                game.log("error", Texts.WAIT_INVALID_TIME)
+                return
+            raw_time = args[1].strip()
+            target_min: int | None = None
+            if ":" in raw_time:
+                parts = raw_time.split(":", 1)
+                if parts[0].isdigit() and parts[1].isdigit():
+                    h, m = int(parts[0]), int(parts[1])
+                    if (0 <= h < 24 and 0 <= m < 60) or (h == 24 and m == 0):
+                        target_min = (h * 60 + m) % 1440
+            elif raw_time.isdigit() and len(raw_time) in {3, 4}:
+                h, m = int(raw_time[:-2]), int(raw_time[-2:])
+                if (0 <= h < 24 and 0 <= m < 60) or (h == 24 and m == 0):
+                    target_min = (h * 60 + m) % 1440
+            if target_min is None:
+                game.log("error", Texts.WAIT_INVALID_TIME)
+                return
+
+            cur_min = (clock_start + game.time) % 1440
+            delta = (target_min - cur_min) % 1440
+            if delta == 0:
+                delta = 1440
+            delta = min(720, delta)
+            interrupted, elapsed = MechanicsHandler._step_wait(game, delta, interrupt_on_event=True)
+            time_str = game.format_time_display()
+            if interrupted:
+                game.log("info", Texts.WAIT_INTERRUPTED.format(minutes=elapsed, time=time_str))
+            else:
+                game.log("info", Texts.WAIT_UNTIL_DONE.format(time=time_str, minutes=elapsed))
+            return
+
         minutes = 10
         if args and args[0].isdigit():
             minutes = max(1, min(60, int(args[0])))
         game.log("info", Texts.WAIT_MINUTES.format(minutes=minutes))
-        game.tick(minutes)
+        MechanicsHandler._step_wait(game, minutes, interrupt_on_event=False)
+
+    @staticmethod
+    def _step_wait(
+        game: GameState, minutes: int, *, interrupt_on_event: bool
+    ) -> tuple[bool, int]:
+        elapsed = 0
+        for _ in range(minutes):
+            if game.game_over or game.pending_chapter_load:
+                return True, elapsed
+            log_before = len(game.logs)
+            npcs_before = {
+                n.get("id") for n in game.npcs if n.get("location") == game.location
+            }
+            game.tick(1)
+            elapsed += 1
+            if game.game_over or game.pending_chapter_load:
+                return True, elapsed
+            if interrupt_on_event:
+                npcs_after = {
+                    n.get("id") for n in game.npcs if n.get("location") == game.location
+                }
+                new_logs = game.logs[log_before:]
+                has_notable_log = any(
+                    entry.get("type") in {"event", "alarm"} for entry in new_logs
+                )
+                if has_notable_log or (npcs_after - npcs_before):
+                    return True, elapsed
+        return False, elapsed
 
     @staticmethod
     def _try_reach_tool(

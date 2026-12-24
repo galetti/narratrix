@@ -42,6 +42,25 @@ ITEMS: dict[str, ObjectData] = {
             "Ein eiserner Querriegel hält ihr bei Bedarf auch im stärksten Zyklon stand."
         ),
     },
+    # --- Klavier (bereits entriegelt, mit Play-Hook wenn Liedzettel dabei) ---
+    "saloon_piano": {
+        "id": "saloon_piano",
+        "name": "Klavier",
+        "aliases": ["klavier", "piano", "fluegel"],
+        "location": "saloon",
+        "type": TYPE_CONTAINER,
+        "is_open": False,
+        "is_locked": False,
+        "persist_across_chapters": True,
+        "playable": True,
+        "play_text": (
+            "Du drückst ein paar Tasten auf dem verstimmten Klavier. "
+            "Wenn du Maries markierten Liedzettel kennst, kannst du gezielt ihre Melodie anschlagen."
+        ),
+        "play_audience_text": "Aus dem Raum dringt ein unüberhörbares, verächtliches Schnauben.",
+        "play_noise": 0.4,
+        "desc": "Ein altes, leicht verstimmtes Klavier mit poliertem Holzgehäuse.",
+    },
     # --- Carry-over / Standalone-Objekte ---
     "marie_song_list": {
         "id": "marie_song_list",
@@ -49,8 +68,6 @@ ITEMS: dict[str, ObjectData] = {
         "aliases": ["liedzettel", "liederliste", "songliste", "liedliste"],
         "location": "marie_room",
         "type": TYPE_ITEM,
-        "takeable": True,
-        "readable": True,
         "read_text": (
             "Eine handgeschriebene Liste mit Liedern, die Marie im Salon am Klavier spielte. "
             "„Nacht über Bora Bora“ ist mit einem kleinen Kreuz markiert."
@@ -79,8 +96,6 @@ ITEMS: dict[str, ObjectData] = {
         ),
         "location": "inventory",
         "type": TYPE_ITEM,
-        "takeable": True,
-        "readable": True,
         "read_text": (
             "„Die Piraten der Gesellschaftsinseln“ – auf einer der letzten Seiten sind mit Bleistift "
             "ein Brunnen, ein Gezeitenteich und die Worte „Drei Tote wiegen zwei Tote“ unterstrichen."
@@ -106,8 +121,6 @@ ITEMS: dict[str, ObjectData] = {
         "desc": "Ein gefalteter Notizzettel mit einer Kolonne aus Buchstabenpaaren.",
         "location": "roy_drawer",
         "type": TYPE_ITEM,
-        "takeable": True,
-        "readable": True,
         "read_text": "Code #1: ‚XQ VM KP TR LB …‘ – ohne das Schachbuch als Spiegelmatrix ergibt die Folge keinen Sinn.",
         "weight": 0.02,
     },
@@ -126,8 +139,6 @@ ITEMS: dict[str, ObjectData] = {
         "desc": "Ein frisches Blatt aus dem Resonanzfach des Klaviers, bedeckt mit eng gesetzten Buchstabenpaaren.",
         "location": LOC_VOID,
         "type": TYPE_ITEM,
-        "takeable": True,
-        "readable": True,
         "read_text": (
             "Code #2: ‚DK LP ZN RV BM …‘ – das gleiche 8×8-Spiegelmuster wie auf dem ersten Codezettel."
         ),
@@ -143,8 +154,6 @@ ITEMS: dict[str, ObjectData] = {
         ),
         "location": "roy_cabin",
         "type": TYPE_ITEM,
-        "takeable": True,
-        "readable": True,
         "read_text": (
             "Am Rand neben einem 8×8-Diagramm steht in krakeliger Schrift: "
             "„Jedes Paar spiegelt sich über die Mittelachse des Bretts.“"
@@ -158,7 +167,6 @@ ITEMS: dict[str, ObjectData] = {
         "desc": "Ein kleiner, geschliffener Diamant, dessen Facetten im schwachen Licht kalt aufblitzen.",
         "location": "juste_hut",
         "type": TYPE_ITEM,
-        "takeable": True,
         "weight": 0.02,
     },
     "medaillon": {
@@ -168,8 +176,6 @@ ITEMS: dict[str, ObjectData] = {
         "desc": "Ein zerkratztes goldenes Medaillon, in dessen feinen Ritzen noch Spuren von Korallensand haften.",
         "location": "north_beach",
         "type": TYPE_ITEM,
-        "takeable": True,
-        "readable": True,
         "read_text": "Auf der Innenseite sind die Initialen „M & B“ sauber eingraviert.",
         "weight": 0.05,
     },
@@ -188,11 +194,12 @@ ITEMS: dict[str, ObjectData] = {
         "desc": "Eine schwere, mit Seepocken und nassem Schlick bedeckte Eisenkassette.",
         "location": LOC_VOID,
         "type": TYPE_ITEM,
-        "takeable": True,
         "openable": True,
         "is_open": False,
         "is_locked": True,
-        "locked_msg": "Die schwere Geldkassette ist fest verschlossen und vom Schlick verkrustet – du bekommst sie nicht auf.",
+        "locked_msg": "Die verkrustete Eisenkassette klemmt fest – mit einem schweren Gegenstand oder Schlüssel könntest du das verrostete Schloss aufbrechen.",
+        "open_desc": "Die aufgebrochene Eisenkassette ist innen feucht; auf einem vergilbten Schuldschein steht ‚Bamboo – Lieferung Walassou‘.",
+        "read_text": "Im Inneren klebt ein durchnässter Lieferschein mit der Aufschrift ‚Bamboo – Lieferung Walassou‘.",
         "weight": 3.5,
     },
     "juste_body": {
@@ -225,8 +232,8 @@ ITEMS: dict[str, ObjectData] = {
         "desc": "Eine durchnässte, sorgfältig gearbeitete blonde Perücke mit Spuren von gelben Algen.",
         "location": "juste_cupboard",
         "type": TYPE_ITEM,
-        "takeable": True,
-        "readable": True,
+        "on_examine": [{"type": "learn", "fact": "ep3_inspected_wig"}],
+        "on_read": [{"type": "learn", "fact": "ep3_inspected_wig"}],
         "read_text": "Im Futter ist eine feine Pariser Maßnummer eingenäht – dieselbe blonde Tarnperücke, unter der die schwarzhaarige Lucie auf der Insel auftrat.",
         "weight": 0.15,
     },
@@ -237,8 +244,8 @@ ITEMS: dict[str, ObjectData] = {
         "desc": "Ein leicht abgegriffenes Schwarzweißfoto einer jungen Frau mit kurzem, schwarzem Haar in Uniform.",
         "location": "chris_cupboard",
         "type": TYPE_ITEM,
-        "takeable": True,
-        "readable": True,
+        "on_examine": [{"type": "learn", "fact": "ep3_saw_lucie_photo"}],
+        "on_read": [{"type": "learn", "fact": "ep3_saw_lucie_photo"}],
         "read_text": "Auf der Rückseite steht in ordentlicher Handschrift: „Lucie – Operation Ciceron“.",
         "weight": 0.02,
     },
@@ -249,7 +256,6 @@ ITEMS: dict[str, ObjectData] = {
         "aliases": ["reliefs", "relief", "wand", "tropfsteine", "inschrift", "pirateninschrift"],
         "location": "pirate_cave",
         "type": TYPE_SCENERY,
-        "readable": True,
         "read_text": (
             "„Drei Tote wiegen zwei Tote – lege das Gewicht der drei Gefallenen auf die steinerne Waage, "
             "und das Eisen dreht sich auf das Signal der Piraten.“"
@@ -266,6 +272,7 @@ ITEMS: dict[str, ObjectData] = {
         "location": "pirate_cave",
         "type": TYPE_SURFACE,
         "is_scale": True,
+        "scale_display_fmt": "Der steinerne Waagebalken neigt sich und zeigt eine Belastung von {weight:.2f} kg an.",
         "desc": (
             "Eine schwere, verwitterte Steinwaage, deren eiserner Balken über eine Kette "
             "tief in die Felswand greift."
@@ -286,7 +293,6 @@ ITEMS: dict[str, ObjectData] = {
         ],
         "location": "pirate_vase",
         "type": TYPE_ITEM,
-        "takeable": True,
         "weight": 0.5,
         "desc": "Ein ein Pfund (0,5 kg) schwerer, hohl gegossener Bronzeschädel mit der Ziffer ‚I‘ auf der Stirn.",
     },
@@ -296,7 +302,6 @@ ITEMS: dict[str, ObjectData] = {
         "aliases": ["zweiter schädel", "zweiter schaedel", "schaedel 2", "schädel 2", "gewicht 2"],
         "location": "in_the_well",
         "type": TYPE_ITEM,
-        "takeable": True,
         "weight": 0.5,
         "desc": "Ein ein Pfund (0,5 kg) schwerer Bronzeschädel aus dem Becken am Grund des Brunnens, markiert mit ‚II‘.",
     },
@@ -306,7 +311,6 @@ ITEMS: dict[str, ObjectData] = {
         "aliases": ["eisenschädel", "eisenschaedel", "schwerer schädel", "schaedel 3", "schädel 3", "gewicht 3"],
         "location": "pirate_cave",
         "type": TYPE_ITEM,
-        "takeable": True,
         "weight": 1.0,
         "desc": "Ein massiver, ein Kilogramm schwerer Eisenschädel mit der Gravur ‚III‘.",
     },
@@ -327,8 +331,8 @@ ITEMS: dict[str, ObjectData] = {
         "aliases": ["hauptbuch", "schmuggelbuch", "buch", "ledger", "dokumente", "beweisbuch"],
         "location": "pirate_cache",
         "type": TYPE_ITEM,
-        "takeable": True,
-        "readable": True,
+        "on_examine": [{"type": "learn", "fact": "ep3_read_smuggling_ledger"}],
+        "on_read": [{"type": "learn", "fact": "ep3_read_smuggling_ledger"}],
         "read_text": (
             "Lieferlisten für Waffen auf der Bamboo, unterschrieben von ‚Dame in Schwarz (Marie)‘ "
             "und quittiert von ‚R.‘ – samt Notiz über eine vorgetäuschte Entführung vor dem Sturm."
@@ -353,11 +357,21 @@ ITEMS: dict[str, ObjectData] = {
         ],
         "location": LOC_VOID,
         "type": TYPE_FIXTURE,
+        "on_examine": [
+            {"type": "learn", "fact": "ep3_lucie_body_inspected"},
+            {
+                "type": "message",
+                "log_type": "info",
+                "message": (
+                    "Du kniest neben der Toten nieder: kurzes schwarzes Haar und ein schlichtes "
+                    "Dienstarmband – das ist nicht die blonde Marie!"
+                ),
+            },
+        ],
         "desc": (
             "Die Brandung hat eine junge Frau an den Südstrand gespült. Ihr Gesicht ist vom Meer "
-            "bis zur Unkenntlichkeit entstellt, doch ihr kurzes, schwarzes Haar widerspricht allem, "
-            "was man über die blonde Marie erzählt. Am Handgelenk schimmert ein schlichtes Dienstarmband, "
-            "wie es verdeckte Ermittler tragen."
+            "entstellt, doch ihr kurzes, schwarzes Haar widerspricht allem, was man über die blonde Marie erzählt. "
+            "Am Handgelenk schimmert ein schlichtes Dienstarmband, wie es verdeckte Ermittler tragen."
         ),
     },
 }
@@ -388,7 +402,16 @@ COMBINATIONS: list[RecipeData] = [
             "Mithilfe der 8×8-Spiegelachse aus dem Schachbuch entschlüsselst du Codezettel #1: "
             "„WIR ERWARTEN DAS BOOT.“ – eine klare Botschaft für Roy und die Bamboo."
         ),
-        "effects": [{"type": "learn", "fact": "ep3_code1_decoded"}],
+        "effects": [
+            {"type": "learn", "fact": "ep3_code1_decoded"},
+            {
+                "type": "update_object",
+                "target": "code_sheet_1",
+                "updates": {
+                    "read_text": "Code #1 (entschlüsselt): „WIR ERWARTEN DAS BOOT.“"
+                },
+            },
+        ],
     },
     {
         "id": "ep3_decode_code2",
@@ -399,6 +422,43 @@ COMBINATIONS: list[RecipeData] = [
             "Mit der 8×8-Spiegelmatrix entschlüsselst du auch Codezettel #2: "
             "„WAFFENLIEFERUNG BEREIT – DAME IN SCHWARZ BESTÄTIGT. MARIE.“"
         ),
-        "effects": [{"type": "learn", "fact": "ep3_code2_decoded"}],
+        "effects": [
+            {"type": "learn", "fact": "ep3_code2_decoded"},
+            {
+                "type": "update_object",
+                "target": "code_sheet_2",
+                "updates": {
+                    "read_text": "Code #2 (entschlüsselt): „WAFFENLIEFERUNG BEREIT – DAME IN SCHWARZ BESTÄTIGT. MARIE.“"
+                },
+            },
+        ],
+    },
+    {
+        "id": "ep3_open_strongbox_ashtray",
+        "verb": "use",
+        "items": ["kitchen_ashtray", "strongbox"],
+        "condition": {"type": "knowledge", "value": "ep3_strongbox_opened", "not": True},
+        "message": (
+            "Mit einem kräftigen Schlag des schweren Glasaschenbechers sprengst du das verrostete Schloss "
+            "der Geldkassette! Darin klebt ein feuchter Lieferschein: ‚Bamboo – Lieferung Walassou‘."
+        ),
+        "effects": [
+            {"type": "update_object", "target": "strongbox", "updates": {"is_locked": False, "is_open": True}},
+            {"type": "learn", "fact": "ep3_strongbox_opened"},
+        ],
+    },
+    {
+        "id": "ep3_open_strongbox_ironkey",
+        "verb": "use",
+        "items": ["pirate_cave_key", "strongbox"],
+        "condition": {"type": "knowledge", "value": "ep3_strongbox_opened", "not": True},
+        "message": (
+            "Mit dem schweren Eisenschlüssel hebelst du das verkrustete Schloss der Geldkassette auf! "
+            "Innen liegt ein durchnässter Lieferschein: ‚Bamboo – Lieferung Walassou‘."
+        ),
+        "effects": [
+            {"type": "update_object", "target": "strongbox", "updates": {"is_locked": False, "is_open": True}},
+            {"type": "learn", "fact": "ep3_strongbox_opened"},
+        ],
     },
 ]

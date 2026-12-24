@@ -23,7 +23,9 @@ CHAPTER_CONFIG: dict[str, Any] = {
     },
     "settings": {
         "language": "de",
+        "weather": "clear",
     },
+    "exclude_npcs": ["juste"],
     "rooms": ROOMS,
     "objects": ITEMS,
     "npcs": NPCS,

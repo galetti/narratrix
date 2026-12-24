@@ -32,4 +32,18 @@ MODULE_CONFIG: dict[str, Any] = {
     "common_module": "data.modules.maupiti.common.config",
     "asset_dir": "data/modules/maupiti/assets/images",
     "minimap": {"enabled": True, "position": "left_of_graphic"},
+    "settings": {
+        "genre": "1950s tropical noir detective adventure on Maupiti Island",
+        "dialogue_mode": "freeform",
+        "show_stability": False,
+        "allow_oracle": False,
+        "llm_share_quests": False,
+        "llm_share_hidden_inventory": False,
+        "ambient_silence_text": (
+            "Du lauschst angestrengt in die tropische Luft. Abgesehen vom entfernten "
+            "Rauschen der Brandung und dem Rascheln der Palmen ist nichts zu hören."
+        ),
+        "map_header": "--- INSELKARTE (Bekannte Orte auf Maupiti) ---",
+        "weather": "windy",
+    },
 }

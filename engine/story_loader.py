@@ -201,6 +201,14 @@ class StoryLoader:
             npcs = StoryLoader._merge_by_id(
                 common_data.get("npcs", []), chapter_data.get("npcs", [])
             )
+            excluded_npc_ids = {
+                str(nid)
+                for nid in list(common_data.get("exclude_npcs", []))
+                + list(chapter_data.get("exclude_npcs", []))
+                if isinstance(nid, str) and nid
+            }
+            if excluded_npc_ids:
+                npcs = [npc for npc in npcs if npc.get("id") not in excluded_npc_ids]
 
             quests = copy.deepcopy(common_data.get("quests", {}))
             quests.update(copy.deepcopy(chapter_data.get("quests", {})))
@@ -256,9 +264,26 @@ class StoryLoader:
                             item for item in entries if item not in existing
                         ]
 
+            merged_settings: dict[str, Any] = {}
+            if parent_module and isinstance(parent_module.get("settings"), dict):
+                merged_settings.update(copy.deepcopy(parent_module["settings"]))
+            if isinstance(common_data.get("settings"), dict):
+                merged_settings.update(copy.deepcopy(common_data["settings"]))
+            if isinstance(chapter_data.get("settings"), dict):
+                merged_settings.update(copy.deepcopy(chapter_data["settings"]))
+
+            merged_notes: dict[str, str] = {}
+            if parent_module and isinstance(parent_module.get("knowledge_notes"), dict):
+                merged_notes.update(copy.deepcopy(parent_module["knowledge_notes"]))
+            if isinstance(common_data.get("knowledge_notes"), dict):
+                merged_notes.update(copy.deepcopy(common_data["knowledge_notes"]))
+            if isinstance(chapter_data.get("knowledge_notes"), dict):
+                merged_notes.update(copy.deepcopy(chapter_data["knowledge_notes"]))
+
             full_config = {
                 "meta": meta,
-                "settings": copy.deepcopy(chapter_data.get("settings", {})),
+                "settings": merged_settings,
+                "knowledge_notes": merged_notes,
                 "theme": copy.deepcopy(theme_spec),
                 "common_module": common_source,
                 "asset_dir": asset_dir,
@@ -335,6 +360,7 @@ class StoryLoader:
                 "put": ["put", "legen", "lege", "stecken", "tun", "platziere", "stell", "packe", "stellen", "stelle"],
                 "weigh": ["wiege", "wiegen", "abwiegen", "abwägen", "wiegt", "weigh", "heft"],
                 "give": ["gib", "geben", "reich", "schenke", "give", "versorge"],
+                "show": ["zeige", "zeig", "zeigen", "show", "präsentiere", "praesentiere"],
                 "use": ["benutze", "opfere", "anwenden", "kombiniere", "fülle", "injiziere", "nutze"],
                 "play": ["spiel", "spiele", "spielen", "play", "klimpere", "klimpern", "musiziere", "musizieren"],
                 "talk": ["rede", "sprich", "frag", "befrage", "kommuniziere", "funk", "sagen"],
@@ -353,6 +379,7 @@ class StoryLoader:
                 "hide": ["verstecke", "hide", "krieche", "duck"],
                 "listen": ["lausche", "lauschen", "horche", "horchen", "listen", "höre", "hören", "belausche", "belauschen"],
                 "journal": ["journal", "logbuch", "aufgaben", "quests", "ziele", "j"],
+                "notes": ["notizen", "notizbuch", "hinweise", "spuren", "notes", "clues"],
                 "climb": ["klettere", "climb", "steige", "erklimme"],
             },
             "directions": {

@@ -59,6 +59,17 @@ class Resolver:
     @staticmethod
     def normalize_term(text: str) -> str:
         cleaned = text.lower().replace(".", "").replace("-", " ").replace("_", " ")
+        for src, dst in (
+            ("ä", "ae"),
+            ("ö", "oe"),
+            ("ü", "ue"),
+            ("ß", "ss"),
+            ("é", "e"),
+            ("è", "e"),
+            ("ê", "e"),
+            ("à", "a"),
+        ):
+            cleaned = cleaned.replace(src, dst)
         return " ".join(cleaned.split())
 
     @staticmethod

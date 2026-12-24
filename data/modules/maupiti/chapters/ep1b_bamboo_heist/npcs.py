@@ -11,6 +11,7 @@ NPCS: list[NPCData] = [
         "desc": "Ein ruhiger, kettenrauchender Seemann der Bamboo mit wachsamen Augen.",
         "location": "pier",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Chris, a quiet, chain-smoking crewman on the Bamboo. "
@@ -28,8 +29,33 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Sie sehen aus, als hätten Sie einen harten Schlag abbekommen, Monsieur Lange.",
                 "default": "Halten Sie sich vor Roy in Acht – er ist vorhin wie gejagt an Bord gerannt.",
+                "caught_stealing": {
+                    "text": "Hände weg von {target}, Monsieur Lange. Das gibt nur Ärger.",
+                },
+                "caught_snooping": {
+                    "text": "Hier an {target} finden Sie nichts, was Sie suchen. Halten Sie sich lieber an Roys Koje.",
+                },
                 "ask_roy_return": {
                     "label": "Chris nach dem Einbrecher und Roys Rückkehr zur Bamboo fragen",
+                    "intent": "Ask Chris about Roy rushing back onto the Bamboo after the break-in and borrow his spare drawer key.",
+                    "keywords": [
+                        "roys rueckkehr",
+                        "roys rückkehr",
+                        "ersatzschluessel",
+                        "ersatzschlüssel",
+                        "kajuete durchsuchen",
+                        "kajüte durchsuchen",
+                        "schublade",
+                        "einbrecher",
+                        "einbruch",
+                        "rueckkehr",
+                        "rückkehr",
+                        "schluessel",
+                        "schlüssel",
+                        "kabine",
+                        "kajuete",
+                        "kajüte",
+                    ],
                     "condition": {"type": "knowledge", "value": "ep1b_chris_helped", "not": True},
                     "text": (
                         "Ich habe gesehen, wie Roy vor ein paar Minuten gehetzt über den Pier rannte – "
@@ -46,11 +72,11 @@ NPCS: list[NPCData] = [
                     "label": "Nach Roy fragen",
                     "hidden": True,
                     "condition": {"type": "knowledge", "value": "ep1b_chris_helped", "not": True},
-                    "keywords": ["roy", "einbrecher", "einbruch", "dieb"],
+                    "keywords": ["roy", "bamboo", "benimmt"],
                     "text": (
                         "Roy benimmt sich heute seltsam. Er ist vorhin in aller Eile an Bord gerannt "
-                        "und versucht jetzt im Salon, völlig unbeteiligt zu wirken. Fragen Sie mich ruhig "
-                        "direkt nach seiner Rückkehr, wenn Sie seine Kabine überprüfen wollen."
+                        "und versucht jetzt an Land oder im Gästehaus, völlig unbeteiligt zu wirken. "
+                        "Fragen Sie mich ruhig direkt nach seiner Rückkehr, wenn Sie seine Kabine überprüfen wollen."
                     ),
                 },
                 "hidden_roy_after": {
@@ -138,6 +164,7 @@ NPCS: list[NPCData] = [
         "desc": "Seemann auf der Bamboo. Seine Knöchel sind leicht aufgeschürft, sein Blick bleibt eisig.",
         "location": "saloon",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Roy, a calculating sailor aboard the Bamboo. You just stole the pirate book from Marie's room "
@@ -155,6 +182,18 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Monsieur Lange. Sie sehen mitgenommen aus – zu viel Sonne, oder ein Missgeschick?",
                 "default": "Lassen Sie die Crew der Bamboo in Ruhe, Detektiv.",
+                "caught_stealing": {
+                    "text": (
+                        "Lassen Sie {target} sofort liegen, Monsieur Lange – oder das Missgeschick "
+                        "in Maries Zimmer wiederholt sich hier an Bord."
+                    ),
+                },
+                "caught_snooping": {
+                    "text": (
+                        "Finger weg von {target}! In den Kajüten der Bamboo wird nicht herumgeschnüffelt, "
+                        "solange ich hier stehe."
+                    ),
+                },
                 "hidden_chris": {
                     "label": "Nach Chris fragen",
                     "hidden": True,
@@ -238,6 +277,7 @@ NPCS: list[NPCData] = [
         "desc": "Kapitän des Fischkutters Bamboo. Er wirkt gereizt und wachsam.",
         "location": "bruce_cabin",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Bruce, captain of the fishing boat Bamboo. You distrust Jerome snooping around your ship. "
@@ -254,6 +294,12 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Was suchen Sie schon wieder auf meinem Kutter?",
                 "default": "Machen Sie, dass Sie von der Bamboo verschwinden, sobald Sie fertig sind.",
+                "caught_stealing": {
+                    "text": "Was zum Teufel machen Sie mit {target}?! Legen Sie das sofort hin und runter von meinem Schiff!",
+                },
+                "caught_snooping": {
+                    "text": "Hände weg von {target}! Ich habe Ihnen nicht erlaubt, meine Kabine zu durchwühlen!",
+                },
                 "hidden_roy": {
                     "label": "Nach Roy fragen",
                     "hidden": True,
@@ -328,6 +374,7 @@ NPCS: list[NPCData] = [
         "desc": "Die resolute Besitzerin des Gästehauses auf Maupiti.",
         "location": "saloon",
         "behavior_id": "routine",
+        "can_open_doors": True,
         "speed": 1.0,
         "personality": (
             "You are Maguy, innkeeper on Maupiti. You urge Jerome to recover Marie's book from the Bamboo before nightfall. "
@@ -344,12 +391,18 @@ NPCS: list[NPCData] = [
             "default": {
                 "greeting": "Beeilen Sie sich, Monsieur Lange! Wenn der Dieb auf der Bamboo ist, muss das Buch dort irgendwo versteckt sein.",
                 "default": "Reden Sie mit Chris am Pier – der Junge hält meist Abstand zu Roy und Bruce.",
+                "caught_stealing": {
+                    "text": "Monsieur Lange! Das Buch ist auf der Bamboo, nicht hier! Legen Sie {target} sofort wieder hin!",
+                },
+                "caught_snooping": {
+                    "text": "Bitte lassen Sie {target} in Ruhe, Monsieur Lange. Uns läuft die Zeit davon!",
+                },
                 "hidden_roy": {
                     "label": "Nach Roy fragen",
                     "hidden": True,
                     "keywords": ["roy", "einbrecher", "einbruch", "dieb"],
                     "text": (
-                        "Roy sitzt hier im Salon, als könnte er kein Wässerchen trüben. "
+                        "Roy tut so, als könnte er kein Wässerchen trüben, wenn man ihm begegnet. "
                         "Aber sein kalter Blick lässt mir das Blut in den Adern gefrieren – "
                         "passen Sie auf sich auf, Monsieur Lange!"
                     ),
@@ -417,6 +470,176 @@ NPCS: list[NPCData] = [
                         "Anita steckt wieder in ihrer scharfzüngigen Laune und misstraut jedem hier im Haus. "
                         "Aber im Moment habe ich andere Sorgen."
                     ),
+                },
+            }
+        },
+    },
+    {
+        "id": "bob",
+        "name": "Bob",
+        "img": "face_bob",
+        "aliases": ["bob", "kapitaen bob", "kapitän bob"],
+        "desc": "Kapitän der Jacht Brisban. Nach dem Überfall auf dich ist er kaum noch zu bremsen.",
+        "location": "pier",
+        "behavior_id": "routine",
+        "can_open_doors": True,
+        "speed": 1.0,
+        "personality": (
+            "You are Captain Bob of the Brisban, tense and angry about the break-in in Marie's room. "
+            "Stay focused on finding the book on the Bamboo and never invent new clues or suspects."
+        ),
+        "schedule": [
+            {
+                "id": "ep1b_bob_routine",
+                "rooms": {"pier": 55, "bob_cabin": 25, "saloon": 20},
+                "stay_minutes": 4,
+            }
+        ],
+        "dialogue": {
+            "default": {
+                "greeting": "Jérôme! Man hat Sie in Maries Zimmer niedergeschlagen? Durchsuchen Sie die Bamboo!",
+                "default": "Wenn dieser Kerl von der Bamboo hinter allem steckt, mache ich ihn eigenhändig dingfest.",
+                "caught_stealing": {
+                    "text": "Jérôme, nicht an {target}! Das bringt uns Marie keinen Schritt näher.",
+                },
+                "caught_snooping": {
+                    "text": "Was suchen Sie an {target}, Jérôme? Die Spur führt auf die Bamboo!",
+                },
+            }
+        },
+    },
+    {
+        "id": "anton",
+        "name": "Anton",
+        "img": "face_anton",
+        "aliases": ["anton"],
+        "desc": "Erster Offizier der Brisban, ruhig und aufmerksam am Pier.",
+        "location": "anton_cabin",
+        "behavior_id": "routine",
+        "can_open_doors": True,
+        "speed": 1.0,
+        "personality": (
+            "You are Anton, quiet first mate of the Brisban watching the pier at dusk. "
+            "Keep replies brief and cautious; do not invent clues."
+        ),
+        "schedule": [
+            {
+                "id": "ep1b_anton_routine",
+                "rooms": {"anton_cabin": 45, "corridor": 25, "pier": 30},
+                "stay_minutes": 5,
+            }
+        ],
+        "dialogue": {
+            "default": {
+                "greeting": "Guten Abend, Monsieur Lange. Jemand ist vorhin hastig vom Pier auf die Bamboo gerannt.",
+                "default": "Halten Sie die Augen offen, wenn Sie an Bord des Kutters gehen.",
+                "caught_stealing": {
+                    "text": "Hände weg von {target}, Monsieur Lange. Ich muss hier die Brisban bewachen.",
+                },
+                "caught_snooping": {
+                    "text": "An {target} hat niemand außer der Mannschaft etwas zu suchen, Monsieur.",
+                },
+            }
+        },
+    },
+    {
+        "id": "sue",
+        "name": "Sue",
+        "img": "face_sue",
+        "aliases": ["sue"],
+        "desc": "Eine nervöse Bewohnerin bei Maguy, verängstigt nach dem Einbruch.",
+        "location": "saloon",
+        "behavior_id": "routine",
+        "can_open_doors": True,
+        "speed": 1.0,
+        "personality": (
+            "You are Sue, frightened by the break-in in Marie's room at dusk. "
+            "Stay nervous and brief; never invent clues or culprits."
+        ),
+        "schedule": [
+            {
+                "id": "ep1b_sue_routine",
+                "rooms": {"saloon": 60, "sue_room": 40},
+                "stay_minutes": 5,
+            }
+        ],
+        "dialogue": {
+            "default": {
+                "greeting": "Monsieur Lange! Sie bluten ja fast – ist Ihnen in Maries Zimmer etwas zugestoßen?!",
+                "default": "Bitte bleiben Sie nicht zu lange allein auf den Schiffen!",
+                "caught_stealing": {
+                    "text": "Oh! Monsieur Lange, warum nehmen Sie {target} einfach an sich?",
+                },
+                "caught_snooping": {
+                    "text": "Erschrecken Sie mich doch nicht so! Was suchen Sie denn an {target}?",
+                },
+            }
+        },
+    },
+    {
+        "id": "anita",
+        "name": "Anita",
+        "img": "face_anita",
+        "aliases": ["anita"],
+        "desc": "Anita blickt finster drein und misstraut der Bamboo-Mannschaft noch mehr als zuvor.",
+        "location": "anita_room",
+        "behavior_id": "routine",
+        "can_open_doors": True,
+        "speed": 1.0,
+        "personality": (
+            "You are Anita, bitter and convinced the Bamboo crew are dangerous criminals. "
+            "Stay sharp-tongued and do not invent clues beyond what you heard."
+        ),
+        "schedule": [
+            {
+                "id": "ep1b_anita_routine",
+                "rooms": {"anita_room": 50, "saloon": 30, "kitchen": 20},
+                "stay_minutes": 5,
+            }
+        ],
+        "dialogue": {
+            "default": {
+                "greeting": "Erst Marie, jetzt ein Überfall mitten im Haus – und alle reden immer noch höflich!",
+                "default": "Suchen Sie auf der Bamboo. Dort sitzt das Übel.",
+                "caught_stealing": {
+                    "text": "Nehmen Sie die Finger von {target}, Detektiv! Erst recht nach diesem Abend.",
+                },
+                "caught_snooping": {
+                    "text": "Schnüffeln Sie lieber auf der Bamboo herum statt an {target}!",
+                },
+            }
+        },
+    },
+    {
+        "id": "juste",
+        "name": "Juste",
+        "img": "face_juste",
+        "aliases": ["juste", "fischer"],
+        "desc": "Der alte Fischer schaut besorgt in den dämmrigen Himmel.",
+        "location": "juste_hut",
+        "behavior_id": "routine",
+        "can_open_doors": True,
+        "speed": 1.0,
+        "personality": (
+            "You are Juste, wary in your hut as dusk settles over Maupiti. "
+            "Speak cautiously of bad omens and never invent concrete plot facts."
+        ),
+        "schedule": [
+            {
+                "id": "ep1b_juste_routine",
+                "rooms": {"juste_hut": 70, "north_beach": 30},
+                "stay_minutes": 5,
+            }
+        ],
+        "dialogue": {
+            "default": {
+                "greeting": "Die Nacht kommt, Monsieur Lange. Trauen Sie keinem von dem fremden Kutter.",
+                "default": "Manchmal spült die See Warnungen an Land, die niemand hören will.",
+                "caught_stealing": {
+                    "text": "Lassen Sie {target} liegen, Monsieur. Die See straft Langfinger.",
+                },
+                "caught_snooping": {
+                    "text": "In meiner Hütte gibt es nichts an {target}, das Ihnen gegen die Fremden hilft.",
                 },
             }
         },

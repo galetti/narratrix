@@ -42,6 +42,22 @@ COMMON_ITEMS: dict[str, ObjectData] = {
             "der Leerlaufdrehzahl, und an einer Konsole blinken mehrere Kontrolllampen."
         ),
     },
+    "machine_room_pipes": {
+        "id": "machine_room_pipes",
+        "name": "Ölige Rohre",
+        "aliases": ["rohre", "rohr", "rohrleitungen", "leitungen", "oelige rohre", "ölige rohre"],
+        "location": "machine_room",
+        "type": TYPE_SCENERY,
+        "desc": "Schwere, ölverschmierte Dampf- und Kraftstoffleitungen ziehen sich dicht unter der Decke durch den Maschinenraum.",
+    },
+    "machine_room_stairs": {
+        "id": "machine_room_stairs",
+        "name": "Schmale Treppe",
+        "aliases": ["treppe", "schmale treppe", "stiege", "niedergang"],
+        "location": "machine_room",
+        "type": TYPE_SCENERY,
+        "desc": "Eine steile, schmale Eisentreppe führt zurück hinauf in den Korridor der Brisban.",
+    },
     "corridor_bench": {
         "id": "corridor_bench",
         "name": "Sitzbank",
@@ -49,6 +65,14 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "location": "corridor",
         "type": TYPE_SCENERY,
         "desc": "Eine fest verschraubte Teakholzbank. Unter der Bank ist schweres Schiffszubehör seefest verzurrt.",
+    },
+    "corridor_stairs": {
+        "id": "corridor_stairs",
+        "name": "Schmale Treppe",
+        "aliases": ["treppe", "schmale treppe", "stiege", "niedergang"],
+        "location": "corridor",
+        "type": TYPE_SCENERY,
+        "desc": "Eine schmale, ausgetretene Treppe führt hinab in den heißen Maschinenraum der Brisban.",
     },
     # --- Jérômes Kabine ---
     "jerome_bunk": {
@@ -206,7 +230,13 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["radio", "radiogeraet", "radiogerät", "funkgeraet", "funkgerät", "funk", "kurzwellenradio"],
         "location": "roy_cabin",
         "type": TYPE_SCENERY,
-        "desc": "Ein klobiges Kurzwellenradio mit verstellter Frequenzskala – aktuell ist nur leises Rauschen zu hören.",
+        "desc": "Ein klobiges Kurzwellenradio mit verstellter Frequenzskala.",
+        "desc_addons": [
+            {
+                "condition": {"type": "knowledge", "value": "ep2_roy_radio_active"},
+                "text": "Das Gehäuse ist noch handwarm vom letzten Funkkontakt auf einer Seefunkfrequenz.",
+            },
+        ],
     },
     "chris_shelves": {
         "id": "chris_shelves",
@@ -241,6 +271,16 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_SCENERY,
         "desc": "Zwischen den Spanten schimmert frisches Flickholz – der Rumpf wurde nach dem Sturm notdürftig abgedichtet.",
     },
+    "bamboo_hold_ladder": {
+        "id": "bamboo_hold_ladder",
+        "name": "Steile Leiter",
+        "aliases": ["leiter", "steile leiter", "stiege"],
+        "location": "bamboo_hold",
+        "type": TYPE_FIXTURE,
+        "climbable": True,
+        "destination": "bruce_cabin",
+        "desc": "Die ölverschmierte Eisenleiter führt zurück hinauf in Bruces Kajüte.",
+    },
     # --- Außenbereich Maguy ---
     "maguy_veranda": {
         "id": "maguy_veranda",
@@ -253,78 +293,112 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     "maguy_palms": {
         "id": "maguy_palms",
         "name": "Palmen",
-        "aliases": ["palmen", "palme", "baeume"],
+        "aliases": ["palmen", "palme", "baeume", "bäume"],
         "location": "in_front_of_maguys",
         "type": TYPE_SCENERY,
-        "desc": "Hohe Kokospalmen, deren Wedel im abflauenden Wind des Zyklons rascheln.",
+        "desc": "Hohe Kokospalmen säumen den Vorplatz des Kolonialhauses.",
+        "desc_addons": [
+            {
+                "condition": {"type": "weather", "values": ["storm", "cyclone"]},
+                "text": "Ihre schweren Wedel peitschen wild im heulenden Sturm.",
+            },
+            {
+                "condition": {"type": "weather", "values": ["windy", "rain"]},
+                "text": "Ihre Wedel rascheln unruhig im feuchten Seewind.",
+            },
+        ],
     },
     # --- Two-Way Türen im Haus (mit Akustik-Dämpfung) ---
     "maguy_door": {
         "id": "maguy_door",
         "name": "Maguys Zimmertür",
-        "aliases": ["tuer maguy", "maguys tuer", "tür zu maguy"],
+        "aliases": ["tuer maguy", "tür maguy", "maguys tuer", "maguys tür", "tür zu maguy", "maguys zimmertuer", "maguys zimmertür"],
         "location": "saloon",
         "linked_exit": "north",
         "type": TYPE_FIXTURE,
         "is_open": True,
         "is_locked": False,
+        "persist_across_chapters": True,
         "acoustic_damping": 0.25,
         "desc": "Eine lackierte Holztür zu Maguys Schlafzimmer.",
     },
     "marie_door": {
         "id": "marie_door",
         "name": "Maries Zimmertür",
-        "aliases": ["tuer marie", "maries tuer", "tür zu marie", "maries zimmertür"],
+        "aliases": ["tuer marie", "tür marie", "maries tuer", "maries tür", "tür zu marie", "maries zimmertuer", "maries zimmertür"],
         "location": "saloon",
         "linked_exit": "northeast",
         "type": TYPE_FIXTURE,
         "is_open": True,
         "is_locked": False,
+        "persist_across_chapters": True,
         "acoustic_damping": 0.2,
         "desc": "Die schwere Holztür zu Maries Zimmer.",
     },
     "anita_door": {
         "id": "anita_door",
         "name": "Anitas Zimmertür",
-        "aliases": ["tuer anita", "anitas tuer", "tür zu anita", "anitas zimmertür"],
+        "aliases": ["tuer anita", "tür anita", "anitas tuer", "anitas tür", "tür zu anita", "anitas zimmertuer", "anitas zimmertür"],
         "location": "saloon",
         "linked_exit": "east",
         "type": TYPE_FIXTURE,
         "is_open": True,
         "is_locked": False,
+        "persist_across_chapters": True,
         "acoustic_damping": 0.25,
         "desc": "Eine weiß gestrichene Tür zu Anitas Zimmer.",
     },
     "sue_door": {
         "id": "sue_door",
         "name": "Sues Zimmertür",
-        "aliases": ["tuer sue", "sues tuer", "tür zu sue", "sues zimmertür"],
+        "aliases": ["tuer sue", "tür sue", "sues tuer", "sues tür", "tür zu sue", "sues zimmertuer", "sues zimmertür"],
         "location": "saloon",
         "linked_exit": "southeast",
         "type": TYPE_FIXTURE,
         "is_open": True,
         "is_locked": False,
+        "persist_across_chapters": True,
         "acoustic_damping": 0.25,
         "desc": "Die Tür zu Sues Zimmer.",
     },
     "lucie_door": {
         "id": "lucie_door",
         "name": "Lucies Zimmertür",
-        "aliases": ["tuer lucie", "lucies tuer", "tür zu lucie", "verschlossene tuer"],
+        "aliases": ["tuer lucie", "tür lucie", "lucies tuer", "lucies tür", "tür zu lucie", "lucies zimmertuer", "lucies zimmertür", "verschlossene tuer"],
         "location": "saloon",
         "linked_exit": "northwest",
         "type": TYPE_FIXTURE,
         "is_open": False,
         "is_locked": True,
+        "persist_across_chapters": True,
         "key_id": "lucie_key",
         "locked_msg": "Die Tür zu Lucies Zimmer ist fest verschlossen. Vielleicht weiß Maguy, wo der Schlüssel ist.",
         "acoustic_damping": 0.15,
-        "desc": "Eine fest verschlossene Holztür mit einem kleinen Messingschild 'Lucie'.",
+        "desc": "Eine Holztür mit einem kleinen Messingschild 'Lucie'.",
+        "desc_variants": [
+            {
+                "condition": {"type": "object_state", "item": "lucie_door", "is_locked": True},
+                "text": "Eine fest verschlossene Holztür mit einem kleinen Messingschild 'Lucie'.",
+                "priority": 10,
+            },
+        ],
+    },
+    "juste_hut_door": {
+        "id": "juste_hut_door",
+        "name": "Hüttentür",
+        "aliases": ["huettentuer", "hüttentür", "tuer juste", "tür juste", "justes tuer", "justes tür", "tür zur hütte", "tuer"],
+        "location": "in_front_of_justes",
+        "linked_exit": "west",
+        "type": TYPE_FIXTURE,
+        "is_open": True,
+        "is_locked": False,
+        "acoustic_damping": 0.35,
+        "desc": "Eine wettergegerbte Holztür mit einfachem Messingschloss am Eingang zu Justes Hütte.",
     },
     "lucie_key": {
         "id": "lucie_key",
         "name": "Schlüssel zu Lucies Zimmer",
-        "aliases": ["lucies schluessel", "zimmerschluessel", "schlüssel"],
+        "aliases": ["lucies schluessel", "lucies schlüssel", "zimmerschluessel", "zimmerschlüssel", "schluessel", "schlüssel"],
         "location": "maguy_painting",
         "type": TYPE_ITEM,
         "weight": 0.05,
@@ -339,6 +413,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_FIXTURE,
         "is_open": False,
         "is_locked": True,
+        "persist_across_chapters": True,
         "key_id": "pirate_cave_key",
         "locked_msg": "Ein massives Steintor versperrt den Weg in die Piratenhöhle.",
         "acoustic_damping": 0.1,
@@ -347,7 +422,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     "pirate_cave_key": {
         "id": "pirate_cave_key",
         "name": "Alter Eisenschlüssel",
-        "aliases": ["eisenschluessel", "piratenschluessel"],
+        "aliases": ["eisenschluessel", "eisenschlüssel", "piratenschluessel", "piratenschlüssel", "schluessel", "schlüssel"],
         "location": "maguy_lamp",
         "type": TYPE_ITEM,
         "weight": 0.1,
@@ -357,10 +432,16 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     "saloon_piano": {
         "id": "saloon_piano",
         "name": "Klavier",
-        "aliases": ["klavier", "piano", "fluegel"],
+        "aliases": ["klavier", "piano", "fluegel", "flügel"],
         "location": "saloon",
         "type": TYPE_CONTAINER,
         "is_open": False,
+        "is_locked": True,
+        "persist_across_chapters": True,
+        "locked_msg": (
+            "Die Frontblende des Klaviers klemmt fest – ohne ein flaches Hebelwerkzeug "
+            "kommst du nicht an das verborgene Resonanzfach."
+        ),
         "playable": True,
         "play_text": (
             "Du setzt dich ans Klavier und drückst unbeholfen ein paar Tasten. "
@@ -407,7 +488,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     "kitchen_window": {
         "id": "kitchen_window",
         "name": "Küchenfenster",
-        "aliases": ["fenster", "kuechenfenster"],
+        "aliases": ["fenster", "kuechenfenster", "küchenfenster"],
         "location": "kitchen",
         "type": TYPE_SCENERY,
         "desc": "Durch die feuchten Scheiben fällt der Blick auf die Palmen vor dem Haus.",
@@ -424,11 +505,23 @@ COMMON_ITEMS: dict[str, ObjectData] = {
     "kitchen_cupboard": {
         "id": "kitchen_cupboard",
         "name": "Küchenschrank",
-        "aliases": ["kuechenschrank", "schrank"],
+        "aliases": ["kuechenschrank", "küchenschrank", "schrank"],
         "location": "kitchen",
         "type": TYPE_CONTAINER,
         "is_open": True,
         "desc": "Ein hoher Küchenschrank mit einfachen Holzregalen für das Geschirr des Hauses.",
+    },
+    "listening_glass": {
+        "id": "listening_glass",
+        "name": "Trinkglas",
+        "aliases": ["glas", "trinkglas", "horchglas"],
+        "location": "kitchen_cupboard",
+        "type": TYPE_ITEM,
+        "weight": 0.2,
+        "is_tool": True,
+        "acoustic_boost": 0.45,
+        "fragile": True,
+        "desc": "Ein dünnwandiges Wasserglas. An eine geschlossene Tür gedrückt, verstärkt es selbst leises Flüstern.",
     },
     "kitchen_curtain": {
         "id": "kitchen_curtain",
@@ -457,6 +550,8 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_CONTAINER,
         "is_open": False,
         "is_locked": False,
+        "hide_container_tag": True,
+        "persist_across_chapters": True,
         "desc": (
             "Ein schwer gerahmtes Ölgemälde der Bucht von Maupiti bei Sonnenuntergang. "
             "Der Rahmen sitzt auffällig locker an der Wand."
@@ -470,6 +565,8 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_CONTAINER,
         "is_open": False,
         "is_locked": False,
+        "hide_container_tag": True,
+        "persist_across_chapters": True,
         "desc": "Eine schwere Messinglampe auf dem Nachttisch. Ihr Sockel wirkt ungewöhnlich massiv.",
     },
     "maguy_dresser": {
@@ -555,7 +652,17 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["fensterbank", "sims"],
         "location": "sue_room",
         "type": TYPE_SURFACE,
-        "desc": "Eine sonnige Fensterbank mit Blick auf den Garten.",
+        "desc": "Eine weiß gestrichene Fensterbank mit Blick auf den Garten.",
+        "desc_addons": [
+            {
+                "condition": {"type": "time_of_day", "phase": "day"},
+                "text": "Tageslicht erwärmt das Holz.",
+            },
+            {
+                "condition": {"type": "time_of_day", "phase": "dark"},
+                "text": "Draußen liegt der Garten im Dunkeln.",
+            },
+        ],
     },
     "sue_dresser": {
         "id": "sue_dresser",
@@ -595,9 +702,10 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "id": "marie_teacup",
         "name": "Teetasse",
         "aliases": ["tasse", "teetasse", "tee"],
-        "location": "marie_room",
+        "location": "marie_dresser",
         "type": TYPE_ITEM,
         "weight": 0.25,
+        "on_examine": [{"type": "learn", "fact": "ep1_clue_drugged_tea"}],
         "desc": "Eine halb geleerte Porzellantasse. Am Rand haftet ein stechender Geruch nach Kampfer und Ammoniak.",
     },
     "marie_aquarium": {
@@ -607,19 +715,40 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "location": "marie_room",
         "type": TYPE_CONTAINER,
         "is_open": False,
+        "hide_container_tag": True,
+        "persist_across_chapters": True,
         "desc": "Ein gläsernes Aquarium auf einer Konsole. Die Rückwand scheint leicht schief zu sitzen – als ließe sich das Becken drehen und öffnen.",
     },
     "marie_bookshelf": {
         "id": "marie_bookshelf",
         "name": "Bücherschrank",
-        "aliases": ["buecherschrank", "regal", "schrank"],
+        "aliases": ["buecherschrank", "bücherschrank", "regal", "schrank"],
         "location": "marie_room",
         "type": TYPE_CONTAINER,
         "state": STATE_NORMAL,
         "is_open": False,
         "is_locked": True,
+        "persist_across_chapters": True,
         "locked_msg": "Die Glastüren des Bücherschranks sind verschlossen.",
         "desc": "Ein abgeschlossener Bücherschrank mit verglasten Türen voller alter Abenteuerromane.",
+        "desc_variants": [
+            {
+                "condition": {"type": "object_state", "item": "marie_bookshelf", "state": "broken"},
+                "text": "Der Bücherschrank hat eingeschlagene Glastüren; Glassplitter funkeln zwischen den alten Abenteuerromanen.",
+                "priority": 10,
+            },
+            {
+                "condition": {
+                    "type": "all",
+                    "conditions": [
+                        {"type": "object_state", "item": "marie_bookshelf", "is_locked": False},
+                        {"type": "object_state", "item": "marie_bookshelf", "state": "normal"},
+                    ],
+                },
+                "text": "Ein aufgeschlossener Bücherschrank voller alter Abenteuerromane.",
+                "priority": 5,
+            },
+        ],
     },
     "marie_window": {
         "id": "marie_window",
@@ -627,6 +756,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "aliases": ["fenster", "glasscheibe", "eingeschlagenes fenster"],
         "location": "marie_room",
         "type": TYPE_FIXTURE,
+        "on_examine": [{"type": "learn", "fact": "ep1_clue_window_inside"}],
         "desc": "Eine zerbrochene Fensterscheibe. Sämtliche Splitter liegen draußen auf dem Rasen – ein klares Zeichen, dass das Fenster von innen eingeschlagen wurde.",
     },
     "marie_floorboard": {
@@ -636,6 +766,8 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "location": "marie_room",
         "type": TYPE_CONTAINER,
         "is_open": False,
+        "hide_container_tag": True,
+        "persist_across_chapters": True,
         "desc": "Eine leicht angehobene Holzdiele unter dem Bett.",
     },
     # --- Garten, Strände, Justes Hütte, Natur & Untergrund ---
@@ -647,6 +779,10 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_CONTAINER,
         "is_open": False,
         "is_locked": False,
+        "hide_container_tag": True,
+        "persist_across_chapters": True,
+        "private": True,
+        "witness_block_msg": "Solange {npc} hier draußen im Garten steht, solltest du nicht heimlich unter der Steinplatte wühlen.",
         "desc": "Eine unregelmäßige Korallensteinplatte im Gartenweg, die leicht unter den Schuhen wackelt. An einer Kante ist die Erde aufgewühlt.",
     },
     "garden_flowerpot": {
@@ -773,6 +909,6 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "is_open": False,
         "is_locked": False,
         "hiding_spot": True,
-        "desc": "Eine mannshohe alte Terrakotta-Amphore, in der du dich verbergen kannst. Etwas raschelt im Dunkeln darin.",
+        "desc": "Eine mannshohe alte Terrakotta-Amphore, in der du dich verbergen kannst.",
     },
 }

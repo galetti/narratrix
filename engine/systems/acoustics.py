@@ -149,11 +149,21 @@ class AcousticsSystem:
                 heapq.heappush(queue, (-propagated, distance + 1, neighbor))
         return 0.0
 
+    def _weather_damping_factor(self, room_a: str, room_b: str) -> float:
+        if getattr(self.game, "weather", "clear") not in {"storm", "cyclone"}:
+            return 1.0
+        a_out = bool(self.game.rooms.get(room_a, {}).get("outdoor", False))
+        b_out = bool(self.game.rooms.get(room_b, {}).get("outdoor", False))
+        return 0.5 if (a_out or b_out) else 1.0
+
     def _neighbors(self, room_id: str) -> list[tuple[str, float, str | None]]:
         room = self.game.rooms.get(room_id, {})
         found: dict[str, tuple[float, str | None, bool]] = {}
         for direction, target_id in room.get("exits", {}).items():
-            tx = max(0.0, min(1.0, self._calculate_exit_transmission(room_id, direction)))
+            raw_tx = self._calculate_exit_transmission(room_id, direction) * self._weather_damping_factor(
+                room_id, target_id
+            )
+            tx = max(0.0, min(1.0, raw_tx))
             has_door = bool(get_exit_doors(self.game, room_id, direction))
             if target_id not in found or tx > found[target_id][0]:
                 found[target_id] = (tx, direction, has_door)
@@ -164,7 +174,7 @@ class AcousticsSystem:
                 if isinstance(data, (int, float))
                 else float(data.get("transmission", 0.0))
             )
-            tx = max(0.0, min(1.0, raw_tx))
+            tx = max(0.0, min(1.0, raw_tx * self._weather_damping_factor(room_id, target_id)))
             direction = (
                 data.get("direction_text")
                 if isinstance(data, dict)

@@ -52,6 +52,18 @@ MODULE_CONFIG: dict[str, Any] = {
     "asset_dir": "data/modules/my_campaign/assets/images",
     "minimap": {"enabled": True, "position": "left_of_graphic"},  # Optional auto-drawing minimap (Default: False / disabled; can also be overridden per chapter)
     "ui_mode": "classic",  # Optional: "classic" (top scene header) or "cinematic" (50% text left, 50% graphics/minimap right)
+    "settings": {
+        "language": "de",
+        "genre": "mystery",                   # Optional genre context for LLM grounding
+        "dialogue_mode": "menu",              # "menu" (default), "hybrid", or "freeform" (hides numbered options unless always_visible=True)
+        "weather": "clear",                   # Optional initial weather state (e.g. "clear", "windy", "rain", "storm", "cyclone")
+        "show_stability": True,               # Set False for non-sci-fi modules without hull/station stability
+        "allow_oracle": True,                 # Set False to disable the debug `oracle`/`orakel` command
+        "llm_share_quests": True,             # Set False to keep unreleased quest stages out of NPC LLM context
+        "llm_share_hidden_inventory": True,   # Set False to hide carried secrets unless visible_when_carried=True
+        "ambient_silence_text": "...",        # Optional custom silence text for `lausche` / HUD ambient sensor
+        "map_header": "SEKTIONEN",            # Optional custom minimap header label
+    },
 }
 ```
 
@@ -78,10 +90,12 @@ CHAPTER_CONFIG: dict[str, Any] = {
     "settings": {
         "language": "de",
     },
+    # Optional: "knowledge_notes": {"fact_id": "Human-readable clue shown by `notizen`."} (merged module -> common -> chapter)
     # Optional per-chapter overrides:
     # "theme": "habitat",
     # "common_module": None,
     # "asset_dir": "data/modules/my_campaign/assets/images",
+    # "exclude_npcs": ["deceased_npc_id"],  # Excludes common NPCs from this chapter before validation/spawning
     "rooms": ROOMS,
     "objects": ITEMS,
     "npcs": NPCS,
@@ -101,7 +115,7 @@ CHAPTER_CONFIG: dict[str, Any] = {
 - `rooms` and `objects` merge by dictionary key; `npcs`, `narrative_matrix`, and `events` merge by `id` (chapter entries replace common entries with the same `id`).
 - `combinations` are concatenated, and `quests` and `narrative_trees` merge by key.
 - `links` resolve `to_chapter_tag` against `room["tags"]` and wire `exits` (and `reverse_dir` if specified).
-- **Episode event isolation:** `StoryLoader` records `common_event_ids` from `common_module`. When chaining chapters via `load_chapter`, only triggered common-layer event IDs are carried over—chapter-local event IDs remain isolated per chapter.
+- **Episode event isolation:** `StoryLoader` records `common_event_ids` from `common_module`. When chaining chapters via `load_chapter`, only triggered common-layer event IDs are carried over—chapter-local event IDs remain isolated per chapter. `settings` dictionaries from `module.py`, `common`, and `chapter` are merged recursively (chapter overrides common overrides module), and `exclude_npcs` removes listed common NPCs before schema validation.
 
 ---
 
@@ -127,8 +141,13 @@ Dictionary keys **must** match `room["id"]`. Every exit target must exist in `ro
 | `climb_targets` | `dict[str, str]` | Optional mapping `object_id -> target_room_id` when climbing a fixture leads to another room. |
 | `tags` | `list[str]` | Tags used by `links` (`to_chapter_tag`). |
 | `gravity` | `float` | Optional room gravity in `g` (`>= 0.0`, default `1.0`). `0.0` disables normal scales and hand-weighing. |
-| `outdoor` | `bool` | Optional flag (`True` for exterior/outdoor rooms) to distinguish outdoor vs. indoor rooms on the minimap (also recognized via `"outdoor"`/`"outside"` in `tags`). |
+| `outdoor` | `bool` | Optional flag (`True` for exterior/outdoor rooms) to distinguish outdoor vs. indoor rooms on the minimap and apply `0.5×` storm/cyclone outdoor acoustic damping (also recognized via `"outdoor"`/`"outside"` in `tags`). |
 | `img` | `str` | Optional scene image key. |
+| `state` / `states` | `str` / `dict` | Optional room state key (persisted across chapters by room ID) and metadata dict queried via the `room_state` condition and `set_room_state` effect. |
+| `desc_variants` | `list[dict]` | Condition-gated base description overrides (`{"condition": ..., "text": ..., "priority": ...}`). Highest-priority matching variant replaces `desc`. |
+| `desc_addons` | `list[dict]` | Condition-gated narrative sentences (`{"condition": ..., "text": ..., "priority": ...}`) appended dynamically after `desc`/`desc_variants` (e.g. weather, broken fixtures, time-of-day lighting). |
+| `img_variants` | `list[dict]` | Condition-gated scene image overrides (`{"condition": ..., "img": ..., "priority": ...}`). Highest-priority matching entry overrides `img`. |
+| `owner` / `private` | `str` / `bool` | Marks a room (and containers/items inside it, unless overridden) as private/owned by `npc_id`. Active witnesses in the same room block `take`/`open`/`break` (`restricted_actions`), trigger bespoke owner confrontations (`owner_caught_msg` / `on_owner_caught` / NPC `caught_stealing` & `caught_snooping`) or witness messages (`witness_block_msg` / `on_witness_caught`), unless `allow_when_observed_if` evaluates to `True`. |
 
 > [!IMPORTANT]
 > Every concrete object, fixture, or environmental detail mentioned in a room's `desc` (ladders, vents, consoles, doors, tables, beds, rocks) **must** exist as a real entry in `objects` (`items.py`) with intuitive `aliases` so players can at least inspect it with `schaue`. Use `TYPE_SCENERY` (`"scenery"`) for purely atmospheric details (hidden from the ground item list, but inspectable) and `"fixture"` / `"container"` / `"surface"` for interactive elements. Likewise, an object's own `desc` must **not** introduce unmodeled takeable sub-items (e.g. tools, candles, coffee pots) or statically claim movable items are permanently sitting on/in it.
@@ -149,6 +168,13 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `location` | `str` | — | Required. `room_id`, parent `object_id`, `"inventory"`, or `"void"`. |
 | `type` | `str` | `"item"` | `"item"`, `"container"`, `"surface"`, `"fixture"` (fixed interactive), or `"scenery"` (hidden from ground item list). |
 | `desc` | `str` | — | Inspection text (`schaue <obj>`). |
+| `desc_variants` | `list[dict]` | `[]` | Condition-gated inspection description overrides (`{"condition", "text", "priority"}`). |
+| `desc_addons` | `list[dict]` | `[]` | Condition-gated extra inspection paragraphs (`{"condition", "text", "priority"}`). |
+| `hide_container_tag` | `bool` | `False` | Omits `[OFFEN]`/`[VERSCHLOSSEN]` from `{object_id}` placeholders in room descriptions. |
+| `persist_across_chapters` | `bool` | `False` | Preserves this object's state (`is_open`, `is_locked`, `state`, `desc`, `location`, etc.) across `load_chapter` transitions. |
+| `visible_when_carried` | `bool` | `True` (unless `llm_share_hidden_inventory: False`) | Explicitly marks carried items as visible to NPCs in LLM dialogue grounding when hidden-inventory privacy is enabled. |
+| `on_examine` / `on_read` / `on_open` / `on_play` | `EffectData \| list[EffectData]` | — | Declarative action hook effects fired automatically when the player examines, reads, opens, or plays the object. |
+| `owner` / `private` / `restricted_actions` | `str` / `bool` / `list[str]` | inherits | Per-object observation protection overriding room settings (`"take"`, `"open"`, `"break"`, `"use"`). Set `private: False` to exempt a public fixture; supports `witness_block_msg`, `owner_caught_msg`, `on_owner_caught`, `on_witness_caught`, `allow_when_observed_if`. |
 | `state` | `str` | `"normal"` | `"normal"`, `"sabotaged"`, or `"broken"`. |
 | `weight` | `float` | `inf` (omitted) | Weight in kg (nested containers sum recursively via `get_total_weight`). Omitting `weight` prevents `take`. |
 | `weight_hint` | `str` | — | Optional custom qualitative hint returned by `wiege <obj>` instead of generic weight tiers. |
@@ -178,7 +204,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `openable` | `bool` | Allows `öffne`/`schließe` on non-container items (e.g. sealed letters). |
 | `open_desc` | `str` | Optional description shown by `untersuche` once an `openable` item is open. |
 | `read_text` | `str` | Text shown by `lies`/`lese`/`read`. If `openable` (or `TYPE_CONTAINER`) and `is_open` is `False`, reading prompts the player to open it first; items without `read_text` fall back to `look`. |
-| `playable` | `bool` | Marks an object (e.g. a musical instrument) as playable via `spiele`/`spiel`/`play`. |
+| `playable` | `bool` | Marks an object (e.g. a musical instrument) as playable via `spiele`/`spiel`/`play` (also triggers optional `on_play` effects). |
 | `play_text` | `str` | Narrative text shown when playing the object. |
 | `play_audience_text` | `str` | Optional reaction text logged when at least one physical NPC is in the same room (supports `{npc}` and `{target}` placeholders). |
 | `play_noise` | `float` | Optional acoustic noise level (`>= 0`) emitted to `AISystem.notify_noise()` when played. |
@@ -194,7 +220,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 
 - **Stackable resources**: Give each stack a unique `id` (e.g. `scrap_1`, `scrap_2`) and a shared `"resource_id": "scrap_metal"`, `"is_resource": True`, `"count": 2`. Empty stacks (`count == 0`) contribute `0.0 kg`.
 - **Income & containers**: Additional money/currency stacks can share `"resource_id": "dollars"` and start inside containers (`"type": "container"`, `"is_open": False`, `"is_locked": False`). The player opens the container, takes the stack, and resource recipes/conditions treat all such stacks as one pooled amount. This keeps bribes and shops funded without a separate wallet system; `"resource"` conditions sum the pool. `give` first tries matching transaction recipes (consuming their declared `ingredients`); only the legacy `received_<item>` gift fallback decrements a resource stack by one unit.
-- **Scales (`is_scale: True`)**: Set `"is_scale": True` and `"type": "surface"` (or `"container"`); combine with `"scale_weight"` event conditions. Scales are immovable by default (unless `"movable": True`), report live display updates on `put`/`take`, and stop working when `state` is `"broken"` or `"sabotaged"` or when room `gravity == 0.0` (measured weight equals `mass * room.gravity`).
+- **Scales (`is_scale: True`)**: Set `"is_scale": True` and `"type": "surface"` (or `"container"`); combine with `"scale_weight"` event conditions. Scales are immovable by default (unless `"movable": True`), report live display updates on `put`/`take` (optionally formatted via `"scale_display_fmt"` using `{name}`/`{weight}`, e.g. for antique beam balances), and stop working when `state` is `"broken"` or `"sabotaged"` or when room `gravity == 0.0` (measured weight equals `mass * room.gravity`).
 - **Qualitative Hand-Weighing (`wiege`/`weigh`)**: Estimates a liftable object's felt weight (`mass * gravity`, or custom `weight_hint`) or compares two objects (`wiege A gegen B`). Exact measurements require `lege <item> auf <waage>`.
 - **Systemic Gravity & Zero-G**: Rooms default to `"gravity": 1.0` and can be changed via `set_gravity`. At `gravity == 0.0`, all unblocked elevations in the room are directly reachable (`hoch`/`runter` float between levels), `drop` leaves items floating, and `MATTER_LIQUID` objects in open containers escape into the room (`floating: True`)—players can recapture them via `fange <liquid> mit <open_container>`, whereas restoring gravity while a liquid is floating permanently destroys it (`LOC_VOID`).
 
@@ -240,8 +266,10 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `level` | `int` | Elevation level (`0` by default). |
 | `behavior_id` | `str` | Built-in behavior tree: `"idle"`, `"routine"` (runs weighted `schedule`), `"guard"` (investigates noise, greets, runs `schedule` or `waypoints`), or `"fearful"` (flees when player is near, else `schedule` / nervous idle). |
 | `speed` | `float` | Rooms moved per minute (`1.0` default). |
+| `can_open_doors` | `bool` | If `True`, pathfinding and autonomous movement treat unlocked closed doors as passable and automatically open them when traversing. |
+| `alive` / `incapacitated` | `bool` | Runtime or state lifecycle flags (`True`/`False`). When `alive is False` or `incapacitated is True`, AI movement pauses, `talk`/`give`/`order` refuse interaction, and `alive: False` hides the NPC from room presence. |
 | `waypoints` | `list[str]` | Room IDs for `"guard"` patrol. |
-| `schedule` | `list[dict]` | Weighted activity zones & mandatory appointments (`rooms` / `target`, `start_time`, `end_time`, `condition`, `stay_minutes`, `mandatory`, `priority`). |
+| `schedule` | `list[dict]` | Weighted activity zones & mandatory appointments (`rooms` / `target`, `start_time`/`end_time` in minutes OR `"from"`/`"to"` as `"HH:MM"` strings, `condition`, `stay_minutes`, `mandatory`, `priority`). |
 | `overrides` | `list[dict]` | Condition-triggered mandatory overrides (`condition`, `target`, `priority`) that take precedence over schedules and reactive AI. |
 | `remote_comms` | `bool` | If `True` (with `location: LOC_VOID`), NPC is reachable via `talk` from anywhere without appearing in physical room NPC lists. |
 | `personality` | `str` | English character description for LLM dialogue grounding. For onboard AIs/robots, phrase as a telemetry/operations interface (avoid phrasing that triggers `"As an AI..."` refusals). |
@@ -256,8 +284,8 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 "schedule": [
     {
         "id": "briefing",
-        "start_time": 10,
-        "end_time": 20,
+        "from": "10:00",  # Or integer offsets: "start_time": 10, "end_time": 20
+        "to": "10:20",
         "target": "briefing_room",
         "mandatory": True,
         "priority": 10,
@@ -310,8 +338,13 @@ Use `initial_state` + `states` to swap `behavior`, `visuals`, and `dialogue` cle
                     "condition": "rusty_ai_linked",
                     "effect": {"type": "learn", "fact": "rusty_checked"},
                     # Optional: "hidden": True (hides from numbered options)
-                    # Optional: "keywords": ["word1", "word2"] (triggers hidden/visible option via free-text keyword match)
+                    # Optional: "always_visible": True (keeps numbered option visible even in settings.dialogue_mode="freeform", e.g. structured closing interrogations)
+                    # Optional: "intent": "Short English summary for the LLM semantic topic router"
+                    # Optional: "keywords": ["word1", "word2"] (triggers hidden/visible option via free-text keyword match; umlauts ä/ö/ü/ß normalize automatically)
+                    # Optional: "show_item": "item_id" (or list of item IDs; triggers on `zeige <item> [npc]`, also usable directly in active dialogue)
+                    # Optional: "llm_secret": True (withholds fact from NPC LLM knowledge prompt)
                     # Optional: "transaction": "recipe_id" (executes a COMBINATIONS recipe when chosen)
+                    # Special reserved dialogue keys: "caught_stealing" and "caught_snooping" (hidden from menus/router; triggered when this NPC catches the player taking/opening their private property, supporting {target} and {npc})
                 },
             },
         },
@@ -384,6 +417,8 @@ LLM dialogue is optional and strictly grounded via `engine/systems/llm_grounding
 
 Failing providers enter a short per-`(url, model)` cooldown (`30s`) so subsequent turns fall back immediately without blocking the GUI.
 
+- **Freeform Dialogue & Two-Stage Topic Router:** Set `settings.dialogue_mode` to `"freeform"` to hide numbered `[1]/[2]` prompts (except structured options marked `"always_visible": True`) and prompt players with natural questioning, `zeige <item>`, or `notizen` (driven by optional merged `knowledge_notes` mapping `fact_id -> prose`). On free input, `DialogueHandler.step` first runs deterministic exact-key / longest-keyword matching across all unlocked topics and—when no keyword matches in `"freeform"` or `"hybrid"` mode with `use_llm_dialogue=True`—invokes `DialogueSystem.route_topic_via_llm` (using `"intent"`/`"label"` descriptions) to trigger the matching topic and its `effects` authoritatively. Topics with `transaction` or untriggered state-mutating/`learn` effects are withheld from `_known_facts_for_npc()` so free LLM chat cannot spoil unlearned secrets without running their effects.
+
 ---
 
 ## 6. Crafting & Combinations (`items.py`)
@@ -434,8 +469,9 @@ Events live in `narrative_matrix` or `events`. Supported `trigger` types:
 
 Additional fields:
 - `repeat: bool` (at most once per turn), `condition` (extra guard on `time`/`location` triggers)
-- `origin_id: str`, `sound_msg: str`, `muffled_msg: str`, `volume: float` (acoustic propagation to adjacent rooms & `listen_effects`)
+- `origin_id: str`, `sound_msg: str`, `muffled_msg: str`, `volume: float` (acoustic propagation to adjacent rooms & `listen_effects`; `lausche` / `listen` evaluates active sound sources from both `narrative_matrix` events and active `narrative_trees` branches)
 - `description`, `title`, `message`, `quest_start`, `quest_update`, `quest_complete`, `effects`
+- Timed wait: `warte <N>` advances one minute at a time and `warte bis HH:MM` advances minute-by-minute toward the target clock time, interrupting immediately if a new log message, dialogue change, or state transition occurs.
 
 ### Supported Conditions (`SUPPORTED_CONDITIONS`)
 
@@ -455,6 +491,8 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"npc_state"` | `npc: str`, `state: str` | NPC's `state` equals `state`. |
 | `"npc_location"` | `npc: str`, `location: str` | NPC is in `location`. |
 | `"npc_order"` | `npc: str`, `order: str \| None` | NPC's `active_order["type"]` equals `order`. |
+| `"room_state"` | `room: str` (alias: `target`), `state: str` (alias: `value`) | Matches `rooms[room]["state"] == state`. |
+| `"weather"` | `value: str \| list[str]` | Matches `game.weather` against `value` (or any entry in list). |
 | `"quest_state"` | `quest: str` (alias: `id`), optional `status`, `stage`, `outcome`, `visited_stage` | Matches quest state/history. |
 | `"stability"` | `value: float`, `op: "<" \| "<=" \| ">" \| ">=" \| "=="` | Compares `game.stability`. |
 | `"event_triggered"` | `id: str` (alias: `event`) | Event has already triggered. |
@@ -469,8 +507,12 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"move_player"` / `"teleport_player"` | `room` (or `target`) | Moves player to room and logs room description. |
 | `"set_state"` / `"set_npc_state"` | `npc`, `value` | Transitions NPC to `states[value]`. |
 | `"learn"` | `fact` (alias: `value`) | Adds `fact` to `game.knowledge` (logs `(Wissen erhalten: ...)` only if `show_knowledge_notifications` is `True` in `data/config.json` -> `system` or chapter `settings`, default `False`). |
+| `"forget"` | `fact` (alias: `value`) | Removes `fact` from `game.knowledge`. |
 | `"spawn_item"` / `"receive_item"` | `item` (or `item_id`), optional `location` (default `"inventory"`) | Moves existing item to `location`. |
-| `"update_object"` | `target`, `updates: dict` | Merges `updates` into an object or NPC dict. |
+| `"update_object"` | `target`, `updates: dict` | Merges `updates` into an object or NPC dict (ends active dialogue if NPC moves, dies, or becomes incapacitated). |
+| `"update_room"` | `room` (or `target`), `updates: dict` | Merges `updates` into `rooms[room]` (e.g. `desc`, `img`, `state`, `exits`, `outdoor`). |
+| `"set_room_state"` | `room` (or `target`), `value: str` | Sets `rooms[room]["state"] = value`. |
+| `"set_weather"` | `value: str` | Updates global `game.weather` (storm/cyclone weather applies `0.5×` outdoor acoustic damping). |
 | `"damage_stability"` | `value: float` | Subtracts from `game.stability`. |
 | `"set_gravity"` | `value: float`, optional `room: str \| "all"` | Sets room gravity (`>= 0.0`) for `room` (default current room) or `"all"`. |
 | `"game_over"` | `reason: str` | Logs alarm and sets `game.game_over = True`. |
@@ -574,7 +616,9 @@ When a `load_chapter` effect triggers, `GameState.export_transfer_state()` trans
 - `knowledge`
 - `time` and `stability` (`time` resets to `0` if the target chapter defines `meta.clock_start_minutes`, so each clock-based episode starts at its configured `clock_start_minutes`)
 - `fired_common_event_ids` (only event IDs declared in `common_module`; chapter-local IDs stay isolated)
-- `trees` (`carry_over: True` narrative trees)
+- `persisted_objects` (full state of any item with `persist_across_chapters: True`)
+- `room_states` (per-room `state` overrides) and `weather`
+- `trees` (`carry_over: True` narrative trees, automatically shifting `entered_at` when switching to a chapter with `meta.clock_start_minutes`)
 - `recent_logs` (the last 5 log entries for seamless narrative continuity)
 
 `load_chapter` works as a regular effect in events, dialogues, combinations, and `narrative_trees` branches, enabling linear campaigns, optional side-chapters, and multiple ending chapters. Running `python -m tools.validator --all` (or `--module <id>`) automatically validates the module-level chapter graph (reachability from `start_chapter`, valid `load_chapter` targets, and cross-chapter `tree_state` references against `carry_over: True` ancestor trees). Visualize a module's chapter graph via:

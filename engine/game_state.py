@@ -58,6 +58,11 @@ class GameState:
         self.rng: random.Random = random.Random()
 
         self.time: int = 0
+        self.weather: str = str(
+            config.get("settings", {}).get("weather")
+            or config.get("meta", {}).get("weather")
+            or "clear"
+        )
         self.logs: list[LogEntry] = []
         self.pending_chapter_load: str | None = None
         self.hidden_in: str | None = None
@@ -148,12 +153,30 @@ class GameState:
                 and ev.get("id")
                 and (allowed_common_ids is None or ev["id"] in allowed_common_ids)
             ]
+            persisted_objects: dict[str, dict[str, Any]] = {}
+            for obj_id, obj in self.objects.items():
+                if not obj.get("persist_across_chapters") or obj.get("location") == LOC_INVENTORY:
+                    continue
+                snapshot_fields: dict[str, Any] = {}
+                for field in ("state", "is_open", "is_locked", "desc", "name", "_orig_desc", "location"):
+                    if field in obj:
+                        snapshot_fields[field] = copy.deepcopy(obj[field])  # type: ignore[literal-required]
+                if snapshot_fields:
+                    persisted_objects[obj_id] = snapshot_fields
+            room_states: dict[str, str] = {
+                rid: str(r["state"])
+                for rid, r in self.rooms.items()
+                if isinstance(r.get("state"), str) and r["state"]
+            }
             return {
                 "knowledge": sorted(self.knowledge),
                 "time": self.time,
+                "weather": self.weather,
                 "stability": self.stability,
                 "inventory_objects": held,
                 "fired_common_event_ids": fired_ids,
+                "persisted_objects": persisted_objects,
+                "room_states": room_states,
                 "trees": self.trees.export_transfer_trees(),
                 "recent_logs": list(self.logs[-5:]),
             }
@@ -166,6 +189,14 @@ class GameState:
             clock_start = self.config.get("meta", {}).get("clock_start_minutes")
             if clock_start is None:
                 self.time = int(transfer_state.get("time", self.time))
+            transferred_weather = transfer_state.get("weather")
+            if (
+                isinstance(transferred_weather, str)
+                and transferred_weather
+                and not self.config.get("settings", {}).get("weather")
+                and not self.config.get("meta", {}).get("weather")
+            ):
+                self.weather = transferred_weather
             self.stability = float(transfer_state.get("stability", self.stability))
             for entry in transfer_state.get("recent_logs", []):
                 if isinstance(entry, dict) and "text" in entry:
@@ -193,6 +224,25 @@ class GameState:
                             target_obj[state_key] = copy.deepcopy(old_item[state_key])  # type: ignore[literal-required]
                 else:
                     self.objects[item_id] = copy.deepcopy(old_item)
+
+            for room_id, r_state in transfer_state.get("room_states", {}).items():
+                if room_id in self.rooms and not self.rooms[room_id].get("state"):
+                    self.rooms[room_id]["state"] = str(r_state)
+
+            for obj_id, saved_fields in transfer_state.get("persisted_objects", {}).items():
+                target_obj = self.objects.get(obj_id)
+                if not target_obj or target_obj.get("location") == LOC_INVENTORY:
+                    continue
+                if not isinstance(saved_fields, dict):
+                    continue
+                for state_key in ("state", "is_open", "is_locked", "desc", "name", "_orig_desc"):
+                    if state_key in saved_fields:
+                        target_obj[state_key] = copy.deepcopy(saved_fields[state_key])  # type: ignore[literal-required]
+                saved_loc = saved_fields.get("location")
+                if isinstance(saved_loc, str) and saved_loc != LOC_INVENTORY and (
+                    saved_loc in self.rooms or saved_loc in self.objects or saved_loc == LOC_VOID
+                ):
+                    target_obj["location"] = saved_loc
 
     def _prepare_npc_state(self, npc: NPCData) -> None:
         states = npc.get("states", {})
@@ -252,6 +302,55 @@ class GameState:
             if room_id in self.rooms:
                 self.rooms[room_id]["visited"] = True
 
+    def _substitute_room_placeholders(self, text: str) -> str:
+        def replace_match(match: re.Match[str]) -> str:
+            key = match.group(1)
+            obj = self.objects.get(key)
+            if obj:
+                display = obj[ATTR_NAME]
+                if obj.get("state") == STATE_SABOTAGED:
+                    display += Texts.STATE_TAG_SABOTAGED
+                elif obj.get("state") == STATE_BROKEN:
+                    display += Texts.STATE_TAG_BROKEN
+                elif obj.get("type") == "container" and not obj.get("hide_container_tag"):
+                    display += Texts.STATE_TAG_OPEN if obj.get("is_open") else Texts.STATE_TAG_CLOSED
+                return display
+            target_room = self.rooms.get(key)
+            return target_room[ATTR_NAME] if target_room else f"ERROR:{key}"
+
+        return re.sub(r"\{(\w+)\}", replace_match, text)
+
+    def _select_variant_text(
+        self, variants: Any, default_text: str
+    ) -> str:
+        if not isinstance(variants, list) or not variants or not hasattr(self, "events"):
+            return default_text
+        sorted_variants = sorted(
+            (v for v in variants if isinstance(v, dict)),
+            key=lambda v: int(v.get("priority", 0)),
+            reverse=True,
+        )
+        for variant in sorted_variants:
+            cond = variant.get("condition")
+            if cond is not None and self.events.evaluate_condition(cond):
+                text = variant.get("text")
+                if isinstance(text, str):
+                    return text
+        return default_text
+
+    def _collect_addon_texts(self, addons: Any) -> list[str]:
+        if not isinstance(addons, list) or not addons or not hasattr(self, "events"):
+            return []
+        collected: list[str] = []
+        for addon in addons:
+            if not isinstance(addon, dict):
+                continue
+            cond = addon.get("condition")
+            text = addon.get("text")
+            if cond is not None and isinstance(text, str) and text and self.events.evaluate_condition(cond):
+                collected.append(text)
+        return collected
+
     def render_room_desc(self, room_id: str) -> str:
         with self.lock:
             if self.hidden_in:
@@ -263,25 +362,54 @@ class GameState:
             if not room:
                 return f"ERROR: Raum '{room_id}' nicht gefunden."
 
-            def replace_match(match: re.Match[str]) -> str:
-                key = match.group(1)
-                obj = self.objects.get(key)
-                if obj:
-                    display = obj[ATTR_NAME]
-                    if obj.get("state") == STATE_SABOTAGED:
-                        display += Texts.STATE_TAG_SABOTAGED
-                    elif obj.get("state") == STATE_BROKEN:
-                        display += Texts.STATE_TAG_BROKEN
-                    elif obj.get("type") == "container":
-                        display += Texts.STATE_TAG_OPEN if obj.get("is_open") else Texts.STATE_TAG_CLOSED
-                    return display
-                target_room = self.rooms.get(key)
-                return target_room[ATTR_NAME] if target_room else f"ERROR:{key}"
-
-            description = re.sub(r"\{(\w+)\}", replace_match, room.get(ATTR_DESC, ""))
+            base_desc = self._select_variant_text(
+                room.get("desc_variants"), str(room.get(ATTR_DESC, ""))
+            )
+            description = self._substitute_room_placeholders(base_desc)
+            addons = self._collect_addon_texts(room.get("desc_addons"))
+            if addons:
+                addon_block = " ".join(self._substitute_room_placeholders(a) for a in addons)
+                description = f"{description} {addon_block}".strip() if description else addon_block
             if self.elevation > 0:
                 description += Texts.STATE_ELEVATION_NOTE.format(level=self.elevation)
             return description
+
+    def render_object_desc(self, obj: ObjectData) -> str:
+        with self.lock:
+            if (
+                (obj.get("openable") or obj.get("type") == "container")
+                and obj.get("is_open")
+                and obj.get("open_desc")
+            ):
+                base_desc = str(obj["open_desc"])
+            else:
+                base_desc = self._select_variant_text(
+                    obj.get("desc_variants"), str(obj.get(ATTR_DESC, Texts.LOOK_DEFAULT))
+                )
+            addons = self._collect_addon_texts(obj.get("desc_addons"))
+            if addons:
+                addon_block = " ".join(addons)
+                return f"{base_desc} {addon_block}".strip() if base_desc else addon_block
+            return base_desc
+
+    def get_room_img(self, room_id: str) -> str:
+        with self.lock:
+            room = self.rooms.get(room_id)
+            if not room:
+                return "???"
+            variants = room.get("img_variants")
+            if isinstance(variants, list) and variants and hasattr(self, "events"):
+                sorted_variants = sorted(
+                    (v for v in variants if isinstance(v, dict)),
+                    key=lambda v: int(v.get("priority", 0)),
+                    reverse=True,
+                )
+                for variant in sorted_variants:
+                    cond = variant.get("condition")
+                    img = variant.get("img")
+                    if cond is not None and isinstance(img, str) and img and self.events.evaluate_condition(cond):
+                        return img
+            return str(room.get("img", "???"))
 
     def log(self, type_str: str, text: Any) -> None:
         if self.silent:
@@ -392,12 +520,14 @@ class GameState:
             return {
                 "time": self.time,
                 "time_display": self.format_time_display(),
+                "weather": self.weather,
                 "stability": self.stability,
+                "show_stability": bool(self.config.get("settings", {}).get("show_stability", True)),
                 "game_over": self.game_over,
                 "pending_chapter_load": self.pending_chapter_load,
                 "location": self.location,
                 "room_name": room[ATTR_NAME] if room else Texts.MAP_UNKNOWN_ROOM,
-                "room_img": room.get("img", "???") if room else "???",
+                "room_img": self.get_room_img(self.location) if room else "???",
                 "dialogue_active": self.dialogue_active,
                 "dialogue_header": (
                     Texts.STATE_DIALOGUE_SNAPSHOT_HEADER.format(npc=partner_name.upper())
@@ -441,22 +571,24 @@ class GameState:
     ) -> set[str]:
         """Return visited non-visible rooms emitting an audible sound to the player."""
         noisy: set[str] = set()
-        for event in self.events.events:
-            origin = event.get("origin_id")
+        sources = (
+            self.events.get_active_sound_sources()
+            if hasattr(self.events, "get_active_sound_sources")
+            else []
+        )
+        for source in sources:
+            origin = source.get("origin_id")
             if (
                 not isinstance(origin, str)
                 or origin not in visited_room_ids
                 or origin in visible_rooms
-                or "sound_msg" not in event
+                or "sound_msg" not in source
             ):
-                continue
-            cond = event.get("condition")
-            if cond and not self.events.evaluate_condition(cond):
                 continue
             vol, _ = self.acoustics.get_audibility_info(
                 origin, self.location, use_player_tools=True
             )
-            heard_volume = min(1.0, vol * float(event.get("volume", 1.0)))
+            heard_volume = min(1.0, vol * float(source.get("volume", 1.0)))
             if heard_volume > 0.05:
                 noisy.add(origin)
         return noisy
@@ -487,6 +619,13 @@ class GameState:
             if fact_id in self.knowledge:
                 return False
             self.knowledge.add(fact_id)
+            return True
+
+    def remove_knowledge(self, fact_id: str) -> bool:
+        with self.lock:
+            if fact_id not in self.knowledge:
+                return False
+            self.knowledge.discard(fact_id)
             return True
 
     def perform_combine(
@@ -520,13 +659,20 @@ class GameState:
                 self.trees.update()
                 self.object_behavior.update(minutes)
                 self.ai.process_all_npcs(minutes)
+                self.events.update()
                 self.trees.update()
             except (EffectProcessingError, KeyError, ValueError, TypeError, RuntimeError) as exc:
                 logger.exception("Simulationsfehler: %s", exc)
                 self.log("error", Texts.STATE_SIM_ERROR.format(error=exc))
 
             if self.stability <= 0 and not self.game_over:
-                self.log("alarm", Texts.STATE_GAME_OVER_CRITICAL)
+                show_stab = bool(self.config.get("settings", {}).get("show_stability", True))
+                msg = (
+                    Texts.STATE_GAME_OVER_CRITICAL
+                    if show_stab
+                    else Texts.GAME_OVER_CONDITION_CRITICAL
+                )
+                self.log("alarm", msg)
                 self.game_over = True
 
     @staticmethod
@@ -554,6 +700,7 @@ class GameState:
                 },
                 "location": self.location,
                 "time": self.time,
+                "weather": self.weather,
                 "stability": self.stability,
                 "elevation": self.elevation,
                 "knowledge": sorted(self.knowledge),
@@ -629,6 +776,16 @@ class GameState:
                 new_npcs = copy.deepcopy(raw_npcs)
                 new_combinations = copy.deepcopy(raw_combinations)
                 new_time = int(data.get("time", 0))
+                raw_weather = data.get("weather")
+                new_weather = (
+                    str(raw_weather)
+                    if isinstance(raw_weather, str) and raw_weather
+                    else str(
+                        self.config.get("settings", {}).get("weather")
+                        or self.config.get("meta", {}).get("weather")
+                        or "clear"
+                    )
+                )
                 new_stability = float(data.get("stability", 100))
                 new_elevation = int(data.get("elevation", 0))
                 new_knowledge = set(raw_knowledge)
@@ -664,6 +821,7 @@ class GameState:
                 self.combinations = new_combinations
                 self.location = new_location
                 self.time = new_time
+                self.weather = new_weather
                 self.stability = new_stability
                 self.elevation = new_elevation
                 self.knowledge = new_knowledge

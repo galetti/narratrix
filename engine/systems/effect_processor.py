@@ -103,6 +103,42 @@ class EffectProcessor:
                 self.game.log("success", Texts.EFFECT_KNOWLEDGE_GAINED.format(fact=fact))
             return
 
+        if effect_type == "forget":
+            fact = effect.get("fact") or effect.get("value")
+            if not fact:
+                raise EffectProcessingError("forget benötigt 'fact'.")
+            self.game.remove_knowledge(fact)
+            return
+
+        if effect_type == "update_room":
+            room_id = effect.get("room") or effect.get("target")
+            if not isinstance(room_id, str) or room_id not in self.game.rooms:
+                raise EffectProcessingError(f"Raum '{room_id}' für update_room fehlt.")
+            updates = effect.get("updates")
+            if not isinstance(updates, dict):
+                raise EffectProcessingError("update_room benötigt ein 'updates'-Dict.")
+            safe_updates = {k: v for k, v in updates.items() if k != "id"}
+            self.game.rooms[room_id].update(safe_updates)  # type: ignore[typeddict-item]
+            return
+
+        if effect_type == "set_room_state":
+            raw_room = effect.get("room") or effect.get("target")
+            room_id = raw_room if isinstance(raw_room, str) and raw_room else self.game.location
+            if room_id not in self.game.rooms:
+                raise EffectProcessingError(f"Raum '{room_id}' für set_room_state fehlt.")
+            state_val = effect.get("value", effect.get("state"))
+            if not isinstance(state_val, str) or not state_val:
+                raise EffectProcessingError("set_room_state benötigt nicht-leeres 'value'.")
+            self.game.rooms[room_id]["state"] = state_val
+            return
+
+        if effect_type == "set_weather":
+            weather_val = effect.get("value", effect.get("weather"))
+            if not isinstance(weather_val, str) or not weather_val:
+                raise EffectProcessingError("set_weather benötigt nicht-leeres 'value'.")
+            self.game.weather = weather_val
+            return
+
         if effect_type in {"spawn_item", "receive_item"}:
             item_id = effect.get("item") or effect.get("item_id")
             obj = self._find_object(item_id)
@@ -129,6 +165,14 @@ class EffectProcessor:
                     new_state = safe_updates.pop("state")
                     self.game.set_npc_state(target_npc, new_state)
                 target_npc.update(safe_updates)  # type: ignore[typeddict-item]
+                partner = self.game.dialogue_partner
+                if self.game.dialogue_active and partner is target_npc:
+                    if (
+                        target_npc.get("location") != self.game.location
+                        or target_npc.get("alive") is False
+                        or target_npc.get("incapacitated") is True
+                    ):
+                        self.game.dialogue_system.end_dialogue(reason=Texts.EFFECT_PARTNER_LEFT)
             elif target_obj is not None:
                 target_obj.update(safe_updates)  # type: ignore[typeddict-item]
             return
@@ -137,7 +181,9 @@ class EffectProcessor:
             amount = float(effect.get("value", 0))
             self.game.stability -= amount
             if amount > 0:
-                self.game.log("alarm", Texts.EFFECT_STABILITY_DROP.format(amount=amount))
+                show_stab = bool(self.game.config.get("settings", {}).get("show_stability", True))
+                template = Texts.EFFECT_STABILITY_DROP if show_stab else Texts.EFFECT_CONDITION_DROP
+                self.game.log("alarm", template.format(amount=amount))
             return
 
         if effect_type == "set_gravity":
