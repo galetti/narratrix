@@ -382,7 +382,7 @@ class OrderHandler:
             npc["target_location"] = None
             npc["move_acc"] = 0.0
             npc["active_order"] = {"type": "stay"}
-            accept_msg = orders_cfg.get("accept_msg") or Texts.ORDER_ACCEPTED_STAY
+            accept_msg = orders_cfg.get("stay_msg") or Texts.ORDER_ACCEPTED_STAY
             game.log("character", _format_msg(accept_msg, npc=npc_name, order="stay"))
             game.tick(1)
             return
@@ -397,7 +397,7 @@ class OrderHandler:
             npc["path"] = []
             npc["target_location"] = None
             npc["move_acc"] = 0.0
-            accept_msg = orders_cfg.get("accept_msg") or Texts.ORDER_ACCEPTED_DISMISS
+            accept_msg = orders_cfg.get("dismiss_msg") or Texts.ORDER_ACCEPTED_DISMISS
             game.log("character", _format_msg(accept_msg, npc=npc_name, order="dismiss"))
             game.tick(1)
             return

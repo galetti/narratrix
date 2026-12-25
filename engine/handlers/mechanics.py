@@ -550,7 +550,8 @@ class MechanicsHandler:
             cur_min = (clock_start + game.time) % 1440
             delta = (target_min - cur_min) % 1440
             if delta == 0:
-                delta = 1440
+                game.log("info", Texts.WAIT_ALREADY_TIME.format(time=game.format_time_display()))
+                return
             delta = min(720, delta)
             interrupted, elapsed = MechanicsHandler._step_wait(game, delta, interrupt_on_event=True)
             time_str = game.format_time_display()

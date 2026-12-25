@@ -461,7 +461,11 @@ class TerminalDebugSession:
             self.game.rng.seed(self.seed)
         self.current_chapter = resolved
         self.parser = self._build_parser(self.game)
-        self._log_cursor = 0
+        self._log_cursor = (
+            len(transfer_state.get("recent_logs", []))
+            if transfer_state and isinstance(transfer_state.get("recent_logs"), list)
+            else 0
+        )
 
         if run_initial_look:
             self.parser.parse("look")

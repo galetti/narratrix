@@ -1719,6 +1719,30 @@ class MaupitiModuleTests(unittest.TestCase):
         p.parse("nimm schmuckkästchen")
         self.assertFalse(any("Hinweis gesichert: Hinter dem Aquarium" in e["text"] for e in g.logs))
 
+        # 6. Roy is NOT re-masked in bruce_cabin after break-in finishes
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        g.knowledge.add("ep1_roy_breakin_done")
+        g.knowledge.discard("ep1_roy_identified")
+        roy["location"] = "saloon"
+        self.assertEqual(g.ai.get_display_name(roy), "Eine dunkle Gestalt")
+        roy["location"] = "bruce_cabin"
+        self.assertEqual(g.ai.get_display_name(roy), "Roy")
+
+        # 7. Maguy report_ep1_unknown matches 'eindringling'
+        g.location = "saloon"
+        maguy["location"] = "saloon"
+        g.knowledge.add("ep1_found_pirates_book")
+        g.dialogue_system.start_dialogue(maguy)
+        ActionDispatcher.dialogue_step(g, "Ich habe den Eindringling beobachtet")
+        self.assertIn("ep1_reported_to_maguy", g.knowledge)
+
+        # 8. EP2 examining juste_body learns ep2_juste_murdered immediately
+        g2 = GameState(copy.deepcopy(self.maupiti_ep2), silent=True)
+        g2.location = "juste_hut"
+        g2.objects["juste_body"]["location"] = "juste_hut"
+        RuleBasedParser(g2).parse("schaue leiche")
+        self.assertIn("ep2_juste_murdered", g2.knowledge)
+
 
 
 if __name__ == "__main__":

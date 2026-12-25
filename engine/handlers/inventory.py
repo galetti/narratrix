@@ -142,7 +142,20 @@ class InventoryHandler:
 
         clean_args = Resolver.clean_args(item_words)
         try:
-            target = Resolver.resolve_target(game, clean_args, location_filter=FILTER_RECURSIVE, verb='take')
+            try:
+                target = Resolver.resolve_target(
+                    game, clean_args, location_filter=FILTER_RECURSIVE, verb='take'
+                )
+            except AmbiguityError as exc:
+                room_candidates = [
+                    c for c in exc.candidates if not CommonHandler.is_held_by_player(game, c)
+                ]
+                if len(room_candidates) == 1:
+                    target = room_candidates[0]
+                elif len(room_candidates) > 1:
+                    raise AmbiguityError(room_candidates, exc.query_words)
+                else:
+                    raise
             if target:
                 if not any(target is obj for obj in game.objects.values()):
                     return game.log('error', Texts.TAKE_CANNOT_PERSON)

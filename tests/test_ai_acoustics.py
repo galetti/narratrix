@@ -1059,6 +1059,24 @@ class NPCOrderSystemTests(unittest.TestCase):
         spacy_parser.parse("rusty: follow me.")
         self.assertEqual(rusty.get("active_order"), {"type": "follow", "target": "player"})
 
+    def test_stay_and_dismiss_do_not_reuse_follow_accept_msg(self) -> None:
+        game = GameState(self._build_order_test_config(), silent=False)
+        rusty = next(n for n in game.npcs if n["id"] == "rusty")
+        game.set_npc_state(rusty, "repaired")
+        game.add_knowledge("rusty_ai_linked")
+        rusty["orders"]["accept_msg"] = "Ich folge dir auf Schritt und Tritt."
+        parser = RuleBasedParser(game)
+
+        game.logs.clear()
+        parser.parse("rusty, bleib hier")
+        self.assertEqual(rusty.get("active_order"), {"type": "stay"})
+        self.assertFalse(any("Schritt und Tritt" in e["text"] for e in game.logs))
+
+        game.logs.clear()
+        parser.parse("rusty, weitermachen")
+        self.assertIsNone(rusty.get("active_order"))
+        self.assertFalse(any("Schritt und Tritt" in e["text"] for e in game.logs))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -232,6 +232,18 @@ class TestTerminalDebugMode(unittest.TestCase):
         pos2 = {n["id"]: n["location"] for n in s2.game.npcs}
         self.assertEqual(pos1, pos2)
 
+    def test_chapter_transition_does_not_duplicate_recent_logs(self) -> None:
+        session = TerminalDebugSession(
+            chapter_path="data.modules.deep_zero.chapters.ep0_arrival.config",
+            parser_mode="rule",
+        )
+        session.game.pending_chapter_load = "data.modules.deep_zero.chapters.ep1_deep_zero.config"
+        res = session.execute("schaue")
+        self.assertEqual(res["chapter_changed"], "data.modules.deep_zero.chapters.ep1_deep_zero.config")
+        # The ep0 'schaue' description must appear only once (not replayed from transfer recent_logs)
+        ep0_descs = [e["text"] for e in res["logs"] if "Sanftes Decklicht" in e["text"]]
+        self.assertEqual(len(ep0_descs), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

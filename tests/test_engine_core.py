@@ -1501,6 +1501,62 @@ class EffectAndHardeningTests(unittest.TestCase):
         p.parse("verlasse versteck")
         self.assertIsNone(g.hidden_in)
 
+    def test_three_seed_playtest_engine_regressions(self) -> None:
+        cfg = self._base_config()
+        cfg["meta"]["clock_start_minutes"] = 600  # 10:00
+        cfg["objects"]["inv_letter"] = {
+            "id": "inv_letter",
+            "name": "Brief an Dich",
+            "aliases": ["brief"],
+            "location": "inventory",
+            "type": "item",
+        }
+        cfg["objects"]["room_letter"] = {
+            "id": "room_letter",
+            "name": "Anonymer Brief",
+            "aliases": ["brief"],
+            "location": "r1",
+            "type": "item",
+            "weight": 0.1,
+        }
+        cfg["objects"]["far_item"] = {
+            "id": "far_item",
+            "name": "Protestblatt",
+            "aliases": ["protestblatt"],
+            "location": "r2",
+            "type": "item",
+        }
+        g = GameState(cfg)
+        p = RuleBasedParser(g)
+
+        # 1. take disambiguates away from already-held inventory items
+        p.parse("nimm brief")
+        self.assertIsNone(g.disambiguation)
+        self.assertEqual(g.objects["room_letter"]["location"], "inventory")
+
+        # 2. Resolver does not rewrite unknown local word to unrelated global item
+        g.logs.clear()
+        p.parse("nimm notenblatt")
+        self.assertFalse(any("protestblatt" in e["text"].lower() for e in g.logs))
+
+        # 3. warte bis HH:MM when already at HH:MM is a clean no-op
+        t_before = g.time
+        cur_clock = g.format_time_display()
+        g.logs.clear()
+        p.parse(f"warte bis {cur_clock}")
+        self.assertEqual(g.time, t_before)
+        self.assertTrue(any(f"bereits {cur_clock}" in e["text"] for e in g.logs))
+
+        # 4. SpacyParser strips conversational pronouns/modals & does not fuzzy-map questions to help
+        sp = SpacyParser(g)
+        if sp.available:
+            g.objects["room_letter"]["location"] = "r1"
+            sp.parse("ich möchte bitte den anonymen brief nehmen")
+            self.assertEqual(g.objects["room_letter"]["location"], "inventory")
+            g.logs.clear()
+            sp.parse("Was ist hier geschehen?")
+            self.assertFalse(any("VERFÜGBARE BEFEHLE" in e["text"] for e in g.logs))
+
 
 
 if __name__ == "__main__":

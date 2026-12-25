@@ -263,6 +263,7 @@ class Texts:
     FIX_SUCCESS: str = "Du hast {target} repariert."
     WAIT_MINUTES: str = "Du wartest {minutes} Minuten..."
     WAIT_UNTIL_DONE: str = "Du wartest bis {time} ({minutes} Minuten)..."
+    WAIT_ALREADY_TIME: str = "Es ist bereits {time} Uhr."
     WAIT_INTERRUPTED: str = "Du brichst das Warten nach {minutes} Minuten ab (es ist {time})."
     WAIT_INVALID_TIME: str = "Ungültige Zeitangabe. Verwende z. B. 'warte 15' oder 'warte bis 13:00'."
     WAIT_NO_CLOCK: str = "In diesem Kapitel steht keine Uhrzeit zur Verfügung."

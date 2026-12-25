@@ -221,7 +221,7 @@ NPCS: list[NPCData] = [
                 "report_ep1_unknown": {
                     "label": "Maguy vom Einbruch in Maries Zimmer und dem Piratenbuch berichten",
                     "intent": "Report the break-in in Marie's room and the found pirate book to Maguy.",
-                    "keywords": ["einbruch berichten", "piratenbuch gefunden", "piratenbuch", "einbruch", "einbrecher", "zerschlagen"],
+                    "keywords": ["einbruch berichten", "piratenbuch gefunden", "piratenbuch", "einbruch", "einbrecher", "eindringling", "zerschlagen"],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -1319,7 +1319,14 @@ NPCS: list[NPCData] = [
                     "conditions": [
                         {"type": "knowledge", "value": "ep1_roy_breakin_done"},
                         {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
-                        {"type": "npc_location", "npc": "roy", "location": "pier", "not": True},
+                        {
+                            "type": "any",
+                            "conditions": [
+                                {"type": "npc_location", "npc": "roy", "location": "marie_room"},
+                                {"type": "npc_location", "npc": "roy", "location": "saloon"},
+                                {"type": "npc_location", "npc": "roy", "location": "in_front_of_maguys"},
+                            ],
+                        },
                     ],
                 },
                 "target": "pier",

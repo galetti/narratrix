@@ -184,6 +184,7 @@ ITEMS: dict[str, ObjectData] = {
             "der Körper bereits kalt. Auf dem Boden finden sich Spuren eines kurzen Gerangels, "
             "und am Ärmel seiner Jacke haften feine Salzkristalle."
         ),
+        "on_examine": [{"type": "learn", "fact": "ep2_juste_murdered"}],
         "location": LOC_VOID,
         "type": TYPE_FIXTURE,
     },

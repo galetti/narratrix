@@ -188,7 +188,7 @@ class Resolver:
         corrected_query: str | None = None
         fuzzy_matches = difflib.get_close_matches(
             search_query, sorted(local_terms), n=1, cutoff=0.7
-        ) or difflib.get_close_matches(search_query, sorted(known_terms), n=1, cutoff=0.7)
+        )
 
         if fuzzy_matches:
             corrected_query = fuzzy_matches[0]

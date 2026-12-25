@@ -202,6 +202,21 @@ class SpacyParser:
                     main_verb_token = token
                     break
 
+        interrogatives = {
+            "wer",
+            "was",
+            "wie",
+            "wo",
+            "wohin",
+            "woher",
+            "warum",
+            "wieso",
+            "wann",
+            "welcher",
+            "welche",
+            "welches",
+        }
+
         # Verb Analyse (falls noch kein direkter Treffer)
         if main_verb_token and not engine_cmd:
             lemma = self._safe_lemma(main_verb_token)
@@ -214,25 +229,27 @@ class SpacyParser:
                 return
 
             # Fuzzy Matching für das Verb, falls Mapping fehlschlägt
-            matches = difflib.get_close_matches(lemma, self.VERB_MAP.keys(), n=1, cutoff=0.8)
-            if matches:
-                engine_cmd = self.VERB_MAP[matches[0]]
-            else:
-                matches_raw = difflib.get_close_matches(
-                    raw_text, self.VERB_MAP.keys(), n=1, cutoff=0.7
-                )
-                if matches_raw:
-                    engine_cmd = self.VERB_MAP[matches_raw[0]]
+            if raw_text not in interrogatives and lemma not in interrogatives:
+                matches = difflib.get_close_matches(lemma, self.VERB_MAP.keys(), n=1, cutoff=0.8)
+                if matches:
+                    engine_cmd = self.VERB_MAP[matches[0]]
+                else:
+                    matches_raw = difflib.get_close_matches(
+                        raw_text, self.VERB_MAP.keys(), n=1, cutoff=0.8
+                    )
+                    if matches_raw:
+                        engine_cmd = self.VERB_MAP[matches_raw[0]]
 
         # Fallback auf erstes Wort, wenn kein Verb-Token gefunden wurde
         if not engine_cmd and doc:
             first_word = doc[0].text.lower()
-            matches = difflib.get_close_matches(
-                first_word, self.VERB_MAP.keys(), n=1, cutoff=0.7
-            )
-            if matches:
-                engine_cmd = self.VERB_MAP[matches[0]]
-                main_verb_token = doc[0]
+            if first_word not in interrogatives:
+                matches = difflib.get_close_matches(
+                    first_word, self.VERB_MAP.keys(), n=1, cutoff=0.8
+                )
+                if matches:
+                    engine_cmd = self.VERB_MAP[matches[0]]
+                    main_verb_token = doc[0]
 
         if not engine_cmd:
             from engine.parser.rule_based import RuleBasedParser
@@ -244,7 +261,25 @@ class SpacyParser:
         # 2. Argumente extrahieren (Bindestrich-Komposita wie "Resonanz-Kern" zusammenhalten)
         args: list[str] = []
         if main_verb_token:
-            filler = {"bitte", "schnell", "mal", "doch"}
+            filler = {
+                "bitte",
+                "schnell",
+                "mal",
+                "doch",
+                "ich",
+                "mir",
+                "mich",
+                "möchte",
+                "moechte",
+                "will",
+                "würde",
+                "wuerde",
+                "kann",
+                "könnte",
+                "koennte",
+                "gerne",
+                "gern",
+            }
             verb_raw = main_verb_token.text.lower()
             removed_verb = False
             for raw_word in cleaned_input.split():
