@@ -1,0 +1,1633 @@
+from __future__ import annotations
+
+import ast
+import copy
+import os
+from pathlib import Path
+from typing import Any
+import unittest
+from unittest.mock import patch
+
+from engine.access import get_exit_doors, is_directly_reachable
+from engine.action_dispatcher import ActionDispatcher
+from engine.analysis import generate_future_matrix, validate_quest_state_graph
+from engine.constants import (
+    FILTER_ROOM,
+    LOC_INVENTORY,
+    LOC_VOID,
+    MATTER_LIQUID,
+    STATE_BROKEN,
+    STATE_SABOTAGED,
+    TYPE_CONTAINER,
+    TYPE_FIXTURE,
+    TYPE_SURFACE,
+)
+from engine.game_state import GameState
+from engine.handlers.common import CommonHandler
+from engine.handlers.dialogue import DialogueHandler
+from engine.handlers.exploration import ExplorationHandler
+from engine.handlers.inventory import InventoryHandler
+from engine.handlers.mechanics import MechanicsHandler
+from engine.handlers.movement import MovementHandler
+from engine.handlers.system import SystemHandler
+from engine.parser.rule_based import RuleBasedParser
+from engine.parser.spacy_parser import SpacyParser
+from engine.resolver import Resolver
+from engine.schema import ConfigurationError, validate_game_config
+from engine.story_loader import StoryLoader
+from engine.strings import Texts
+from engine.systems.acoustics import AcousticsSystem
+from engine.systems.ai import Action, AISystem, Condition, Selector, Sequence
+from engine.systems.llm_grounding import (
+    build_prompts,
+    build_world_context,
+    preserves_core_facts,
+    sanitize_reply,
+)
+import engine.theme as theme
+from engine.ui import AssetLoader, RichTextRenderer, copy_to_clipboard, load_system_config
+
+EP0: str = "data.modules.test_lab.chapters.sandbox.config"
+EP0_ARRIVAL: str = "data.modules.deep_zero.chapters.ep0_arrival.config"
+EP1: str = "data.modules.deep_zero.chapters.ep1_deep_zero.config"
+EP2: str = "data.modules.deep_zero.chapters.ep2_habitat_sector.config"
+EP3: str = "data.modules.deep_zero.chapters.ep3_reactor_core.config"
+MAUPITI_EP1: str = "data.modules.maupiti.chapters.ep1_disappearance.config"
+MAUPITI_EP1B: str = "data.modules.maupiti.chapters.ep1b_bamboo_heist.config"
+MAUPITI_EP2: str = "data.modules.maupiti.chapters.ep2_night.config"
+MAUPITI_EP3: str = "data.modules.maupiti.chapters.ep3_finale.config"
+
+
+class MaupitiModuleTests(unittest.TestCase):
+    maupiti_ep1: dict[str, Any]
+    maupiti_ep1b: dict[str, Any]
+    maupiti_ep2: dict[str, Any]
+    maupiti_ep3: dict[str, Any]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        ep1 = StoryLoader.load_chapter(MAUPITI_EP1, raise_on_error=True)
+        ep1b = StoryLoader.load_chapter(MAUPITI_EP1B, raise_on_error=True)
+        ep2 = StoryLoader.load_chapter(MAUPITI_EP2, raise_on_error=True)
+        ep3 = StoryLoader.load_chapter(MAUPITI_EP3, raise_on_error=True)
+        assert ep1 is not None and ep1b is not None and ep2 is not None and ep3 is not None
+        cls.maupiti_ep1 = ep1
+        cls.maupiti_ep1b = ep1b
+        cls.maupiti_ep2 = ep2
+        cls.maupiti_ep3 = ep3
+
+    def test_maupiti_ep1_end_to_end_playthrough(self) -> None:
+        game = GameState(self.maupiti_ep1, silent=False)
+        parser = RuleBasedParser(game)
+
+        self.assertEqual(game.location, "jerome_cabin")
+        self.assertEqual(game.format_time_display(), "10:00")
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 0)
+
+        # 1. Kabinen-Szenerie prüfen, Geld & Brief nehmen, dann am Pier mit Bob und im Salon mit Maguy sprechen
+        start_idx = len(game.logs)
+        parser.parse("schaue koje")
+        look_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertTrue(
+            any("Schiffskoje" in msg for msg in look_logs),
+            f"Erwartete Koje-Beschreibung nicht gefunden: {look_logs}",
+        )
+
+        parser.parse("nimm dollarnoten")
+        parser.parse("nimm brief")
+        self.assertEqual(game.objects["dollars"]["location"], "inventory")
+        self.assertEqual(game.objects["jerome_letter"]["location"], "inventory")
+
+        parser.parse("o")
+        parser.parse("n")
+        self.assertEqual(game.location, "pier")
+
+        bob = next(n for n in game.npcs if n["id"] == "bob")
+        bob["location"] = "pier"
+        parser.parse("rede mit bob")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "Wer ist Marie und was ist passiert?")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_bob_told_disappearance", game.knowledge)
+
+        parser.parse("n")
+        parser.parse("n")
+        self.assertEqual(game.location, "saloon")
+
+        # Negativer Vorbedingungstest: Maries Zimmer ist vor Maguys Briefing noch verschlossen
+        parser.parse("no")
+        self.assertEqual(game.location, "saloon")
+        self.assertTrue(game.objects["marie_door"]["is_locked"])
+
+        maguy = next(n for n in game.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        parser.parse("rede mit maguy")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "Was ist hier geschehen?")
+        DialogueHandler.step(game, "tschüss")
+        game.tick(1)
+        self.assertIn("ep1_maguy_briefed", game.knowledge)
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 1)
+        self.assertFalse(game.objects["marie_door"]["is_locked"])
+        self.assertTrue(game.objects["marie_door"]["is_open"])
+
+        # 2. Trinkglas aus der Küche holen und an Anitas Tür lauschen
+        parser.parse("w")
+        self.assertEqual(game.location, "kitchen")
+        parser.parse("nimm trinkglas")
+        self.assertEqual(game.objects["listening_glass"]["location"], "inventory")
+        parser.parse("o")
+
+        start_idx = len(game.logs)
+        parser.parse("lausche an anitas zimmertür mit trinkglas")
+        listen_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertTrue(
+            any("Klavierfach" in msg for msg in listen_logs),
+            f"Erwartete Akustik-Meldung nicht gefunden: {listen_logs}",
+        )
+        self.assertIn("ep1_overheard_piano_hint", game.knowledge)
+
+        # 3. Maries Zimmer untersuchen: Teetasse, Aquarium -> Schmuckkästchen, Diele -> Alte Münze
+        parser.parse("no")
+        self.assertEqual(game.location, "marie_room")
+        parser.parse("nimm teetasse")
+        parser.parse("öffne aquarium")
+        parser.parse("nimm schmuckkaestchen")
+        parser.parse("öffne bodenplanke")
+        parser.parse("nimm alte muenze")
+        self.assertIn("ep1_clue_drugged_tea", game.knowledge)
+        self.assertIn("ep1_clue_jewel_box", game.knowledge)
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 2)
+
+        # 4. Klavier im Salon mit der alten Münze öffnen
+        parser.parse("sw")
+        self.assertEqual(game.location, "saloon")
+        parser.parse("benutze alte muenze mit klavier")
+        self.assertTrue(game.objects["saloon_piano"]["is_open"])
+        self.assertEqual(game.objects["code_sheet_1"]["location"], "saloon_piano")
+
+        # 5. Sue befragen und Bob mit dem Widerspruch konfrontieren
+        sue = next(n for n in game.npcs if n["id"] == "sue")
+        sue["location"] = "saloon"
+        parser.parse("rede mit sue")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "marie_yesterday")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_sue_bob_argument", game.knowledge)
+
+        bob = next(n for n in game.npcs if n["id"] == "bob")
+        bob["location"] = "saloon"
+        bob["path"] = []
+        bob["target_location"] = None
+        parser.parse("rede mit bob")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "contradict_argument")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_bob_contradicted", game.knowledge)
+
+        # Bobs freigeschaltetes Order-System prüfen
+        parser.parse("bob, folge mir")
+        self.assertEqual(bob.get("active_order"), {"type": "follow", "target": "player"})
+        parser.parse("bob, bleib hier")
+
+        # 6. In Maries Zimmer unter das Bett kriechen und warten, bis Roy eintrifft
+        parser.parse("no")
+        self.assertEqual(game.location, "marie_room")
+        self.assertIn("ep1_roy_approaching", game.knowledge)
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 3)
+        parser.parse("verstecke maries bett")
+        self.assertEqual(game.hidden_in, "marie_bed")
+        for _ in range(8):
+            if "ep1_saw_roy_breakin" in game.knowledge:
+                break
+            parser.parse("warte")
+        self.assertIn("ep1_saw_roy_breakin", game.knowledge)
+        self.assertIn("ep1_saw_intruder_boots", game.knowledge)
+        self.assertNotIn("ep1_roy_identified", game.knowledge)
+        self.assertEqual(game.stability, 100)
+        self.assertEqual(game.objects["marie_bookshelf"]["state"], "broken")
+
+        parser.parse("raus")
+        self.assertIsNone(game.hidden_in)
+        parser.parse("nimm buch")
+        self.assertEqual(game.objects["pirates_book"]["location"], "inventory")
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 4)
+        self.assertEqual(game.trees.states["ep1_roy_breakin"]["outcome"], "stealth_book_only")
+
+        # 7. Maguy im Salon berichten -> Quest abgeschlossen mit stealth_witness
+        parser.parse("sw")
+        maguy = next(n for n in game.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        parser.parse("rede mit maguy")
+        self.assertTrue(game.dialogue_active)
+        DialogueHandler.step(game, "report_ep1_unknown")
+        DialogueHandler.step(game, "tschüss")
+        parser.parse("warte")
+        self.assertEqual(game.quests.states["ep1_investigation"]["status"], "completed")
+        self.assertEqual(game.quests.states["ep1_investigation"]["outcome"], "stealth_unidentified")
+
+    def test_maupiti_ep1_p0_regressions(self) -> None:
+        game = GameState(self.maupiti_ep1, silent=True)
+        parser = RuleBasedParser(game)
+
+        # Beide Schlüssel sind jetzt erreichbar und öffnen die zugehörigen Türen.
+        game.location = "maguy_room"
+        parser.parse("öffne gemälde")
+        parser.parse("nimm schlüssel")
+        self.assertEqual(game.objects["lucie_key"]["location"], "inventory")
+        parser.parse("öffne lampe")
+        parser.parse("nimm eisenschlüssel")
+        self.assertEqual(game.objects["pirate_cave_key"]["location"], "inventory")
+        game.objects["lucie_door"]["is_locked"] = True
+        game.location = "saloon"
+        parser.parse("öffne lucies zimmertür")
+        self.assertFalse(game.objects["lucie_door"]["is_locked"])
+
+        # Das Schmuckkästchen ist kein Dead End mehr und enthält die Blaupausen-Beute.
+        game.location = "marie_room"
+        parser.parse("öffne aquarium")
+        parser.parse("nimm schmuckkästchen")
+        parser.parse("öffne schmuckkästchen")
+        self.assertTrue(game.objects["jewel_box"]["is_open"])
+        self.assertEqual(game.objects["bob_letter_to_marie"]["location"], "jewel_box")
+        self.assertEqual(game.objects["marie_song_list"]["location"], "jewel_box")
+
+        # Bob anwesend: Roy wird erkannt, Schrank bleibt zu, Maguy öffnet ihn danach im Dialog.
+        game.trees.jump_to_node("ep1_roy_breakin", "approaching")
+        game.add_knowledge("ep1_roy_approaching")
+        game.objects["marie_door"].update({"is_locked": False, "is_open": False})
+        for npc_id in ("roy", "bob"):
+            next(n for n in game.npcs if n["id"] == npc_id)["location"] = "marie_room"
+        game.tick(1)
+        roy = next(n for n in game.npcs if n["id"] == "roy")
+        self.assertIn("ep1_roy_breakin_done", game.knowledge)
+        self.assertIn("ep1_roy_identified", game.knowledge)
+        self.assertEqual(game.trees.states["ep1_roy_breakin"]["active_node"], "roy_known_no_book")
+        self.assertTrue(game.objects["marie_bookshelf"]["is_locked"])
+        self.assertEqual(game.objects["pirates_book"]["location"], "marie_bookshelf")
+        self.assertTrue(game.objects["marie_door"]["is_open"])
+        self.assertEqual(roy.get("target_location"), "pier")
+        for _ in range(30):
+            game.tick(1)
+            if roy["location"] == "pier":
+                break
+        self.assertEqual(roy["location"], "pier")
+
+        # Folgepfad: Maguy schließt den Bücherschrank auf -> kein Softlock
+        game.location = "saloon"
+        maguy = next(n for n in game.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        parser.parse("rede mit maguy")
+        DialogueHandler.step(game, "roy_bookshelf_key")
+        DialogueHandler.step(game, "tschüss")
+        self.assertFalse(game.objects["marie_bookshelf"]["is_locked"])
+        game.location = "marie_room"
+        parser.parse("nimm buch")
+        self.assertEqual(game.objects["pirates_book"]["location"], "inventory")
+        self.assertEqual(game.trees.states["ep1_roy_breakin"]["outcome"], "bob_witness_key")
+
+    def test_maupiti_ep1_roy_puzzle_organic_trigger_and_outcomes(self) -> None:
+        # 1. Entkoppelter Trigger & keine Spoiler/Tutorial-Texte beim Verlassen von Maries Zimmer
+        game = GameState(self.maupiti_ep1, silent=False)
+        parser = RuleBasedParser(game)
+        game.add_knowledge("ep1_started")
+        game.add_knowledge("ep1_maguy_briefed")
+        game.add_knowledge("ep1_bob_contradicted")
+        game.quests.start_quest("ep1_investigation")
+        game.quests.update_quest("ep1_investigation", 1)
+        game.objects["marie_door"].update({"is_locked": False, "is_open": True})
+
+        game.location = "marie_room"
+        parser.parse("nimm teetasse")
+        parser.parse("öffne aquarium")
+        parser.parse("nimm schmuckkaestchen")
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 2)
+        self.assertNotIn("ep1_roy_approaching", game.knowledge)
+
+        start_idx = len(game.logs)
+        parser.parse("sw")
+        self.assertEqual(game.location, "saloon")
+        self.assertIn("ep1_roy_approaching", game.knowledge)
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 3)
+        approaching_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertFalse(any("Roy" in msg for msg in approaching_logs))
+        self.assertFalse(any("verstecke dich" in msg.lower() for msg in approaching_logs))
+        self.assertFalse(any("Maries Bett" in msg for msg in approaching_logs))
+
+        # 2. Verpasster Einbruch (missed): kein ep1_roy_identified, Maguy nutzt report_ep1_unknown
+        for _ in range(12):
+            if "ep1_roy_breakin_done" in game.knowledge:
+                break
+            parser.parse("warte")
+        self.assertIn("ep1_roy_breakin_done", game.knowledge)
+        self.assertNotIn("ep1_roy_identified", game.knowledge)
+        self.assertNotIn("ep1_saw_roy_breakin", game.knowledge)
+
+        parser.parse("no")
+        self.assertIn("eingeschlagene Glastüren", game.objects["marie_bookshelf"]["desc"])
+        parser.parse("nimm buch")
+        self.assertEqual(game.quests.states["ep1_investigation"]["stage"], 4)
+        parser.parse("sw")
+        maguy = next(n for n in game.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        unlocked = game.dialogue_system.get_all_unlocked_topics(maguy)
+        unlocked_ids = [topic for topic, _entry in unlocked]
+        self.assertIn("report_ep1_unknown", unlocked_ids)
+        self.assertNotIn("report_ep1", unlocked_ids)
+
+        parser.parse("rede mit maguy")
+        DialogueHandler.step(game, "report_ep1_unknown")
+        DialogueHandler.step(game, "tschüss")
+        parser.parse("warte")
+        self.assertEqual(game.quests.states["ep1_investigation"]["status"], "completed")
+        self.assertEqual(game.quests.states["ep1_investigation"]["outcome"], "evidence_only")
+
+        # 3. Ertappter Einbruch (caught): kein ep1_roy_identified, -25 Stabilitaet, Buch in roy_drawer
+        caught_game = GameState(self.maupiti_ep1, silent=True)
+        caught_parser = RuleBasedParser(caught_game)
+        caught_game.trees.jump_to_node("ep1_roy_breakin", "approaching")
+        caught_game.add_knowledge("ep1_roy_approaching")
+        caught_game.location = "marie_room"
+        caught_game.objects["marie_door"].update({"is_locked": False, "is_open": True})
+        roy = next(n for n in caught_game.npcs if n["id"] == "roy")
+        roy["location"] = "marie_room"
+        bob = next(n for n in caught_game.npcs if n["id"] == "bob")
+        bob["location"] = "pier"
+        caught_game.tick(1)
+        self.assertIn("ep1_roy_breakin_done", caught_game.knowledge)
+        self.assertNotIn("ep1_roy_identified", caught_game.knowledge)
+        self.assertNotIn("ep1_saw_roy_breakin", caught_game.knowledge)
+        self.assertEqual(caught_game.stability, 75)
+        self.assertEqual(caught_game.objects["pirates_book"]["location"], "roy_drawer")
+        self.assertEqual(caught_game.trees.states["ep1_roy_breakin"]["active_node"], "beaten_no_book_unknown")
+
+        # Folgepfad: Buch aus Roys Schublade holen -> Roy nachtraeglich ueberfuehrt
+        caught_game.location = "roy_cabin"
+        caught_parser.parse("öffne schublade")
+        caught_parser.parse("nimm buch")
+        self.assertEqual(caught_game.objects["pirates_book"]["location"], "inventory")
+        self.assertIn("ep1_roy_identified", caught_game.knowledge)
+        self.assertEqual(caught_game.trees.states["ep1_roy_breakin"]["outcome"], "recovered_from_roy")
+
+    def test_maupiti_ep1_time_window_schedules_and_chris_cabin_asset(self) -> None:
+        import os
+        import pygame
+
+        # 1. chris_cabin Raum-Asset pruefen
+        game = GameState(self.maupiti_ep1, silent=True)
+        self.assertEqual(game.rooms["chris_cabin"].get("img"), "maupiti_chris_cabin")
+        asset_path = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            "data",
+            "modules",
+            "maupiti",
+            "assets",
+            "images",
+            "maupiti_chris_cabin.png",
+        )
+        self.assertTrue(os.path.isfile(asset_path))
+        surf = pygame.image.load(asset_path)
+        self.assertEqual(surf.get_size(), (256, 192))
+
+        def _npc_loc(g: GameState, npc_id: str) -> str | None:
+            return next(n["location"] for n in g.npcs if n["id"] == npc_id)
+
+        # 2. Mittagszeit (13:00-13:30 => time 180..210): Zusammenkunft im Salon
+        lunch_game = GameState(self.maupiti_ep1, silent=True)
+        lunch_game.time = 180
+        for _ in range(15):
+            lunch_game.tick(1)
+        for npc_id in ("maguy", "sue", "anita", "bruce", "roy", "juste"):
+            self.assertEqual(_npc_loc(lunch_game, npc_id), "saloon", f"{npc_id} fehlt um 13:00 im Salon")
+
+        # 3. Abend (18:00-18:30 => time 480..510): north_beach / anita_room / in_front_of_maguys
+        evening_game = GameState(self.maupiti_ep1, silent=True)
+        evening_game.time = 480
+        for _ in range(15):
+            evening_game.tick(1)
+        for npc_id in ("sue", "roy", "juste"):
+            self.assertEqual(_npc_loc(evening_game, npc_id), "north_beach", f"{npc_id} fehlt am north_beach")
+        for npc_id in ("bob", "anita"):
+            self.assertEqual(_npc_loc(evening_game, npc_id), "anita_room", f"{npc_id} fehlt in anita_room")
+        self.assertEqual(_npc_loc(evening_game, "chris"), "in_front_of_maguys")
+
+        # 4. 18:30 (time 510..540): Roy bewegt sich nach marie_room (wenn Maries Tuer entriegelt ist)
+        roy_game = GameState(self.maupiti_ep1, silent=True)
+        roy_game.objects["marie_door"].update({"is_locked": False, "is_open": True})
+        roy_game.time = 510
+        for _ in range(15):
+            roy_game.tick(1)
+        self.assertEqual(_npc_loc(roy_game, "roy"), "marie_room")
+
+        # 5. 19:00 (time 540..570): Juste in juste_hut -> Rauch vom Pier sichtbar
+        smoke_game = GameState(self.maupiti_ep1, silent=False)
+        smoke_game.location = "pier"
+        smoke_game.time = 540
+        for _ in range(15):
+            smoke_game.tick(1)
+        self.assertEqual(_npc_loc(smoke_game, "juste"), "juste_hut")
+        self.assertTrue(
+            any("Rauch" in entry["text"] for entry in smoke_game.logs),
+            "Erwartete Rauch-Meldung am Pier nicht gefunden.",
+        )
+
+    def test_maupiti_bribe_transactions(self) -> None:
+        game = GameState(self.maupiti_ep1, silent=False)
+        game.add_knowledge("ep1_started")
+        game.add_knowledge("ep1_maguy_briefed")
+        game.location = "saloon"
+        game.objects["dollars"]["location"] = "inventory"
+        bob = next(n for n in game.npcs if n["id"] == "bob")
+        bob["location"] = "saloon"
+
+        # Ressourcen-Bedingung blendet das Bestechungs-Topic bei zu wenig Geld aus.
+        game.objects["dollars"]["count"] = 5
+        unlocked_low = game.dialogue_system.get_all_unlocked_topics(bob)
+        self.assertNotIn("bribe", [topic for topic, _entry in unlocked_low])
+
+        game.objects["dollars"]["count"] = 35
+        visible, _ = game.dialogue_system.get_visible_topics(bob)
+        self.assertEqual(visible, [])  # Maupiti dialogue_mode="freeform" hides numbered menu options
+        unlocked_high = game.dialogue_system.get_all_unlocked_topics(bob)
+        self.assertIn("bribe", [topic for topic, _entry in unlocked_high])
+        # Bezahlte Transaktions-Hinweise dürfen vor Bezahlung nicht in die LLM-Fakten gelangen.
+        known_facts = game.dialogue_system._known_facts_for_npc(bob)
+        self.assertFalse(any("Nordstrand" in fact for fact in known_facts))
+
+        # Bezahlen über den Give-Befehl: Rezept wird vor dem Schenkel-Fallback ausgeführt,
+        # auch wenn mehrere Geldstapel im Inventar liegen.
+        game.objects["dollars_bob_stash"]["location"] = "inventory"
+        InventoryHandler.give(game, ["geld", "an", "bob"])
+        self.assertEqual(game.objects["dollars"]["count"], 10)
+        self.assertIn("ep1_bribed_bob", game.knowledge)
+        game.objects["dollars_bob_stash"]["location"] = "bob_wardrobe"
+
+        # Zu wenig Geld: Rezept schlägt mit Refusal fehl, Ressource bleibt unangetastet.
+        game.objects["dollars"]["count"] = 5
+        InventoryHandler.give(game, ["dollar", "an", "bob"])
+        self.assertEqual(game.objects["dollars"]["count"], 5)
+        refusal = [e["text"] for e in game.logs if "Behalten Sie Ihr Geld" in e["text"]]
+        self.assertTrue(refusal, "Erwartete Refusal-Meldung fuer Bob.")
+
+        # Dialog-Menue: Transaktion wird beim Auswaehlen der Option ausgefuehrt und triggert Events sofort.
+        game.objects["dollars"]["count"] = 35
+        game.knowledge.discard("ep1_bribed_bob")
+        game.events.events.append(
+            {
+                "id": "test_bribe_followup_event",
+                "trigger": "condition",
+                "condition": {"type": "knowledge", "value": "ep1_bribed_bob"},
+                "message": "Folgeevent ausgelöst.",
+                "effects": [{"type": "learn", "fact": "test_bribe_followup_triggered"}],
+            }
+        )
+        game.dialogue_partner = bob
+        unlocked_menu = game.dialogue_system.get_all_unlocked_topics(bob)
+        bribe_entry = next(entry for topic, entry in unlocked_menu if topic == "bribe")
+        game.dialogue_system.handle_selection(bribe_entry, "bribe")
+        self.assertEqual(game.objects["dollars"]["count"], 10)
+        self.assertIn("ep1_bribed_bob", game.knowledge)
+        self.assertIn("test_bribe_followup_triggered", game.knowledge)
+
+    def test_maupiti_ep1_clues_contradictions_and_bribes_phase2(self) -> None:
+        game = GameState(self.maupiti_ep1, silent=True)
+        parser = RuleBasedParser(game)
+        game.add_knowledge("ep1_maguy_briefed")
+
+        # 1. Klavier-Alternative mit kitchen_ashtray
+        game.add_knowledge("ep1_overheard_piano_hint")
+        game.location = "kitchen"
+        parser.parse("nimm aschenbecher")
+        self.assertEqual(game.objects["kitchen_ashtray"]["location"], "inventory")
+        game.location = "saloon"
+        parser.parse("benutze aschenbecher mit klavier")
+        self.assertIn("ep1_piano_opened", game.knowledge)
+        self.assertEqual(game.objects["code_sheet_1"]["location"], "saloon_piano")
+
+        # 2. Neue Ep.-1-Indizien einsammeln (in leeren Privaträumen sowie zeitgesteuerte Spawns)
+        def _clear_room(g: GameState) -> None:
+            for npc in g.npcs:
+                if npc["location"] == g.location:
+                    npc["location"] = "pier"
+
+        game.location = "garden"
+        _clear_room(game)
+        parser.parse("öffne steinplatte")
+        _clear_room(game)
+        parser.parse("nimm zettel")
+        self.assertEqual(game.objects["garden_paper"]["location"], "inventory")
+
+        game.location = "bruce_cabin"
+        _clear_room(game)
+        parser.parse("nimm logbuch")
+        _clear_room(game)
+        parser.parse("nimm opiumpfeife")
+        self.assertEqual(game.objects["bamboo_log"]["location"], "inventory")
+        self.assertEqual(game.objects["opium_pipe"]["location"], "inventory")
+
+        game.location = "bamboo_hold"
+        parser.parse("nimm patronenhülse")
+        self.assertEqual(game.objects["bullet"]["location"], "inventory")
+
+        game.location = "anita_room"
+        _clear_room(game)
+        parser.parse("öffne kommode")
+        _clear_room(game)
+        parser.parse("nimm flugblatt")
+        _clear_room(game)
+        parser.parse("nimm zeitung")
+        self.assertEqual(game.objects["pamphlet"]["location"], "inventory")
+        self.assertEqual(game.objects["newspaper"]["location"], "inventory")
+
+        game.location = "bob_cabin"
+        _clear_room(game)
+        parser.parse("öffne kommode")
+        _clear_room(game)
+        parser.parse("nimm briefe")
+        self.assertEqual(game.objects["lady_black_letters_1_3"]["location"], "inventory")
+
+        # 14:00 (time >= 240) -> cigarette_bud in lucie_room; 19:30 (time >= 570) -> burnt_wig in juste_hut
+        game.time = 240
+        game.tick(1)
+        self.assertEqual(game.objects["cigarette_bud"]["location"], "lucie_room")
+        game.time = 570
+        game.tick(1)
+        self.assertEqual(game.objects["burnt_wig"]["location"], "juste_hut")
+        game.location = "juste_hut"
+        _clear_room(game)
+        parser.parse("nimm perücke")
+        self.assertEqual(game.objects["burnt_wig"]["location"], "inventory")
+
+        # 3. Maguy & marie_bookshelf: erst ausweichend, nach ep1_bob_contradicted offen
+        maguy = next(n for n in game.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        game.location = "saloon"
+        parser.parse("rede mit maguy")
+        DialogueHandler.step(game, "ask_bookshelf_early")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_maguy_bookshelf_refused", game.knowledge)
+        game.add_knowledge("ep1_bob_contradicted")
+        parser.parse("rede mit maguy")
+        DialogueHandler.step(game, "ask_bookshelf_after_bob")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_maguy_bookshelf_hint", game.knowledge)
+
+        # 4. Bob-Widerspruch #2 (Chris 18:00+ -> Bob) & Juste-Perücken-Widerspruch (Sue 18:00+ -> Juste)
+        game.time = 480  # 18:00
+        chris = next(n for n in game.npcs if n["id"] == "chris")
+        chris["location"] = "saloon"
+        parser.parse("rede mit chris")
+        DialogueHandler.step(game, "evening_argument_overheard")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_chris_heard_bob_anita", game.knowledge)
+
+        bob = next(n for n in game.npcs if n["id"] == "bob")
+        bob["location"] = "saloon"
+        bob["path"] = []
+        bob["target_location"] = None
+        parser.parse("rede mit bob")
+        DialogueHandler.step(game, "contradict_anita_visit")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_bob_contradicted_anita", game.knowledge)
+
+        sue = next(n for n in game.npcs if n["id"] == "sue")
+        sue["location"] = "saloon"
+        parser.parse("rede mit sue")
+        DialogueHandler.step(game, "beach_wig_sighting")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_sue_saw_juste_wig", game.knowledge)
+
+        juste = next(n for n in game.npcs if n["id"] == "juste")
+        juste["location"] = "saloon"
+        parser.parse("rede mit juste")
+        DialogueHandler.step(game, "confront_wig")
+        DialogueHandler.step(game, "confront_burnt_wig")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_juste_wig_contradicted", game.knowledge)
+        self.assertIn("ep1_juste_confessed_wig", game.knowledge)
+
+        # 5. Bestechung Phase 2 (Anton nachts, Sue abends, Anita mit garden_paper)
+        game.add_knowledge("ep1_bribed_anton")
+        game.add_knowledge("ep1_bribed_sue")
+        game.add_knowledge("ep1_bribed_anita")
+        game.time = 540  # 19:00 -> dark & 18:00..06:00
+        anton = next(n for n in game.npcs if n["id"] == "anton")
+        anton["location"] = "saloon"
+        anita = next(n for n in game.npcs if n["id"] == "anita")
+        anita["location"] = "saloon"
+
+        parser.parse("rede mit anton")
+        DialogueHandler.step(game, "bribe_night_bonus")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_anton_night_tip", game.knowledge)
+
+        parser.parse("rede mit sue")
+        DialogueHandler.step(game, "bribe_evening_bonus")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_sue_juste_smoke_tip", game.knowledge)
+
+        parser.parse("rede mit anita")
+        DialogueHandler.step(game, "bribe_smuggling_bonus")
+        DialogueHandler.step(game, "tschüss")
+        self.assertIn("ep1_anita_smuggling_tip", game.knowledge)
+
+    def test_maupiti_room_graph_is_symmetric_and_collision_free(self) -> None:
+        rooms = self.maupiti_ep1["rooms"]
+        opposite = {
+            "north": "south",
+            "south": "north",
+            "east": "west",
+            "west": "east",
+            "northeast": "southwest",
+            "southwest": "northeast",
+            "northwest": "southeast",
+            "southeast": "northwest",
+            "up": "down",
+            "down": "up",
+        }
+        deltas = {
+            "north": (0, -1, 0),
+            "south": (0, 1, 0),
+            "east": (1, 0, 0),
+            "west": (-1, 0, 0),
+            "northeast": (1, -1, 0),
+            "southwest": (-1, 1, 0),
+            "northwest": (-1, -1, 0),
+            "southeast": (1, 1, 0),
+            "up": (0, 0, 1),
+            "down": (0, 0, -1),
+        }
+
+        for r_id, room in rooms.items():
+            for direction, target_id in room.get("exits", {}).items():
+                rev = opposite[direction]
+                self.assertEqual(
+                    rooms[target_id].get("exits", {}).get(rev),
+                    r_id,
+                    f"Asymmetrischer Ausgang: {r_id} --{direction}--> {target_id}",
+                )
+
+        coords: dict[str, tuple[int, int, int]] = {"pier": (0, 0, 0)}
+        queue: list[str] = ["pier"]
+        while queue:
+            cur = queue.pop(0)
+            cx, cy, cz = coords[cur]
+            for direction, nxt in rooms[cur].get("exits", {}).items():
+                dx, dy, dz = deltas[direction]
+                cand = (cx + dx, cy + dy, cz + dz)
+                if nxt not in coords:
+                    coords[nxt] = cand
+                    queue.append(nxt)
+                else:
+                    self.assertEqual(
+                        coords[nxt],
+                        cand,
+                        f"Zyklus-Konflikt: {cur} --{direction}--> {nxt}",
+                    )
+
+        self.assertEqual(len(coords), len(rooms))
+        self.assertEqual(len(set(coords.values())), len(rooms))
+
+    def test_jerome_letter_open_and_read(self) -> None:
+        for parser_cls in (RuleBasedParser, SpacyParser):
+            game = GameState(copy.deepcopy(self.maupiti_ep1), silent=False)
+            parser = parser_cls(game)
+            game.objects["jerome_letter"]["location"] = "inventory"
+
+            # Geschlossener Brief: untersuche zeigt Geschlossen, lies verlangt vorheriges Öffnen
+            start_idx = len(game.logs)
+            parser.parse("untersuche brief")
+            look_closed = [e["text"] for e in game.logs[start_idx:]]
+            self.assertTrue(any("Geschlossen." in t for t in look_closed))
+
+            start_idx = len(game.logs)
+            parser.parse("lies jeromes brief")
+            read_closed = [e["text"] for e in game.logs[start_idx:]]
+            self.assertTrue(any("erst öffnen" in t for t in read_closed))
+
+            # Öffnen, dann lesen und erneut untersuchen
+            parser.parse("öffne jeromes brief")
+            self.assertTrue(game.objects["jerome_letter"]["is_open"])
+
+            start_idx = len(game.logs)
+            parser.parse("lies jeromes brief")
+            read_open = [e["text"] for e in game.logs[start_idx:]]
+            self.assertTrue(any("Yokohama" in t for t in read_open))
+
+            start_idx = len(game.logs)
+            parser.parse("untersuche brief")
+            look_open = [e["text"] for e in game.logs[start_idx:]]
+            self.assertTrue(any("Briefpapiers" in t and "Offen." in t for t in look_open))
+
+            # Schließen funktioniert ebenfalls
+            parser.parse("schließe brief")
+            self.assertFalse(game.objects["jerome_letter"]["is_open"])
+
+            # Fallback: Objekt ohne read_text lässt sich weiter über 'lies' inspizieren
+            game.objects["old_coin"]["location"] = "inventory"
+            start_idx = len(game.logs)
+            parser.parse("lies alte münze")
+            fallback_logs = [e["text"] for e in game.logs[start_idx:]]
+            self.assertTrue(any("Prägung" in t for t in fallback_logs))
+
+    def test_maupiti_saloon_piano_play_alone_and_with_audience(self) -> None:
+        config = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep1_disappearance.config"
+        )
+        self.assertIsNotNone(config)
+        assert config is not None
+        game = GameState(config)
+        game.location = "saloon"
+
+        # 1. Allein im Salon -> nur schlechtes Spiel, kein Publikums-Schnauben
+        for npc in game.npcs:
+            if npc.get("location") == "saloon":
+                npc["location"] = "pier"
+
+        rule_parser = RuleBasedParser(game)
+        start_idx = len(game.logs)
+        rule_parser.parse("spiele auf klavier")
+        alone_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertTrue(any("schiefer Akkord" in t for t in alone_logs))
+        self.assertFalse(any("verächtliches Schnauben" in t for t in alone_logs))
+
+        # 2. Mit anwesendem NPC im Salon -> zusätzliches verächtliches Geräusch
+        game.npcs[0]["location"] = "saloon"
+        spacy_parser = SpacyParser(game)
+        active_parser = spacy_parser if spacy_parser.available else rule_parser
+        start_idx = len(game.logs)
+        active_parser.parse("spiele auf klavier")
+        audience_logs = [e["text"] for e in game.logs[start_idx:]]
+        self.assertTrue(any("schiefer Akkord" in t for t in audience_logs))
+        self.assertTrue(any("verächtliches Schnauben" in t for t in audience_logs))
+
+    def test_maupiti_three_arcs_and_optional_ep1b_chapter_chain(self) -> None:
+        from engine.handlers.dialogue import DialogueHandler
+
+        ep1_cfg = StoryLoader.load_chapter(MAUPITI_EP1, raise_on_error=True)
+        ep1b_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep1b_bamboo_heist.config",
+            raise_on_error=True,
+        )
+        ep2_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep2_night.config",
+            raise_on_error=True,
+        )
+        assert ep1_cfg is not None and ep1b_cfg is not None and ep2_cfg is not None
+
+        # Arc 1: Roy escapes with book -> ep1b_bamboo_heist -> ep2_night
+        g1 = GameState(copy.deepcopy(ep1_cfg), silent=True)
+        g1.tick(1)
+        g1.trees.jump_to_node("ep1_roy_breakin", "approaching")
+        g1.add_knowledge("ep1_roy_approaching")
+        g1.location = "marie_room"
+        g1.objects["marie_door"].update({"is_locked": False, "is_open": True})
+        next(n for n in g1.npcs if n["id"] == "roy")["location"] = "marie_room"
+        next(n for n in g1.npcs if n["id"] == "bob")["location"] = "pier"
+        g1.tick(1)
+        self.assertEqual(g1.trees.states["ep1_roy_breakin"]["active_node"], "beaten_no_book_unknown")
+
+        g1.location = "saloon"
+        next(n for n in g1.npcs if n["id"] == "maguy")["location"] = "saloon"
+        RuleBasedParser(g1).parse("rede mit maguy")
+        DialogueHandler.step(g1, "report_ep1_ambushed")
+        DialogueHandler.step(g1, "tschüss")
+        g1.tick(1)
+        self.assertEqual(
+            g1.pending_chapter_load,
+            "data.modules.maupiti.chapters.ep1b_bamboo_heist.config",
+        )
+        self.assertEqual(
+            g1.quests.states["ep1_investigation"]["outcome"],
+            "ambushed_book_stolen",
+        )
+
+        transfer_1b = g1.export_transfer_state()
+        g1b = GameState(copy.deepcopy(ep1b_cfg), silent=True, transfer_state=transfer_1b)
+        p1b = RuleBasedParser(g1b)
+        g1b.location = "pier"
+        next(n for n in g1b.npcs if n["id"] == "chris")["location"] = "pier"
+        p1b.parse("rede mit chris")
+        DialogueHandler.step(g1b, "ask_roy_return")
+        DialogueHandler.step(g1b, "tschüss")
+        self.assertEqual(g1b.objects["roy_drawer_key"]["location"], "inventory")
+
+        g1b.location = "roy_cabin"
+        p1b.parse("schließe schublade auf")
+        p1b.parse("öffne schublade")
+        p1b.parse("nimm buch")
+        self.assertEqual(g1b.objects["pirates_book"]["location"], "inventory")
+        self.assertEqual(
+            g1b.trees.states["ep1b_bamboo_recovery"]["outcome"],
+            "recovered_from_bamboo",
+        )
+        self.assertEqual(
+            g1b.pending_chapter_load,
+            "data.modules.maupiti.chapters.ep2_night.config",
+        )
+
+        transfer_2_from_1b = g1b.export_transfer_state()
+        g2_arc1 = GameState(
+            copy.deepcopy(ep2_cfg),
+            silent=True,
+            transfer_state=transfer_2_from_1b,
+        )
+        g2_arc1.tick(1)
+        self.assertIn("from_bamboo_heist", g2_arc1.trees.states["ep2_night_arc"]["choices"])
+        next(n for n in g2_arc1.npcs if n["id"] == "maguy")["location"] = "saloon"
+        RuleBasedParser(g2_arc1).parse("rede mit maguy")
+        DialogueHandler.step(g2_arc1, "arc_bamboo_heist")
+        DialogueHandler.step(g2_arc1, "tschüss")
+        self.assertIn("ep2_maguy_night_briefed", g2_arc1.knowledge)
+
+        # Arc 2: Roy drops book (stealth_hidden) -> direct to ep2_night
+        g2 = GameState(copy.deepcopy(ep1_cfg), silent=True)
+        g2.tick(1)
+        g2.trees.jump_to_node("ep1_roy_breakin", "approaching")
+        g2.add_knowledge("ep1_roy_approaching")
+        g2.quests.states["ep1_investigation"]["stage"] = 3
+        g2.location = "marie_room"
+        g2.objects["marie_door"].update({"is_locked": False, "is_open": True})
+        g2.hidden_in = "marie_bed"
+        next(n for n in g2.npcs if n["id"] == "roy")["location"] = "marie_room"
+        next(n for n in g2.npcs if n["id"] == "bob")["location"] = "pier"
+        g2.tick(1)
+        g2.hidden_in = None
+        RuleBasedParser(g2).parse("nimm buch")
+        g2.location = "saloon"
+        next(n for n in g2.npcs if n["id"] == "maguy")["location"] = "saloon"
+        RuleBasedParser(g2).parse("rede mit maguy")
+        DialogueHandler.step(g2, "report_ep1_unknown")
+        DialogueHandler.step(g2, "tschüss")
+        g2.tick(1)
+        self.assertEqual(g2.pending_chapter_load, "data.modules.maupiti.chapters.ep2_night.config")
+        g2_arc2 = GameState(
+            copy.deepcopy(ep2_cfg),
+            silent=True,
+            transfer_state=g2.export_transfer_state(),
+        )
+        g2_arc2.tick(1)
+        self.assertIn("from_stealth_unknown", g2_arc2.trees.states["ep2_night_arc"]["choices"])
+
+        # Arc 3: Roy never breaks bookshelf (bob_blocks_roy) -> direct to ep2_night
+        g3 = GameState(copy.deepcopy(ep1_cfg), silent=True)
+        g3.tick(1)
+        g3.trees.jump_to_node("ep1_roy_breakin", "approaching")
+        g3.add_knowledge("ep1_roy_approaching")
+        g3.quests.states["ep1_investigation"]["stage"] = 3
+        g3.location = "marie_room"
+        g3.objects["marie_door"].update({"is_locked": False, "is_open": True})
+        next(n for n in g3.npcs if n["id"] == "roy")["location"] = "marie_room"
+        next(n for n in g3.npcs if n["id"] == "bob")["location"] = "marie_room"
+        g3.tick(1)
+        self.assertNotEqual(g3.objects["marie_bookshelf"].get("state"), "broken")
+        self.assertTrue(g3.objects["marie_bookshelf"].get("is_locked"))
+        g3.location = "saloon"
+        next(n for n in g3.npcs if n["id"] == "maguy")["location"] = "saloon"
+        RuleBasedParser(g3).parse("rede mit maguy")
+        DialogueHandler.step(g3, "roy_bookshelf_key")
+        DialogueHandler.step(g3, "tschüss")
+        g3.location = "marie_room"
+        RuleBasedParser(g3).parse("nimm buch")
+        g3.location = "saloon"
+        RuleBasedParser(g3).parse("rede mit maguy")
+        DialogueHandler.step(g3, "report_ep1")
+        DialogueHandler.step(g3, "tschüss")
+        g3.tick(1)
+        self.assertEqual(g3.pending_chapter_load, "data.modules.maupiti.chapters.ep2_night.config")
+        g2_arc3 = GameState(
+            copy.deepcopy(ep2_cfg),
+            silent=True,
+            transfer_state=g3.export_transfer_state(),
+        )
+        g2_arc3.tick(1)
+        self.assertIn("from_bob_witness", g2_arc3.trees.states["ep2_night_arc"]["choices"])
+
+    def test_maupiti_ep2_midnight_events_and_tides(self) -> None:
+        ep2_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep2_night.config",
+            raise_on_error=True,
+        )
+        assert ep2_cfg is not None
+
+        # Verify zero teleport_npc in ep2_night
+        self.assertNotIn("teleport_npc", str(ep2_cfg))
+
+        g = GameState(copy.deepcopy(ep2_cfg), silent=True)
+        p = RuleBasedParser(g)
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        anita = next(n for n in g.npcs if n["id"] == "anita")
+        anton = next(n for n in g.npcs if n["id"] == "anton")
+        sue = next(n for n in g.npcs if n["id"] == "sue")
+
+        # 1. 23:00 Roy steals code_sheet_1 from saloon_piano (19:30 start = 1170)
+        g.time = (23 * 60 + 5) - 1170
+        roy["location"] = "saloon"
+        g.tick(1)
+        self.assertIn("ep2_roy_stole_code1", g.knowledge)
+        self.assertEqual(g.objects["code_sheet_1"]["location"], "roy_drawer")
+
+        # Alternate branch: player already has code_sheet_1
+        g_alt = GameState(copy.deepcopy(ep2_cfg), silent=True)
+        g_alt.objects["code_sheet_1"]["location"] = "inventory"
+        g_alt.time = (23 * 60 + 5) - 1170
+        next(n for n in g_alt.npcs if n["id"] == "roy")["location"] = "saloon"
+        g_alt.tick(1)
+        self.assertIn("ep2_roy_missed_code1", g_alt.knowledge)
+
+        # 2. 00:05 Anita at well
+        g.time = (24 * 60 + 5) - 1170
+        g.location = "well"
+        anita["location"] = "well"
+        g.tick(1)
+        self.assertIn("ep2_witnessed_anita_well", g.knowledge)
+
+        # 3. 01:35 Juste murder clues spawn
+        g.time = (25 * 60 + 35) - 1170
+        g.tick(1)
+        self.assertIn("ep2_murder_clues_spawned", g.knowledge)
+        self.assertEqual(g.objects["diamond"]["location"], "juste_hut")
+        self.assertEqual(g.objects["medaillon"]["location"], "north_beach")
+        self.assertEqual(g.objects["juste_key"]["location"], "pier")
+        self.assertEqual(g.objects["chess_book"]["location"], "roy_cabin")
+        self.assertIn("Seefunkfrequenz", g.objects["roy_radio"]["desc"])
+
+        # 4. 02:35 Anton & Sue rendezvous + bribe transactions
+        g.time = (26 * 60 + 35) - 1170
+        anton["location"] = "sue_room"
+        sue["location"] = "sue_room"
+        g.tick(1)
+        self.assertIn("ep2_overheard_anton_sue", g.knowledge)
+
+        g.location = "sue_room"
+        g.objects["dollars"]["location"] = "inventory"
+        g.objects["dollars"]["count"] = 50
+        p.parse("benutze dollars mit anton")
+        self.assertIn("ep2_anton_bribed", g.knowledge)
+        p.parse("benutze dollars mit sue")
+        self.assertIn("ep2_sue_bribed", g.knowledge)
+
+        # 5. 05:05 Low tide strongbox + 05:35 Roy takes strongbox + 07:05 Juste body discovered
+        g.time = (29 * 60 + 5) - 1170
+        g.tick(1)
+        self.assertIn("ep2_low_tide_active", g.knowledge)
+        self.assertEqual(g.objects["strongbox"]["location"], "pond")
+
+        g.time = (29 * 60 + 35) - 1170
+        roy["location"] = "pond"
+        g.tick(1)
+        self.assertIn("ep2_roy_took_strongbox", g.knowledge)
+        self.assertEqual(g.objects["strongbox"]["location"], "roy_cabin")
+
+        g.time = (31 * 60 + 5) - 1170
+        g.tick(1)
+        self.assertIn("ep2_juste_murdered", g.knowledge)
+        self.assertEqual(g.objects["juste_body"]["location"], "juste_hut")
+        juste = next(n for n in g.npcs if n["id"] == "juste")
+        self.assertEqual(juste["location"], "void")
+        self.assertEqual(juste["schedule"], [])
+        self.assertEqual(
+            g.trees.states["ep2_midnight_timeline"]["outcome"],
+            "dawn_juste_murdered",
+        )
+
+        # 6. Regression: dialogue transactions reveal clues & 'schachbuch' hits hidden_chess_book
+        g_dlg = GameState(copy.deepcopy(ep2_cfg), silent=False)
+        p_dlg = RuleBasedParser(g_dlg)
+        g_dlg.add_knowledge("ep2_overheard_anton_sue")
+        g_dlg.objects["dollars"]["location"] = "inventory"
+        g_dlg.objects["dollars"]["count"] = 50
+        g_dlg.location = "sue_room"
+        next(n for n in g_dlg.npcs if n["id"] == "anton")["location"] = "sue_room"
+        next(n for n in g_dlg.npcs if n["id"] == "sue")["location"] = "sue_room"
+
+        p_dlg.parse("rede mit anton")
+        DialogueHandler.step(g_dlg, "bribe_anton_meeting")
+        DialogueHandler.step(g_dlg, "tschüss")
+        self.assertIn("ep2_anton_bribed", g_dlg.knowledge)
+        self.assertTrue(any("Roy nahe Justes Hütte" in e["text"] for e in g_dlg.logs))
+
+        p_dlg.parse("rede mit sue")
+        DialogueHandler.step(g_dlg, "bribe_sue_meeting")
+        DialogueHandler.step(g_dlg, "tschüss")
+        self.assertIn("ep2_sue_bribed", g_dlg.knowledge)
+        self.assertTrue(any("Laterne Richtung Nordstrand" in e["text"] for e in g_dlg.logs))
+
+        g_dlg.objects["chess_book"]["location"] = "inventory"
+        g_dlg.location = "saloon"
+        next(n for n in g_dlg.npcs if n["id"] == "roy")["location"] = "saloon"
+        p_dlg.parse("rede mit roy")
+        DialogueHandler.step(g_dlg, "schachbuch")
+        DialogueHandler.step(g_dlg, "tschüss")
+        self.assertTrue(any("Zeitvertreib auf See" in e["text"] for e in g_dlg.logs))
+
+    def test_maupiti_ep3_finale_full_e2e(self) -> None:
+        ep3_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep3_finale.config",
+            raise_on_error=True,
+        )
+        assert ep3_cfg is not None
+
+        # Verify zero teleport_npc in ep3_finale
+        self.assertNotIn("teleport_npc", str(ep3_cfg))
+
+        g = GameState(copy.deepcopy(ep3_cfg), silent=True)
+        p = RuleBasedParser(g)
+        self.assertEqual(g.location, "saloon")
+        self.assertNotIn("juste", {n["id"] for n in g.npcs})
+        g.tick(1)
+        self.assertIn("ep3_started", g.knowledge)
+
+        # Evidence-gating: without evidence, closing-plea correct topics stay hidden
+        g_no_ev = GameState(copy.deepcopy(ep3_cfg), silent=True)
+        g_no_ev.add_knowledge("ep3_plea_started")
+        maguy_no_ev = next(n for n in g_no_ev.npcs if n["id"] == "maguy")
+        visible_no_ev, _ = g_no_ev.dialogue_system.get_visible_topics(maguy_no_ev)
+        visible_keys_no_ev = {k for k, _ in visible_no_ev}
+        self.assertNotIn("plea_q1_correct", visible_keys_no_ev)
+        self.assertIn("plea_q1_wrong_roy", visible_keys_no_ev)
+
+        # 0. At 07:00, hidden topics for future events (shots, body) must not spoil early
+        g_spoiler = GameState(copy.deepcopy(ep3_cfg), silent=False)
+        p_spoiler = RuleBasedParser(g_spoiler)
+        g_spoiler.tick(1)
+        p_spoiler.parse("rede mit maguy")
+        DialogueHandler.step(g_spoiler, "leiche")
+        DialogueHandler.step(g_spoiler, "schüsse")
+        DialogueHandler.step(g_spoiler, "tschüss")
+        self.assertFalse(any("Bruce hereinkam" in e["text"] for e in g_spoiler.logs))
+        self.assertFalse(any("Schüssen am Südstrand herrschte" in e["text"] for e in g_spoiler.logs))
+
+        # 1. Piano Code #2 + Chess Book decryption of Code #1 and Code #2
+        g.objects["marie_song_list"]["location"] = "inventory"
+        g.objects["chess_book"]["location"] = "inventory"
+        g.objects["code_sheet_1"]["location"] = "inventory"
+        p.parse("benutze liedzettel mit klavier")
+        self.assertIn("ep3_code2_found", g.knowledge)
+        self.assertEqual(g.objects["code_sheet_2"]["location"], "saloon_piano")
+
+        g.objects["code_sheet_2"]["location"] = "inventory"
+        p.parse("benutze schachbuch mit codezettel #1")
+        self.assertIn("ep3_code1_decoded", g.knowledge)
+        p.parse("benutze schachbuch mit codezettel #2")
+        self.assertIn("ep3_code2_decoded", g.knowledge)
+
+        # 2. 10:30 gunshots + Roy/Chris contradiction dialogue
+        g.time = (10 * 60 + 35) - 420
+        g.tick(1)
+        self.assertIn("ep3_shots_fired", g.knowledge)
+
+        g.location = "south_beach"
+        chris = next(n for n in g.npcs if n["id"] == "chris")
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        chris["location"] = "south_beach"
+        roy["location"] = "south_beach"
+
+        p.parse("rede mit chris")
+        DialogueHandler.step(g, "chris_shots_claim")
+        DialogueHandler.step(g, "tschüss")
+        self.assertIn("ep3_chris_shots_claim", g.knowledge)
+
+        p.parse("rede mit roy")
+        DialogueHandler.step(g, "roy_shots_claim")
+        self.assertIn("ep3_roy_shots_claim", g.knowledge)
+        DialogueHandler.step(g, "confront_roy_shots")
+        DialogueHandler.step(g, "tschüss")
+        self.assertIn("ep3_shots_contradiction_resolved", g.knowledge)
+
+        # 3. Tide cycle: 13:00 medium -> 16:00 low (Walassou + strongbox) -> 17:00 medium -> 20:00 full
+        g.time = (13 * 60 + 5) - 420
+        g.tick(1)
+        self.assertIn("ep3_tide_medium_midday", g.knowledge)
+        g.time = (16 * 60 + 5) - 420
+        g.tick(1)
+        self.assertIn("ep3_low_tide_walassou", g.knowledge)
+        self.assertIn("Walassou", g.objects["pond_water"]["desc"])
+        self.assertEqual(g.objects["strongbox"]["location"], "pond")
+
+        # 4. Pirate cave unlock + scale puzzle (3 skulls = 2.0 kg -> opens pirate_cache)
+        g.objects["pirate_cave_key"]["location"] = "inventory"
+        g.location = "in_the_well"
+        p.parse("öffne steintor")
+        self.assertFalse(g.objects["pirate_cave_door"].get("is_locked"))
+        g.objects["pirate_skull_1"]["location"] = "inventory"
+        g.objects["pirate_skull_2"]["location"] = "inventory"
+        g.objects["pirate_skull_3"]["location"] = "inventory"
+        g.location = "pirate_cave"
+        p.parse("lege bronzeschädel auf waage")
+        p.parse("lege zweiten schädel auf waage")
+        self.assertTrue(g.objects["pirate_cache"].get("is_locked"))
+        p.parse("lege eisenschädel auf waage")
+        self.assertIn("ep3_pirate_cache_opened", g.knowledge)
+        self.assertFalse(g.objects["pirate_cache"].get("is_locked"))
+        self.assertTrue(g.objects["pirate_cache"].get("is_open"))
+        p.parse("nimm hauptbuch")
+        self.assertEqual(g.objects["smuggling_ledger"]["location"], "inventory")
+        p.parse("lies hauptbuch")
+        self.assertIn("ep3_read_smuggling_ledger", g.knowledge)
+
+        # Collect and inspect Lucie photo + wig before examining body
+        g.objects["lucie_photo"]["location"] = "inventory"
+        g.objects["wig"]["location"] = "inventory"
+        p.parse("schaue foto")
+        p.parse("schaue perücke")
+        self.assertIn("ep3_saw_lucie_photo", g.knowledge)
+        self.assertIn("ep3_inspected_wig", g.knowledge)
+
+        # 5. 18:30 Lucie body washed up at south_beach + explicit examination
+        g.time = (18 * 60 + 35) - 420
+        g.location = "south_beach"
+        g.tick(1)
+        self.assertIn("ep3_body_washed_up", g.knowledge)
+        self.assertEqual(g.objects["lucie_body"]["location"], "south_beach")
+        p.parse("schaue leiche")
+        g.tick(1)
+        self.assertIn("ep3_lucie_body_inspected", g.knowledge)
+        self.assertIn("ep3_lucie_identified", g.knowledge)
+
+        # 6. 19:30 storm gathering -> all 8 living NPCs converge on saloon via overrides
+        g.time = (19 * 60 + 35) - 420
+        g.location = "saloon"
+        g.tick(1)
+        self.assertIn("ep3_body_reported", g.knowledge)
+        self.assertIn("ep3_storm_gathering_called", g.knowledge)
+
+        living_ids = ["maguy", "roy", "chris", "bruce", "bob", "anton", "anita", "sue"]
+        for _ in range(12):
+            g.tick(2)
+            if all(next(n for n in g.npcs if n["id"] == nid)["location"] == "saloon" for nid in living_ids):
+                break
+        for nid in living_ids:
+            self.assertEqual(
+                next(n for n in g.npcs if n["id"] == nid)["location"],
+                "saloon",
+                f"NPC '{nid}' failed to gather in saloon via override",
+            )
+
+        self.assertIn("ep3_parlor_assembled", g.knowledge)
+        self.assertTrue(g.objects["saloon_front_door"].get("is_locked"))
+
+        # Storm door blocks leaving saloon during the closing plea
+        p.parse("gehe süden")
+        self.assertEqual(g.location, "saloon")
+
+        # 7. Agatha Christie closing plea (6/6 correct) with Maguy
+        p.parse("rede mit maguy")
+        DialogueHandler.step(g, "start_closing_plea")
+        self.assertIn("ep3_plea_started", g.knowledge)
+        DialogueHandler.step(g, "plea_q1_correct")
+        DialogueHandler.step(g, "plea_q2_correct")
+        DialogueHandler.step(g, "plea_q3_correct")
+        DialogueHandler.step(g, "plea_q4_correct")
+        DialogueHandler.step(g, "plea_q5_correct")
+        DialogueHandler.step(g, "plea_q6_correct")
+        DialogueHandler.step(g, "tschüss")
+
+        g.tick(1)
+        self.assertIn("ep3_case_solved_perfect", g.knowledge)
+        self.assertEqual(
+            g.trees.states["ep3_final_quiz"]["outcome"],
+            "case_solved_perfect",
+        )
+        # Storm subsides via set_weather/forget, front door unlocks, Roy is arrested & incapacitated
+        self.assertEqual(g.weather, "rain")
+        self.assertNotIn("ep3_storm_gathering_called", g.knowledge)
+        self.assertEqual(roy["state"], "arrested")
+        self.assertTrue(roy.get("incapacitated"))
+        self.assertFalse(g.objects["saloon_front_door"].get("is_locked"))
+
+        # 8. Partial and unsolved verdict branches
+        g_part = GameState(copy.deepcopy(ep3_cfg), silent=True)
+        for fact in ("ep3_quiz_q6_answered", "ep3_quiz_q2_correct", "ep3_quiz_q3_correct", "ep3_quiz_q5_correct"):
+            g_part.add_knowledge(fact)
+        g_part.tick(1)
+        self.assertEqual(g_part.trees.states["ep3_final_quiz"]["outcome"], "case_solved_partial")
+
+        g_fail = GameState(copy.deepcopy(ep3_cfg), silent=True)
+        g_fail.add_knowledge("ep3_quiz_q6_answered")
+        g_fail.tick(1)
+        self.assertEqual(g_fail.trees.states["ep3_final_quiz"]["outcome"], "case_unsolved")
+
+    def test_maupiti_ep2_to_ep3_campaign_transfer(self) -> None:
+        ep2_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep2_night.config",
+            raise_on_error=True,
+        )
+        assert ep2_cfg is not None
+        g2 = GameState(copy.deepcopy(ep2_cfg), silent=True)
+        g2.time = (31 * 60 + 5) - 1170  # 07:05 at end of ep2_night (695 min elapsed)
+        g2.objects["chess_book"]["location"] = "inventory"
+        g2.add_knowledge("ep2_juste_murdered")
+        g2.add_knowledge("ep2_reported_juste_murder")
+        g2.add_knowledge("ep2_roy_took_strongbox")
+        g2.tick(1)
+        self.assertEqual(
+            g2.pending_chapter_load,
+            "data.modules.maupiti.chapters.ep3_finale.config",
+        )
+
+        ep3_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep3_finale.config",
+            raise_on_error=True,
+        )
+        assert ep3_cfg is not None
+        transfer = g2.export_transfer_state()
+        g3 = GameState(copy.deepcopy(ep3_cfg), silent=True, transfer_state=transfer)
+        self.assertEqual(g3.time, 0)
+        self.assertEqual(g3.format_time_display(), "07:00")
+        self.assertEqual(g3.objects["chess_book"]["location"], "inventory")
+        self.assertIn("ep2_juste_murdered", g3.knowledge)
+        self.assertIn("ep2_reported_juste_murder", g3.knowledge)
+        g3.tick(1)
+        self.assertEqual(g3.objects["strongbox"]["location"], "roy_cabin")
+        # Jumping directly to 16:00 low tide works without spawning duplicate strongbox at pond
+        g3.time = (16 * 60 + 5) - 420
+        g3.tick(1)
+        self.assertIn("ep3_low_tide_walassou", g3.knowledge)
+        self.assertEqual(g3.objects["strongbox"]["location"], "roy_cabin")
+
+    def test_maupiti_ep1_doors_piano_one_time_bribes_and_ladder(self) -> None:
+        g = GameState(copy.deepcopy(self.maupiti_ep1), silent=True)
+        p = RuleBasedParser(g)
+
+        # 1. saloon_piano starts locked in Ep1
+        self.assertTrue(g.objects["saloon_piano"].get("is_locked"))
+        g.location = "saloon"
+        p.parse("öffne klavier")
+        self.assertFalse(g.objects["saloon_piano"].get("is_open"))
+
+        # 2. Bob bribe is strictly one-time
+        g.add_knowledge("ep1_maguy_briefed")
+        g.objects["dollars"]["location"] = "inventory"
+        g.objects["dollars"]["count"] = 25
+        g.location = "pier"
+        bob = next(n for n in g.npcs if n["id"] == "bob")
+        bob["location"] = "pier"
+        p.parse("rede mit bob")
+        DialogueHandler.step(g, "bribe")
+        self.assertIn("ep1_bribed_bob", g.knowledge)
+        dollars_after_first = g.objects["dollars"]["count"]
+        DialogueHandler.step(g, "bribe")
+        DialogueHandler.step(g, "tschüss")
+        self.assertEqual(g.objects["dollars"]["count"], dollars_after_first)
+
+        # 3. bamboo_hold climbs up to bruce_cabin, and bruce_ladder climbs down to bamboo_hold
+        g.location = "bamboo_hold"
+        p.parse("klettere hoch")
+        self.assertEqual(g.location, "bruce_cabin")
+        p.parse("klettere leiter")
+        self.assertEqual(g.location, "bamboo_hold")
+
+    def test_maupiti_ep2_midnight_schedule_stepped_wait_and_murder(self) -> None:
+        ep2_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep2_night.config",
+            raise_on_error=True,
+        )
+        assert ep2_cfg is not None
+        g = GameState(copy.deepcopy(ep2_cfg), silent=False)
+        p = RuleBasedParser(g)
+
+        # 19:30 -> Roy must not jump into future 00:30 saloon prowl yet
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        g.tick(5)
+        self.assertNotEqual(roy["location"], "saloon")
+
+        # Stepped wait in saloon interrupts cleanly when Roy arrives; quiet room finishes until 01:35
+        g.location = "marie_room"
+        p.parse("warte bis 01:35")
+        while g.format_time_display() != "01:35":
+            p.parse("warte bis 01:35")
+        juste = next(n for n in g.npcs if n["id"] == "juste")
+        self.assertIn("ep2_murder_clues_spawned", g.knowledge)
+        self.assertFalse(juste.get("alive", True))
+        self.assertEqual(juste["location"], "void")
+        self.assertEqual(g.weather, "rain")
+        self.assertTrue(g.objects["juste_hut_door"].get("is_locked"))
+
+    def test_maupiti_ep3_show_verb_scale_three_skulls_and_closed_door_ai(self) -> None:
+        ep3_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep3_finale.config",
+            raise_on_error=True,
+        )
+        assert ep3_cfg is not None
+        g = GameState(copy.deepcopy(ep3_cfg), silent=False)
+        p = RuleBasedParser(g)
+
+        # show / zeige outside dialogue triggers hidden topic response
+        g.location = "pier"
+        chris = next(n for n in g.npcs if n["id"] == "chris")
+        chris["location"] = "pier"
+        g.objects["smuggling_ledger"]["location"] = "inventory"
+        p.parse("zeige hauptbuch an chris")
+        self.assertTrue(any("Waffenlieferungen über Maupiti" in e["text"] for e in g.logs))
+
+        # Pirate scale with only 2 skulls must NOT open pirate_cache
+        g.objects["pirate_skull_1"]["location"] = "inventory"
+        g.objects["pirate_skull_2"]["location"] = "inventory"
+        g.location = "pirate_cave"
+        p.parse("lege bronzeschädel auf waage")
+        p.parse("lege zweiten schädel auf waage")
+        self.assertTrue(g.objects["pirate_cache"].get("is_locked"))
+
+        # Closed unlocked marie_door does not block NPC pathfinding (can_open_doors=True)
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        roy["location"] = "marie_room"
+        g.objects["marie_door"].update({"is_locked": False, "is_open": False})
+        path = g.pathfinder.find_path("marie_room", "saloon", can_open_unlocked_doors=bool(roy.get("can_open_doors")))
+        self.assertEqual(path, ["saloon"])
+
+    def test_maupiti_llm_grounding_and_hud_decoupling(self) -> None:
+        from engine.systems.llm_grounding import build_prompts
+
+        g = GameState(copy.deepcopy(self.maupiti_ep1), silent=False)
+        p = RuleBasedParser(g)
+        bob = next(n for n in g.npcs if n["id"] == "bob")
+        snap = g.get_snapshot()
+        self.assertFalse(snap["show_stability"])
+        self.assertEqual(snap["weather"], "windy")
+        p.parse("karte")
+        self.assertTrue(any("INSELKARTE (Bekannte Orte auf Maupiti)" in e["text"] for e in g.logs))
+
+        # oracle disabled in Maupiti
+        p.parse("orakel")
+        self.assertTrue(any("nicht zur Verfügung" in e["text"] for e in g.logs))
+
+        prompt, _ = build_prompts(g, bob, player_text="Bonjour!")
+        self.assertNotIn("science-fiction", prompt.lower())
+        self.assertNotIn("Station stability", prompt)
+        self.assertIn("Current time:", prompt)
+        self.assertIn("Weather:", prompt)
+        self.assertNotIn("Active quests:", prompt)
+
+    def test_maupiti_freeform_dialogue_notes_and_closing_plea_options(self) -> None:
+        from engine.strings import Texts
+
+        # Ep1 Maguy: freeform hides numbered options, accepts free question & notizen in-dialogue
+        g1 = GameState(copy.deepcopy(self.maupiti_ep1), silent=False)
+        p1 = RuleBasedParser(g1)
+        g1.location = "saloon"
+        maguy1 = next(n for n in g1.npcs if n["id"] == "maguy")
+        maguy1["location"] = "saloon"
+        p1.parse("rede mit maguy")
+        self.assertTrue(any(Texts.DIALOGUE_FREEFORM_PROMPT in e["text"] for e in g1.logs))
+        self.assertFalse(any(e["text"].startswith("Optionen:") for e in g1.logs))
+
+        DialogueHandler.step(g1, "Können Sie mir erzählen was mit Marie passiert ist?")
+        self.assertIn("ep1_maguy_briefed", g1.knowledge)
+        DialogueHandler.step(g1, "notizen")
+        self.assertTrue(g1.dialogue_active)
+        self.assertTrue(any("Diskretion" in e["text"] for e in g1.logs))
+        DialogueHandler.step(g1, "tschüss")
+
+        # Ep3 closing plea: structured interrogation STILL renders numbered [1]/[2]/[3] choices
+        ep3_cfg = StoryLoader.load_chapter(
+            "data.modules.maupiti.chapters.ep3_finale.config",
+            raise_on_error=True,
+        )
+        assert ep3_cfg is not None
+        g3 = GameState(copy.deepcopy(ep3_cfg), silent=False)
+        g3.add_knowledge("ep3_parlor_assembled")
+        g3.location = "saloon"
+        maguy3 = next(n for n in g3.npcs if n["id"] == "maguy")
+        maguy3["location"] = "saloon"
+        DialogueHandler.talk(g3, ["maguy"])
+        self.assertTrue(any(e["text"].startswith("Optionen:") for e in g3.logs))
+        DialogueHandler.step(g3, "1")
+        self.assertIn("ep3_plea_started", g3.knowledge)
+
+    def test_maupiti_observed_theft_and_owner_confrontation(self) -> None:
+        g = GameState(copy.deepcopy(self.maupiti_ep1), silent=False)
+        p = RuleBasedParser(g)
+
+        # 1. Owner Bob in bob_cabin stops Jérôme from opening wardrobe or stealing cash
+        g.location = "bob_cabin"
+        bob = next(n for n in g.npcs if n["id"] == "bob")
+        bob["location"] = "bob_cabin"
+        p.parse("öffne schrank")
+        self.assertFalse(g.objects["bob_wardrobe"].get("is_open"))
+        self.assertIn("maupiti_caught_by_bob", g.knowledge)
+        self.assertTrue(any("schnüffelt" in e["text"] for e in g.logs))
+
+        g.objects["bob_wardrobe"]["is_open"] = True
+        p.parse("nimm notgroschen")
+        self.assertEqual(g.objects["dollars_bob_stash"]["location"], "bob_wardrobe")
+        self.assertTrue(any("Ersparnissen" in e["text"] for e in g.logs))
+
+        # 2. Non-owner witness (Anton) also blocks stealing until room is clear
+        bob["location"] = "pier"
+        anton = next(n for n in g.npcs if n["id"] == "anton")
+        anton["location"] = "bob_cabin"
+        p.parse("nimm notgroschen")
+        self.assertEqual(g.objects["dollars_bob_stash"]["location"], "bob_wardrobe")
+        anton["location"] = "pier"
+        p.parse("nimm notgroschen")
+        self.assertNotEqual(g.objects["dollars_bob_stash"]["location"], "bob_wardrobe")
+
+        # 3. Owner Roy throws player out of roy_cabin and slams drawer shut
+        g.location = "roy_cabin"
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        roy["location"] = "roy_cabin"
+        p.parse("öffne schublade")
+        self.assertIn("maupiti_caught_by_roy", g.knowledge)
+        self.assertFalse(g.objects["roy_drawer"].get("is_open"))
+        self.assertEqual(g.location, "bruce_cabin")
+
+        # 4. Private garden cache blocked when observed, reachable when alone
+        g.location = "garden"
+        bob["location"] = "garden"
+        p.parse("öffne steinplatte")
+        self.assertFalse(g.objects["garden_stone_slab"].get("is_open"))
+        bob["location"] = "pier"
+        p.parse("öffne steinplatte")
+        self.assertTrue(g.objects["garden_stone_slab"].get("is_open"))
+
+        # 5. Normal linked_exit doors stay usable even with NPC present; dead NPC does not block
+        g.location = "anita_room"
+        anita = next(n for n in g.npcs if n["id"] == "anita")
+        anita["location"] = "anita_room"
+        p.parse("öffne tür")
+        self.assertTrue(g.objects["anita_door"].get("is_open"))
+
+        g.location = "juste_hut"
+        juste = next(n for n in g.npcs if n["id"] == "juste")
+        juste["location"] = "juste_hut"
+        juste["alive"] = False
+        p.parse("öffne schrank")
+        self.assertTrue(g.objects["juste_cupboard"].get("is_open"))
+
+    def test_maupiti_ep1_freeform_maguy_briefing_unlocks_marie_room(self) -> None:
+        phrases = [
+            "Wie kann ich Ihnen helfen?",
+            "Können Sie mir das Zimmer aufschließen?",
+            "Kapitän Bob schickt mich wegen Marie",
+        ]
+        for phrase in phrases:
+            g = GameState(copy.deepcopy(self.maupiti_ep1))
+            g.location = "saloon"
+            maguy = next(n for n in g.npcs if n["id"] == "maguy")
+            maguy["location"] = "saloon"
+            g.quests.start_quest("ep1_investigation")
+            self.assertTrue(g.objects["marie_door"]["is_locked"])
+
+            g.dialogue_system.start_dialogue(maguy)
+            ActionDispatcher.dialogue_step(g, phrase)
+            self.assertIn("ep1_maguy_briefed", g.knowledge, f"Failed for phrase: {phrase!r}")
+            self.assertEqual(g.quests.states["ep1_investigation"]["stage"], 1)
+            self.assertFalse(g.objects["marie_door"]["is_locked"])
+            self.assertTrue(g.objects["marie_door"]["is_open"])
+
+            ActionDispatcher.dialogue_step(g, "tschüss")
+            p = RuleBasedParser(g)
+            p.parse("gehe no")
+            self.assertEqual(g.location, "marie_room")
+
+    def test_maupiti_ep1_unshadowed_keywords_and_dative(self) -> None:
+        g = GameState(copy.deepcopy(self.maupiti_ep1))
+        g.add_knowledge("ep1_maguy_briefed")
+        g.add_knowledge("ep1_bob_told_disappearance")
+        g.add_knowledge("ep1_chris_heard_bob_anita")
+        # Give enough dollars so bob.bribe condition is active
+        g.objects["dollars"]["location"] = "inventory"
+        g.objects["dollars"]["count"] = 50
+
+        bob = next(n for n in g.npcs if n["id"] == "bob")
+        sue = next(n for n in g.npcs if n["id"] == "sue")
+        chris = next(n for n in g.npcs if n["id"] == "chris")
+        maguy = next(n for n in g.npcs if n["id"] == "maguy")
+
+        # bob + "lösegeld" -> hidden_extortion_letter, NOT bribe
+        bob["location"] = g.location
+        g.dialogue_system.start_dialogue(bob)
+        ActionDispatcher.dialogue_step(g, "Was stand beim Lösegeld?")
+        self.assertNotIn("ep1_bribed_bob", g.knowledge)
+        self.assertTrue(any("stillhalten und zahlen" in e["text"] for e in g.logs))
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+        # bob + "anita" -> hidden_anita (not shadowed by contradict_anita_visit)
+        g.logs.clear()
+        g.dialogue_system.start_dialogue(bob)
+        ActionDispatcher.dialogue_step(g, "Was wissen Sie über Anita?")
+        self.assertNotIn("ep1_bob_contradicted_anita", g.knowledge)
+        self.assertTrue(any("eigensinnig" in e["text"] or "Anita" in e["text"] for e in g.logs))
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+        # sue + "kapitän bob" -> hidden_bob (not shadowed by marie_yesterday)
+        sue["location"] = g.location
+        g.logs.clear()
+        g.dialogue_system.start_dialogue(sue)
+        ActionDispatcher.dialogue_step(g, "Was halten Sie von Kapitän Bob?")
+        self.assertNotIn("ep1_sue_bob_argument", g.knowledge)
+        self.assertTrue(any("besitzergreifend" in e["text"] for e in g.logs))
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+        # chris + "laderaum" -> hidden_bamboo (not shadowed by bruce_behavior)
+        chris["location"] = g.location
+        g.logs.clear()
+        g.dialogue_system.start_dialogue(chris)
+        ActionDispatcher.dialogue_step(g, "Was ist mit dem Laderaum?")
+        self.assertNotIn("ep1_chris_bruce_nervous", g.knowledge)
+        self.assertTrue(any("Luke" in e["text"] for e in g.logs))
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+        # maguy + "verschlossenen zimmer" (dative) -> lucie
+        maguy["location"] = g.location
+        g.dialogue_system.start_dialogue(maguy)
+        ActionDispatcher.dialogue_step(g, "Wer wohnt in dem verschlossenen Zimmer?")
+        self.assertIn("ep1_knows_lucie_left", g.knowledge)
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+    def test_maupiti_ep1_roy_concealed_name_during_breakin(self) -> None:
+        g = GameState(copy.deepcopy(self.maupiti_ep1))
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        g.location = "marie_room"
+        roy["location"] = "saloon"
+
+        # Approaching without being identified -> masked name
+        g.add_knowledge("ep1_roy_approaching")
+        self.assertEqual(g.ai.get_display_name(roy), "Eine dunkle Gestalt")
+        g.logs.clear()
+        g.ai._broadcast_movement(roy, "saloon", "marie_room")
+        self.assertTrue(any("Eine dunkle Gestalt betritt den Bereich" in e["text"] for e in g.logs))
+        self.assertFalse(any("Roy betritt den Bereich" in e["text"] for e in g.logs))
+
+        # Hidden-spot look also masks Roy
+        g.hidden_in = "marie_bed"
+        roy["location"] = "marie_room"
+        g.logs.clear()
+        ExplorationHandler.look(g, [])
+        self.assertTrue(any("Eine dunkle Gestalt" in e["text"] for e in g.logs))
+        self.assertFalse(any("Roy" in e["text"] for e in g.logs))
+        g.hidden_in = None
+
+        # Normal look and GUI snapshot also mask Roy and omit his portrait
+        g.logs.clear()
+        ExplorationHandler.look(g, [])
+        self.assertTrue(any("Eine dunkle Gestalt" in e["text"] for e in g.logs))
+        self.assertFalse(any("Roy" in e["text"] for e in g.logs))
+        snap = g.get_snapshot()
+        self.assertIn("Eine dunkle Gestalt", snap["present_npcs"])
+        self.assertNotIn("Roy", snap["present_npcs"])
+        if roy.get("img"):
+            self.assertNotIn(roy["img"], snap["present_npc_imgs"])
+
+        # Fleeing after break-in without identification -> still masked
+        g.add_knowledge("ep1_roy_breakin_done")
+        self.assertEqual(g.ai.get_display_name(roy), "Eine dunkle Gestalt")
+
+        # Once arrived at pier -> normal name restored
+        roy["location"] = "pier"
+        self.assertEqual(g.ai.get_display_name(roy), "Roy")
+
+        # Once identified -> normal name and portrait even in marie_room
+        roy["location"] = "marie_room"
+        g.add_knowledge("ep1_roy_identified")
+        self.assertEqual(g.ai.get_display_name(roy), "Roy")
+        snap_identified = g.get_snapshot()
+        self.assertIn("Roy", snap_identified["present_npcs"])
+        if roy.get("img"):
+            self.assertIn(roy["img"], snap_identified["present_npc_imgs"])
+
+        # Dead NPCs are excluded from hidden look and GUI snapshot
+        roy["alive"] = False
+        g.hidden_in = "marie_bed"
+        g.logs.clear()
+        ExplorationHandler.look(g, [])
+        self.assertFalse(any("Roy" in e["text"] for e in g.logs))
+        g.hidden_in = None
+        snap_dead = g.get_snapshot()
+        self.assertNotIn("Roy", snap_dead["present_npcs"])
+
+    def test_maupiti_ep1_bob_accepts_follow_order_in_dialogue(self) -> None:
+        g = GameState(copy.deepcopy(self.maupiti_ep1))
+        bob = next(n for n in g.npcs if n["id"] == "bob")
+        bob["location"] = g.location
+        g.add_knowledge("ep1_bob_contradicted")
+
+        g.dialogue_system.start_dialogue(bob)
+        ActionDispatcher.dialogue_step(g, "Komm mit, folge mir!")
+        self.assertEqual(bob.get("active_order", {}).get("type"), "follow")
+
+        # Imperative stay/dismiss/vocative variants also work
+        ActionDispatcher.dialogue_step(g, "Bob, bleib hier")
+        self.assertEqual(bob.get("active_order", {}).get("type"), "stay")
+        ActionDispatcher.dialogue_step(g, "Bitte folge mir!")
+        self.assertEqual(bob.get("active_order", {}).get("type"), "follow")
+        ActionDispatcher.dialogue_step(g, "Weitermachen")
+        self.assertIsNone(bob.get("active_order"))
+
+        # Conversational sentences and questions must NOT hijack into orders
+        for utterance in (
+            "Ist das Zimmer frei?",
+            "Warum warten wir?",
+            "Komm schon, sag mir die Wahrheit!",
+            "Halt, ich habe noch eine Frage.",
+        ):
+            bob.pop("active_order", None)
+            g.logs.clear()
+            ActionDispatcher.dialogue_step(g, utterance)
+            self.assertIsNone(bob.get("active_order"), f"Hijacked utterance: {utterance!r}")
+
+
+
+if __name__ == "__main__":
+    unittest.main()

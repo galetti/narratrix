@@ -432,17 +432,26 @@ class GameState:
             present_npcs: list[str] = []
             present_npc_imgs: list[str] = []
             for npc in self.npcs:
-                if npc.get("location") != self.location:
+                if npc.get("location") != self.location or npc.get("alive") is False:
                     continue
                 npc_level = int(npc.get("level", 0))
-                label = npc[ATTR_NAME]
+                display_name = (
+                    self.ai.get_display_name(npc)
+                    if hasattr(self, "ai")
+                    else str(npc[ATTR_NAME])
+                )
+                label = display_name
                 if npc_level > self.elevation:
                     label += Texts.LEVEL_INFO_UP.format(level=npc_level)
                 elif npc_level < self.elevation:
                     label += Texts.LEVEL_INFO_DOWN.format(level=npc_level)
                 present_npcs.append(label)
                 npc_img = npc.get("img")
-                if isinstance(npc_img, str) and npc_img:
+                if (
+                    display_name == str(npc[ATTR_NAME])
+                    and isinstance(npc_img, str)
+                    and npc_img
+                ):
                     present_npc_imgs.append(npc_img)
             active_quest_info: str | None = None
             if hasattr(self, "quests") and hasattr(self.quests, "states"):

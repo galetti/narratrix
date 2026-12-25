@@ -18,6 +18,11 @@ if __name__ == "__main__":
     from launch import ensure_venv_and_reexec
 
     ensure_venv_and_reexec(sys.argv[1:])
+    if "--cli" in sys.argv[1:] or "--debug-cli" in sys.argv[1:]:
+        from tools.cli_debug import main as cli_debug_main
+
+        forwarded = [arg for arg in sys.argv[1:] if arg not in ("--cli", "--debug-cli")]
+        raise SystemExit(cli_debug_main(forwarded))
 
 import pygame
 import pygame.scrap
@@ -2151,6 +2156,13 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Überspringt die automatische .venv-Aktivierung/-Erstellung",
     )
+    parser.add_argument(
+        "--cli",
+        "--debug-cli",
+        dest="cli",
+        action="store_true",
+        help="Startet den headless Terminal-Debug-Modus (tools.cli_debug) ohne Pygame",
+    )
     reserved_flags = {
         "--module",
         "--chapter",
@@ -2158,6 +2170,8 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--ui-mode",
         "--cinematic",
         "--no-venv",
+        "--cli",
+        "--debug-cli",
         "--help",
         "-h",
     }

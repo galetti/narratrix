@@ -437,7 +437,7 @@ class CommonHandler:
             if npc.get("location") != room_id or npc.get("alive") is False:
                 continue
             npc_level = int(npc.get("level", 0))
-            npc_label = npc[ATTR_NAME]
+            npc_label = game.ai.get_display_name(npc)
             if npc_level > game.elevation:
                 npc_label += Texts.LEVEL_INFO_UP.format(level=npc_level)
             elif npc_level < game.elevation:

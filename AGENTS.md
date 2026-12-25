@@ -23,13 +23,20 @@ Deine Aufgabe ist es, die modulare Engine, den Parser, das Event-/Acoustic-Syste
 ### 3. Qualitätssicherung, Validator & Dokumentation
 - **Git Pre-Commit Hook:** In `.git/hooks/pre-commit` läuft automatisch die Testsuite als Gatekeeper.
 - **Test-Architektur:**
-  - `tests/test_engine.py`: Verträge, Quests, Save/Load, Spacy-Parser und AST-Code-Hygiene.
-  - `tests/test_systems.py`: Regelbasierter Parser, Akustik, KI-Behavior-Trees, LLM-Grounding, Quest-State-Trees und Physik-Stresstests.
+  - `tests/test_engine_core.py`: Verträge, Schema, Save/Load, Events/Effekte, Crafting, `RuleBasedParser`/`SpacyParser`, Hiding Spots/Clock und AST-Code-Hygiene.
+  - `tests/test_physics.py`: Behälter-Physik, Waagen, Zero-G, Flüssigkeiten, Zerstörung/Reparatur und Reichweiten-Invarianten.
+  - `tests/test_ai_acoustics.py`: Akustik, Schalldämpfung, KI-Behavior-Trees, `schedule`/`overrides`, `Pathfinder` und NPC-Befehle (`orders`).
+  - `tests/test_dialogue_llm.py`: Dialog-System, Disambiguierung, Freeform/Hybrid-Routing, Beobachtungs-Privatsphäre und LLM-Grounding/Fallback-Kette.
+  - `tests/test_quests_trees.py`: Quests, verzweigte `narrative_trees`, Quest-Graph- und Kapitelgraph-Validierung.
+  - `tests/test_gui.py`: Headless Pygame-GUI, Minimap, Cinematic-Layout, Themes, `AssetLoader`, `RichTextRenderer` und Clipboard.
+  - `tests/test_module_deep_zero.py` / `tests/test_module_maupiti.py`: Modul-spezifische End-to-End- und Regressions-Tests mit `setUpClass`-Config-Cache.
+  - `tests/test_cli_debug.py`: Headless Terminal-Debug-Runner (`tools/cli_debug.py`), Batch-/JSONL-Modi und Cheat-Gating.
   - `tests/test_launch.py`: Auto-`.venv`-Bootstrapper (`launch.py`), Plattform-Pfade, SHA-256-Sync, Loop-Guard und Opt-out-Flags.
 - **Verifikation:**
   - Linux Tests: `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests`
   - Windows Tests: `& "C:\Users\User\anaconda3\envs\narratrix\python.exe" -m unittest discover tests`
   - Modul-/Schema-/Quest-Graph-Validator: `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all`
+  - Terminal-Debug-Modus (Headless Playtesting/Batch/JSONL): `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.cli_debug --module <id> --commands "..." --diff` (`--cheats` optional für State-Manipulation)
 - **Authoring-Guide-Pflege:** Bei jeder Erweiterung oder Änderung von Schema-Feldern (`engine/schema.py`), Conditions, Effects, Objekt-/NPC-Mechaniken oder Modul-Konventionen muss `docs/module_authoring_guide.md` im selben Zug aktualisiert werden.
 
 ## Spezialisierte Projekt-Skills (`.agents/skills/`)

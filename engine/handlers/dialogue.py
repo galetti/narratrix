@@ -4,10 +4,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from engine.resolver import Resolver
-from engine.constants import ATTR_NAME
+from engine.constants import ATTR_ALIASES, ATTR_ID, ATTR_NAME
 from engine.access import is_directly_reachable, reach_error
 from engine.handlers.common import CommonHandler
-from engine.schema import DialogueEntry
+from engine.schema import DialogueEntry, NPCData
 from engine.strings import Texts
 
 if TYPE_CHECKING:
@@ -44,6 +44,95 @@ class DialogueHandler:
         game.dialogue_system.start_dialogue(target_npc)
 
     @staticmethod
+    def _extract_dialogue_order_tokens(npc: NPCData, user_input: str) -> list[str] | None:
+        """Extrahiert gültige NPC-Befehlstokens aus direkter Dialog-Eingabe oder None."""
+        from engine.handlers.orders import (
+            _DISMISS_VERBS,
+            _FOLLOW_VERBS,
+            _ORDER_FILLERS,
+            _STAY_VERBS,
+        )
+
+        raw = user_input.strip()
+        if not raw or raw.endswith("?"):
+            return None
+
+        tokens = [w.strip(".,!?;:") for w in raw.lower().split() if w.strip(".,!?;:")]
+        if not tokens:
+            return None
+
+        npc_terms = {Resolver.normalize_term(str(npc.get(ATTR_NAME, "")))}
+        if npc.get(ATTR_ID):
+            npc_terms.add(Resolver.normalize_term(str(npc[ATTR_ID])))
+        for alias in npc.get(ATTR_ALIASES, []):
+            if isinstance(alias, str) and alias.strip():
+                npc_terms.add(Resolver.normalize_term(alias))
+        npc_terms.discard("")
+
+        remaining = list(tokens)
+        max_prefix = min(3, len(remaining))
+        for length in range(max_prefix, 0, -1):
+            prefix = Resolver.normalize_term(" ".join(remaining[:length]))
+            if prefix in npc_terms:
+                remaining = remaining[length:]
+                break
+
+        while remaining and remaining[0] in _ORDER_FILLERS:
+            remaining.pop(0)
+        if not remaining:
+            return None
+
+        first = remaining[0]
+        if first not in (_FOLLOW_VERBS | _STAY_VERBS | _DISMISS_VERBS):
+            return None
+
+        interrogatives = {
+            "wer",
+            "was",
+            "wie",
+            "wo",
+            "wohin",
+            "woher",
+            "warum",
+            "wieso",
+            "weshalb",
+            "wann",
+            "welcher",
+            "welche",
+            "welches",
+            "ob",
+            "who",
+            "what",
+            "why",
+            "where",
+            "when",
+        }
+        if any(tok in interrogatives for tok in remaining):
+            return None
+
+        if first in {"komm", "komme", "come"} and len(remaining) >= 2:
+            if remaining[1] == "schon":
+                return None
+            follow_markers = {
+                "mit",
+                "mir",
+                "folge",
+                "folgen",
+                "follow",
+                "begleite",
+                "begleiten",
+                "me",
+                "with",
+            }
+            if len(remaining) > 4 and not any(tok in follow_markers for tok in remaining[1:]):
+                return None
+
+        if first in {"halt", "warte", "wait", "stop", "stopp"} and len(remaining) > 3:
+            return None
+
+        return remaining
+
+    @staticmethod
     def step(game: GameState, user_input: str) -> None:
         text = user_input.strip().lower()
         handle_disambiguation = False
@@ -60,11 +149,24 @@ class DialogueHandler:
                 game.dialogue_active = False
                 return
 
+            exit_words = {"bye", "ende", "tschüss", "weg", "stop", "exit", "leave", "q"}
             if game.disambiguation:
+                cancel_words_raw = (
+                    game.config.get("vocabulary", {})
+                    .get("system_commands", {})
+                    .get("cancel", ["stop", "stopp", "abbrechen", "abbruch", "cancel"])
+                )
+                cancel_words = {
+                    str(w).strip().lower()
+                    for w in cancel_words_raw
+                    if isinstance(w, str) and w.strip()
+                }
+                if text in exit_words and text not in cancel_words:
+                    game.dialogue_system.end_dialogue()
+                    return
                 handle_disambiguation = True
             else:
-                exit_words = ["bye", "ende", "tschüss", "weg", "stop", "exit", "leave", "q"]
-                if any(w == text for w in exit_words):
+                if text in exit_words:
                     game.dialogue_system.end_dialogue()
                     return
 
@@ -187,17 +289,10 @@ class DialogueHandler:
                 chosen_topic_key, chosen_entry = routed
 
         if not chosen_entry and isinstance(npc.get("orders"), dict) and npc["orders"].get("enabled"):
-            from engine.handlers.orders import (
-                _DISMISS_VERBS,
-                _FOLLOW_VERBS,
-                _STAY_VERBS,
-                OrderHandler,
-            )
+            from engine.handlers.orders import OrderHandler
 
-            order_tokens = [
-                w.strip(".,!?;:") for w in text.split() if w.strip(".,!?;:")
-            ]
-            if any(tok in (_FOLLOW_VERBS | _STAY_VERBS | _DISMISS_VERBS) for tok in order_tokens):
+            order_tokens = DialogueHandler._extract_dialogue_order_tokens(npc, user_input)
+            if order_tokens:
                 with game.lock:
                     if game.dialogue_active and game.dialogue_partner is npc:
                         OrderHandler.handle(game, [npc[ATTR_NAME]] + order_tokens)

@@ -270,7 +270,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `alive` / `incapacitated` | `bool` | Runtime or state lifecycle flags (`True`/`False`). When `alive is False` or `incapacitated is True`, AI movement pauses, `talk`/`give`/`order` refuse interaction, and `alive: False` hides the NPC from room presence. |
 | `waypoints` | `list[str]` | Room IDs for `"guard"` patrol. |
 | `schedule` | `list[dict]` | Weighted activity zones & mandatory appointments (`rooms` / `target`, `start_time`/`end_time` in minutes OR `"from"`/`"to"` as `"HH:MM"` strings, `condition`, `stay_minutes`, `mandatory`, `priority`). |
-| `overrides` | `list[dict]` | Condition-triggered mandatory overrides (`condition`, `target`, `priority`, optional `concealed_name`) that take precedence over schedules and reactive AI. `concealed_name` masks the NPC's name in room movement broadcasts and hidden-spot sightlines while the override is active. |
+| `overrides` | `list[dict]` | Condition-triggered mandatory overrides (`condition`, `target`, `priority`, optional `concealed_name`) that take precedence over schedules and reactive AI. `concealed_name` masks the NPC's name in room movement broadcasts, room presence (`look`/room entry/GUI HUD), and hidden-spot sightlines (and omits the portrait in GUI snapshots) while the override is active. |
 | `remote_comms` | `bool` | If `True` (with `location: LOC_VOID`), NPC is reachable via `talk` from anywhere without appearing in physical room NPC lists. |
 | `personality` | `str` | English character description for LLM dialogue grounding. For onboard AIs/robots, phrase as a telemetry/operations interface (avoid phrasing that triggers `"As an AI..."` refusals). |
 | `img` | `str` | Portrait image key (must be a PNG with transparent background). |
@@ -644,7 +644,7 @@ python -m tools.validator --module deep_zero --export-chapters
    - `python -m tools.sim_viewer` — Inspect simulation state.
    - In-game debug command `oracle` (aliases: `orakel`, `hack`) — Displays current time, stability, active quests, pending timed events, NPC states/locations, and sabotage warnings.
    - Disambiguation cancel words can be customized via `vocabulary.system_commands.cancel` (default: `["stop"]`).
-3. **Add automated tests (`tests/test_engine.py`)**:
+3. **Add automated tests (`tests/test_module_<id>.py` / `tests/test_engine_core.py`)**:
    - Register the chapter in `test_chapters_validate_and_intro_is_loaded` and `validate_quest_state_graph`.
    - Add a deterministic end-to-end playthrough test using real player commands (`RuleBasedParser` / `ActionDispatcher`).
    - For multi-episode campaigns, add a chained integration test covering `export_transfer_state` / `apply_transfer_state`.

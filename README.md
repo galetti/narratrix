@@ -23,6 +23,26 @@ Die Laufzeitkonfiguration liegt in `data/config.json`. Dort werden Standardmodul
 (`default_module`), Auflösung, Parser und die optionale Verbindung zu einem lokalen
 OpenAI-kompatiblen LLM konfiguriert.
 
+### Terminal-Debug-Modus (Headless)
+
+Zum schnellen Testen und Durchspielen beliebiger Module ohne Pygame-Fenster existiert
+`tools/cli_debug.py` (alternativ `python main_gui.py --cli`):
+
+```bash
+# Interaktive Terminal-Sitzung (Debug-Befehle mit ':help')
+python -m tools.cli_debug --module maupiti
+
+# Skript-/Batch-Lauf mit automatischem Zustands-Diff pro Zug
+python -m tools.cli_debug --module maupiti --commands "gehe osten; rede mit Maguy; Wie kann ich helfen?" --diff
+
+# Strukturierte JSONL-Ausgabe pro Zug (z. B. für automatisierte Playtests)
+python -m tools.cli_debug --module deep_zero --commands "schaue; :state" --jsonl
+```
+
+Read-only-Inspektionsbefehle wie `:state`, `:room`, `:npcs`, `:topics`, `:quests`,
+`:events`, `:knowledge` und `:diff` sind immer aktiv; zustandsändernde Cheat-Befehle
+(`:tp`, `:give`, `:learn`, `:time`, `:npc`, `:chapter`) erfordern explizit `--cheats`.
+
 ## Architektur
 
 - `engine/game_state.py`: autoritativer, speicherbarer Weltzustand.

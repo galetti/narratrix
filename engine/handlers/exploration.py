@@ -86,7 +86,9 @@ class ExplorationHandler:
             
             # Eingeschränkter Blick in den Raum
             visible_npcs = [
-                game.ai.get_display_name(n) for n in game.npcs if n['location'] == game.location
+                game.ai.get_display_name(n)
+                for n in game.npcs
+                if n['location'] == game.location and n.get('alive') is not False
             ]
             if visible_npcs: 
                 game.log('character', Texts.HIDE_SEE_NPCS.format(', '.join(visible_npcs)))

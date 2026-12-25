@@ -186,8 +186,17 @@ class ActionDispatcher:
             filter_text = f"{verb} {' '.join(args)}".strip().lower()
         
         # NEU: Hole Abbruch-Wörter aus Config
-        cancel_words = game.config.get('vocabulary', {}).get('system_commands', {}).get('cancel', ["stop"])
-        
+        cancel_words_raw = (
+            game.config.get('vocabulary', {})
+            .get('system_commands', {})
+            .get('cancel', ["stop", "stopp", "abbrechen", "abbruch", "cancel"])
+        )
+        cancel_words = {
+            str(w).strip().lower()
+            for w in cancel_words_raw
+            if isinstance(w, str) and w.strip()
+        }
+
         if filter_text in cancel_words:
             game.log('info', Texts.DISAMBIGUATION_CANCELLED)
             game.disambiguation = None

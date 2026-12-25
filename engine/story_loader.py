@@ -413,4 +413,7 @@ class StoryLoader:
                 "in",
                 "aus",
             ],
+            "system_commands": {
+                "cancel": ["stop", "stopp", "abbrechen", "abbruch", "cancel", "vergiss es", "nein"],
+            },
         }
