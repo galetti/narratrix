@@ -1627,6 +1627,98 @@ class MaupitiModuleTests(unittest.TestCase):
             ActionDispatcher.dialogue_step(g, utterance)
             self.assertIsNone(bob.get("active_order"), f"Hijacked utterance: {utterance!r}")
 
+    def test_maupiti_dynamic_room_img_variants_and_assets(self) -> None:
+        loader = AssetLoader(self.maupiti_ep1["asset_dir"])
+        checked: set[str] = set()
+        for cfg in (self.maupiti_ep1, self.maupiti_ep2, self.maupiti_ep3):
+            for room in cfg["rooms"].values():
+                for variant in room.get("img_variants", []):
+                    img_key = variant["img"]
+                    if img_key in checked:
+                        continue
+                    path = loader._find_image_path(img_key)
+                    self.assertIsNotNone(path, f"Missing image asset for variant {img_key!r}")
+                    assert path is not None
+                    from PIL import Image
+
+                    with Image.open(path) as im:
+                        self.assertEqual(im.size, (256, 192), f"Bad size for {img_key}")
+                        self.assertEqual(im.mode, "RGB", f"Bad mode for {img_key}")
+                    checked.add(img_key)
+        self.assertGreaterEqual(len(checked), 9)
+
+        # Weather priority on in_front_of_maguys
+        g1 = GameState(copy.deepcopy(self.maupiti_ep1), silent=True)
+        g1.weather = "clear"
+        self.assertEqual(g1.get_room_img("in_front_of_maguys"), "maupiti_in_front_of_maguys")
+        g1.weather = "storm"
+        self.assertEqual(g1.get_room_img("in_front_of_maguys"), "maupiti_in_front_of_maguys_storm")
+
+        # Low tide beats night on pond
+        g2 = GameState(copy.deepcopy(self.maupiti_ep2), silent=True)
+        g2.config["meta"]["clock_start_minutes"] = 22 * 60
+        self.assertEqual(g2.get_room_img("pond"), "maupiti_pond_night")
+        self.assertEqual(g2.get_room_img("saloon"), "maupiti_saloon_night")
+        g2.add_knowledge("ep2_low_tide_active")
+        self.assertEqual(g2.get_room_img("pond"), "maupiti_pond_low_tide")
+
+        # EP3 pirate cave open & parlor assembled
+        g3 = GameState(copy.deepcopy(self.maupiti_ep3), silent=True)
+        g3.config["meta"]["clock_start_minutes"] = 10 * 60
+        self.assertEqual(g3.get_room_img("pirate_cave"), "maupiti_pirate_cave")
+        g3.add_knowledge("ep3_pirate_cache_opened")
+        self.assertEqual(g3.get_room_img("pirate_cave"), "maupiti_pirate_cave_open")
+        self.assertEqual(g3.get_room_img("saloon"), "maupiti_saloon")
+        g3.add_knowledge("ep3_parlor_assembled")
+        self.assertEqual(g3.get_room_img("saloon"), "maupiti_saloon_night")
+
+    def test_maupiti_ep1_playtest_regression_fixes(self) -> None:
+        g = GameState(copy.deepcopy(self.maupiti_ep1))
+        p = RuleBasedParser(g)
+
+        # 1. Generic "schlüssel" right after Maguy's briefing must NOT trigger locked-bookshelf refusal
+        g.location = "saloon"
+        maguy = next(n for n in g.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        g.add_knowledge("ep1_maguy_briefed")
+        g.dialogue_system.start_dialogue(maguy)
+        ActionDispatcher.dialogue_step(g, "schlüssel")
+        self.assertNotIn("ep1_maguy_bookshelf_refused", g.knowledge)
+        ActionDispatcher.dialogue_step(g, "tschüss")
+
+        # 2. saloon_piano locked message must not spoil the hidden resonance compartment
+        g.logs.clear()
+        p.parse("öffne klavier")
+        self.assertFalse(any("Resonanzfach" in e["text"] for e in g.logs))
+
+        # 3. Unlocked closed container shows [GESCHLOSSEN], locked shows [VERSCHLOSSEN]
+        g.location = "jerome_cabin"
+        g.logs.clear()
+        ExplorationHandler.look(g, [])
+        look_text = " ".join(e["text"] for e in g.logs)
+        self.assertIn("[GESCHLOSSEN]", look_text)
+        g.objects["jerome_cupboard"]["is_locked"] = True
+        g.logs.clear()
+        ExplorationHandler.look(g, [])
+        look_locked = " ".join(e["text"] for e in g.logs)
+        self.assertIn("[VERSCHLOSSEN]", look_locked)
+
+        # 4. Invalid known direction uses localized German name
+        g.location = "anita_room"
+        g.logs.clear()
+        p.parse("südost")
+        self.assertTrue(any("Südost" in e["text"] for e in g.logs))
+        self.assertFalse(any("southeast" in e["text"] for e in g.logs))
+
+        # 5. Examining jewel_box then taking it does NOT fire ep1_found_jewel_box redundantly
+        g.location = "marie_room"
+        g.objects["marie_aquarium"]["is_open"] = True
+        p.parse("untersuche schmuckkästchen")
+        self.assertIn("ep1_clue_jewel_box", g.knowledge)
+        g.logs.clear()
+        p.parse("nimm schmuckkästchen")
+        self.assertFalse(any("Hinweis gesichert: Hinter dem Aquarium" in e["text"] for e in g.logs))
+
 
 
 if __name__ == "__main__":

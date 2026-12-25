@@ -183,6 +183,13 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "in_front_of_maguys",
         "name": "Vor Maguys Haus",
         "img": "maupiti_in_front_of_maguys",
+        "img_variants": [
+            {
+                "condition": {"type": "weather", "values": ["storm", "cyclone"]},
+                "img": "maupiti_in_front_of_maguys_storm",
+                "priority": 20,
+            },
+        ],
         "outdoor": True,
         "desc": (
             "Ein weiß getünchtes Kolonialhaus mit weitläufiger Veranda, umgeben von Palmen. "
@@ -215,6 +222,13 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "saloon",
         "name": "Salon bei Maguy",
         "img": "maupiti_saloon",
+        "img_variants": [
+            {
+                "condition": {"type": "time_of_day", "phase": "dark"},
+                "img": "maupiti_saloon_night",
+                "priority": 10,
+            },
+        ],
         "desc": (
             "Das Herz des Gästehauses: polierte Holzdielen, ein altes {saloon_piano} mit einem Wandnetz "
             "und eine große {saloon_plant} in der Ecke. Türen führen in die Küche sowie in die Zimmer von "
@@ -360,6 +374,13 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "garden",
         "name": "Garten",
         "img": "maupiti_garden",
+        "img_variants": [
+            {
+                "condition": {"type": "time_of_day", "phase": "dark"},
+                "img": "maupiti_garden_night",
+                "priority": 10,
+            },
+        ],
         "outdoor": True,
         "desc": (
             "Üppige tropische Pflanzen säumen einen gepflasterten Weg mit einer losen Steinplatte und einem großen Blumentopf. "
@@ -392,6 +413,13 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "north_beach",
         "name": "Nordstrand",
         "img": "maupiti_north_beach",
+        "img_variants": [
+            {
+                "condition": {"type": "time_of_day", "phase": "dark"},
+                "img": "maupiti_north_beach_night",
+                "priority": 10,
+            },
+        ],
         "outdoor": True,
         "desc": (
             "Weißer Korallensand und schroffe Felsen, an denen die Brandung schäumt. "
@@ -418,6 +446,13 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Südstrand",
         "outdoor": True,
         "img": "maupiti_south_beach",
+        "img_variants": [
+            {
+                "condition": {"type": "time_of_day", "phase": "dark"},
+                "img": "maupiti_south_beach_night",
+                "priority": 10,
+            },
+        ],
         "desc": (
             "Ein einsamer Küstenabschnitt voller Treibholz und alter Palmstümpfe. Der Wind streicht über die Dünen. "
             "Im Westen liegt Maguys Garten, im Norden der Nordstrand."
@@ -443,6 +478,13 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Vor Justes Hütte",
         "outdoor": True,
         "img": "maupiti_in_front_of_justes",
+        "img_variants": [
+            {
+                "condition": {"type": "time_of_day", "phase": "dark"},
+                "img": "maupiti_in_front_of_justes_night",
+                "priority": 10,
+            },
+        ],
         "desc": (
             "Eine schlichte Fischerhütte aus Palmwedeln und Treibholz mit einer einfachen Holztür ({juste_hut_door}). "
             "Neben dem Eingang steht eine alte Holzkiste. Im Osten liegt Maguys Haus, im Nordwesten der Gezeitenteich."
@@ -483,6 +525,24 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Gezeitenteich",
         "outdoor": True,
         "img": "maupiti_pond",
+        "img_variants": [
+            {
+                "condition": {
+                    "type": "any",
+                    "conditions": [
+                        {"type": "knowledge", "value": "ep2_low_tide_active"},
+                        {"type": "knowledge", "value": "ep3_low_tide_walassou"},
+                    ],
+                },
+                "img": "maupiti_pond_low_tide",
+                "priority": 20,
+            },
+            {
+                "condition": {"type": "time_of_day", "phase": "dark"},
+                "img": "maupiti_pond_night",
+                "priority": 10,
+            },
+        ],
         "desc": (
             "Eine felsige Lagune zwischen den Mangroven. Das Wasser ({pond_water}) steigt und fällt im Takt der Gezeiten. "
             "Südöstlich liegt Justes Hütte, westlich führt ein Pfad zum alten Brunnen."

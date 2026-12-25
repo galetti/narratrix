@@ -26,7 +26,10 @@ from engine.schema import LogEntry, NPCData
 from engine.story_loader import StoryLoader
 from engine.ui.config import load_system_config
 
-_MARKUP_RE = re.compile(r"<[^>]+>")
+_MARKUP_RE = re.compile(
+    r"</?(?:alert|alarm|success|accent|info|cmd|user|char|story|yellow|red|blue|header)>",
+    re.IGNORECASE,
+)
 
 _ANSI_RESET = "\033[0m"
 _ANSI_DIM = "\033[2m"
@@ -361,6 +364,7 @@ class TerminalDebugSession:
         allow_cheats: bool = False,
         load_path: str | None = None,
         initial_look: bool = True,
+        seed: int | None = None,
     ) -> None:
         self.sys_config: dict[str, dict[str, Any]] = load_system_config()
         self.parser_mode_pref: str = parser_mode.lower()
@@ -369,6 +373,7 @@ class TerminalDebugSession:
         self.llm_model_override: str | None = llm_model
         self.show_diff: bool = show_diff
         self.allow_cheats: bool = allow_cheats
+        self.seed: int | None = seed
         self.turn_counter: int = 0
         self.startup_notices: list[str] = []
         self.parser_label: str = "rule"
@@ -452,6 +457,8 @@ class TerminalDebugSession:
         new_config["llm_providers"] = sys_section.get("llm_providers")
 
         self.game = GameState(new_config, transfer_state=transfer_state)
+        if self.seed is not None:
+            self.game.rng.seed(self.seed)
         self.current_chapter = resolved
         self.parser = self._build_parser(self.game)
         self._log_cursor = 0
@@ -1145,6 +1152,12 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Batch-/Skriptlauf auch bei regulären Error-Logs mit Exit-Code 1 beenden",
     )
     parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="RNG-Seed für deterministische NPC-Routen/Läufe",
+    )
+    parser.add_argument(
         "--no-venv",
         action="store_true",
         help="Überspringt automatische .venv-Prüfung bei Weiterleitung aus main_gui.py",
@@ -1170,6 +1183,7 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--no-color",
         "--stop-on-error",
         "--fail-on-error-log",
+        "--seed",
         "--no-venv",
         "--help",
         "-h",
@@ -1230,6 +1244,7 @@ def main(
             allow_cheats=bool(args.cheats),
             load_path=args.load,
             initial_look=True,
+            seed=args.seed,
         )
     except Exception as exc:  # noqa: BLE001 - Clean CLI failure exit
         err_msg = f"Startfehler: {exc}"

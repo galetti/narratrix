@@ -439,8 +439,8 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "is_locked": True,
         "persist_across_chapters": True,
         "locked_msg": (
-            "Die Frontblende des Klaviers klemmt fest – ohne ein flaches Hebelwerkzeug "
-            "kommst du nicht an das verborgene Resonanzfach."
+            "Die Frontblende des Klaviers klemmt fest – mit bloßen Händen "
+            "bekommst du das alte Holz nicht auf."
         ),
         "playable": True,
         "play_text": (

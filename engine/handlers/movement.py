@@ -164,7 +164,7 @@ class MovementHandler:
                 game.log('error', Texts.MOVE_NO_WAY.format(target=target_dir))
         else:
             if is_known_direction:
-                game.log('error', Texts.MOVE_NO_WAY.format(target=target_dir))
+                game.log('error', Texts.MOVE_NO_WAY.format(target=Texts.direction_name(target_dir)))
                 return
             try:
                 climb_candidate = Resolver.resolve_target(

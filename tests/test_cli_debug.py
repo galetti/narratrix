@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from tools.cli_debug import TerminalDebugSession, main as cli_main
+from tools.cli_debug import TerminalDebugSession, main as cli_main, strip_markup
 
 
 class TestTerminalDebugMode(unittest.TestCase):
@@ -217,6 +217,20 @@ class TestTerminalDebugMode(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertIn("chapter: data.modules.deep_zero", pipe_out.getvalue())
+
+    def test_strip_markup_preserves_placeholders_and_seed_determinism(self) -> None:
+        self.assertEqual(
+            strip_markup("lege Beweise mit 'zeige <gegenstand>' vor <alert>Achtung</alert>"),
+            "lege Beweise mit 'zeige <gegenstand>' vor Achtung",
+        )
+        s1 = TerminalDebugSession(module_id="maupiti", parser_mode="rule", seed=42)
+        s2 = TerminalDebugSession(module_id="maupiti", parser_mode="rule", seed=42)
+        for cmd in ("gehe osten", "gehe norden", "gehe norden", "gehe norden", "gehe westen"):
+            s1.execute(cmd)
+            s2.execute(cmd)
+        pos1 = {n["id"]: n["location"] for n in s1.game.npcs}
+        pos2 = {n["id"]: n["location"] for n in s2.game.npcs}
+        self.assertEqual(pos1, pos2)
 
 
 if __name__ == "__main__":

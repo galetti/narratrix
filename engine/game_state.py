@@ -313,7 +313,14 @@ class GameState:
                 elif obj.get("state") == STATE_BROKEN:
                     display += Texts.STATE_TAG_BROKEN
                 elif obj.get("type") == "container" and not obj.get("hide_container_tag"):
-                    display += Texts.STATE_TAG_OPEN if obj.get("is_open") else Texts.STATE_TAG_CLOSED
+                    if obj.get("is_open"):
+                        display += Texts.STATE_TAG_OPEN
+                    else:
+                        display += (
+                            Texts.STATE_TAG_LOCKED
+                            if obj.get("is_locked")
+                            else Texts.STATE_TAG_CLOSED
+                        )
                 return display
             target_room = self.rooms.get(key)
             return target_room[ATTR_NAME] if target_room else f"ERROR:{key}"

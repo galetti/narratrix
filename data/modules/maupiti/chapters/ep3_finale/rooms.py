@@ -6,6 +6,19 @@ from engine.schema import RoomData
 ROOMS: dict[str, RoomData] = {
     "saloon": {
         **COMMON_ROOMS["saloon"],
+        "img_variants": [
+            {
+                "condition": {
+                    "type": "any",
+                    "conditions": [
+                        {"type": "time_of_day", "phase": "dark"},
+                        {"type": "knowledge", "value": "ep3_parlor_assembled"},
+                    ],
+                },
+                "img": "maupiti_saloon_night",
+                "priority": 10,
+            },
+        ],
         "desc": (
             "Das Herz des Gästehauses: polierte Holzdielen, ein altes {saloon_piano} mit einem Wandnetz "
             "und eine große {saloon_plant} in der Ecke. Im Süden führt die schwere {saloon_front_door} "
@@ -53,6 +66,13 @@ ROOMS: dict[str, RoomData] = {
     },
     "pirate_cave": {
         **COMMON_ROOMS["pirate_cave"],
+        "img_variants": [
+            {
+                "condition": {"type": "knowledge", "value": "ep3_pirate_cache_opened"},
+                "img": "maupiti_pirate_cave_open",
+                "priority": 20,
+            },
+        ],
         "desc": (
             "Eine uralte Tropfsteinhöhle mit verwitterten Reliefs ({pirate_reliefs}), einer steinernen Waage "
             "({pirate_scale}), einem eingelassenen Piratenversteck ({pirate_cache}) und einer riesigen "

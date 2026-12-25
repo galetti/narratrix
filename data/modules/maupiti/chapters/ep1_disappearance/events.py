@@ -300,7 +300,13 @@ EVENTS: list[EventData] = [
     {
         "id": "ep1_found_jewel_box",
         "trigger": "condition",
-        "condition": {"type": "inventory", "item": "jewel_box"},
+        "condition": {
+            "type": "all",
+            "conditions": [
+                {"type": "inventory", "item": "jewel_box"},
+                {"type": "knowledge", "value": "ep1_clue_jewel_box", "not": True},
+            ],
+        },
         "message": (
             "Hinweis gesichert: Hinter dem Aquarium verbirgt sich ein geschlossenes Schmuckkästchen."
         ),

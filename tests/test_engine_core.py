@@ -438,13 +438,13 @@ class EngineCoreTests(unittest.TestCase):
         start_idx = len(maupiti_game.logs)
         parser.parse("n")
         logs_after_parse = [e["text"] for e in maupiti_game.logs[start_idx:]]
-        self.assertIn(Texts.MOVE_NO_WAY.format(target="north"), logs_after_parse)
+        self.assertIn(Texts.MOVE_NO_WAY.format(target="Norden"), logs_after_parse)
         self.assertIsNone(maupiti_game.disambiguation)
 
         start_idx = len(maupiti_game.logs)
         ActionDispatcher.dispatch(maupiti_game, "n", [])
         logs_after_dispatch = [e["text"] for e in maupiti_game.logs[start_idx:]]
-        self.assertIn(Texts.MOVE_NO_WAY.format(target="north"), logs_after_dispatch)
+        self.assertIn(Texts.MOVE_NO_WAY.format(target="Norden"), logs_after_dispatch)
         self.assertIsNone(maupiti_game.disambiguation)
 
         # 2. Known direction without exit must not fall back to climbing a matching object
@@ -466,7 +466,7 @@ class EngineCoreTests(unittest.TestCase):
         start_idx = len(game.logs)
         ActionDispatcher.dispatch(game, "n", [])
         logs_after_n = [e["text"] for e in game.logs[start_idx:]]
-        self.assertIn(Texts.MOVE_NO_WAY.format(target="north"), logs_after_n)
+        self.assertIn(Texts.MOVE_NO_WAY.format(target="Norden"), logs_after_n)
         self.assertEqual(game.elevation, 0)
         self.assertIsNone(game.disambiguation)
 
@@ -1397,9 +1397,10 @@ class EffectAndHardeningTests(unittest.TestCase):
             }
         )
         g = GameState(cfg, silent=True)
-        # hide_container_tag omits [VERSCHLOSSEN] from room description
+        # hide_container_tag omits [GESCHLOSSEN]/[VERSCHLOSSEN] from room description
         initial_desc = g.render_room_desc("dock")
         self.assertIn("Ein ruhiger Pier mit Spind.", initial_desc)
+        self.assertNotIn("[GESCHLOSSEN]", initial_desc)
         self.assertNotIn("[VERSCHLOSSEN]", initial_desc)
         self.assertEqual(g.get_room_img("dock"), "dock_clear")
 

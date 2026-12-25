@@ -289,7 +289,12 @@ class GameGUI:
             clean_lines: list[str] = []
             for entry in self.game.get_logs():
                 entry_type = entry.get("type", "")
-                text = re.sub(r"<[^>]+>", "", str(entry.get("text", "")))
+                text = re.sub(
+                    r"</?(?:alert|alarm|success|accent|info|cmd|user|char|story|yellow|red|blue|header)>",
+                    "",
+                    str(entry.get("text", "")),
+                    flags=re.IGNORECASE,
+                )
                 if entry_type == "user":
                     clean_lines.append(text if text.startswith("> ") else f"> {text}")
                 elif entry_type in ("story", "info", "location", "success", "event", "alarm", "character", "error"):

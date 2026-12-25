@@ -123,7 +123,17 @@ NPCS: list[NPCData] = [
                 "ask_bookshelf_early": {
                     "label": "Nach Maries abgeschlossenem Bücherschrank fragen",
                     "intent": "Ask Maguy about the locked bookshelf in Marie's room.",
-                    "keywords": ["buecherschrank", "bücherschrank", "schrank", "buecher", "bücher", "schluessel", "schlüssel"],
+                    "keywords": [
+                        "buecherschrank",
+                        "bücherschrank",
+                        "schrank",
+                        "buecher",
+                        "bücher",
+                        "schrankschluessel",
+                        "schrankschlüssel",
+                        "buecherschrank schluessel",
+                        "bücherschrank schlüssel",
+                    ],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -775,7 +785,7 @@ NPCS: list[NPCData] = [
                 "greeting": (
                     "Jérôme! Gut, dass ich Sie treffe. Auf der Insel herrscht Aufruhr – "
                     "Marie ist seit gestern Abend verschwunden! Sie sind doch Privatdetektiv – "
-                    "bitte gehen Sie zu Maguy ins Gästehaus!"
+                    "bitte sprechen Sie sofort mit Maguy!"
                 ),
                 "default": "Wir müssen die Entführer finden, bevor das Unwetter wieder losbricht.",
                 "caught_stealing": {
@@ -821,7 +831,7 @@ NPCS: list[NPCData] = [
                     "text": (
                         "Marie ist meine Geliebte – sie wohnt bei Maguy im Gästehaus. "
                         "Gestern Abend habe ich einen Erpresserbrief bekommen, und heute Morgen ist ihr Zimmer leer! "
-                        "Gehen Sie in den Salon zu Maguy, sie kann Ihnen alles zeigen."
+                        "Sprechen Sie im Salon mit Maguy, sie kann Ihnen alles zeigen."
                     ),
                     "effect": {"type": "learn", "fact": "ep1_bob_told_disappearance"},
                 },

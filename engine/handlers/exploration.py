@@ -153,8 +153,11 @@ class ExplorationHandler:
 
                 # Geschlossene Nicht-Tür-Container anzeigen
                 elif obj.get('type') == TYPE_CONTAINER:
+                    state_tag = (
+                        Texts.STATE_TAG_LOCKED if obj.get('is_locked') else Texts.STATE_TAG_CLOSED
+                    )
                     visible_objs.append(
-                        CommonHandler.format_with_elevation(game, obj) + Texts.STATE_TAG_CLOSED
+                        CommonHandler.format_with_elevation(game, obj) + state_tag
                     )
 
                 # Normale Items & Fixtures
