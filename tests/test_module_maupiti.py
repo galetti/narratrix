@@ -525,6 +525,8 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertEqual(game.objects["bamboo_log"]["location"], "inventory")
         self.assertEqual(game.objects["opium_pipe"]["location"], "inventory")
 
+        game.objects["storm_lantern"]["location"] = "inventory"
+        game.objects["storm_lantern"]["lit"] = True
         game.location = "bamboo_hold"
         parser.parse("nimm patronenhülse")
         self.assertEqual(game.objects["bullet"]["location"], "inventory")
@@ -1106,6 +1108,8 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertEqual(g.objects["strongbox"]["location"], "pond")
 
         # 4. Pirate cave unlock + scale puzzle (3 skulls = 2.0 kg -> opens pirate_cache)
+        g.objects["storm_lantern"]["location"] = "inventory"
+        g.objects["storm_lantern"]["lit"] = True
         g.objects["pirate_cave_key"]["location"] = "inventory"
         g.location = "in_the_well"
         p.parse("öffne steintor")
@@ -1145,7 +1149,8 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertIn("ep3_lucie_body_inspected", g.knowledge)
         self.assertIn("ep3_lucie_identified", g.knowledge)
 
-        # 6. 19:30 storm gathering -> all 8 living NPCs converge on saloon via overrides
+        # 6. 19:30 storm gathering -> all 8 living NPCs converge on saloon via overrides -> storm blackout
+        g.objects["storm_lantern"]["lit"] = False
         g.time = (19 * 60 + 35) - 420
         g.location = "saloon"
         g.tick(1)
@@ -1166,10 +1171,14 @@ class MaupitiModuleTests(unittest.TestCase):
 
         self.assertIn("ep3_parlor_assembled", g.knowledge)
         self.assertTrue(g.objects["saloon_front_door"].get("is_locked"))
+        self.assertTrue(g.is_room_dark("saloon"))
+        self.assertFalse(g.objects["saloon_lamp"].get("lit"))
 
-        # Storm door blocks leaving saloon during the closing plea
+        # Storm door blocks leaving saloon; relight table lamp for closing plea
         p.parse("gehe süden")
         self.assertEqual(g.location, "saloon")
+        p.parse("schalte petroleumlampe ein")
+        self.assertFalse(g.is_room_dark("saloon"))
 
         # 7. Agatha Christie closing plea (6/6 correct) with Maguy
         p.parse("rede mit maguy")
@@ -1322,6 +1331,8 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertTrue(any("Waffenlieferungen über Maupiti" in e["text"] for e in g.logs))
 
         # Pirate scale with only 2 skulls must NOT open pirate_cache
+        g.objects["storm_lantern"]["location"] = "inventory"
+        g.objects["storm_lantern"]["lit"] = True
         g.objects["pirate_skull_1"]["location"] = "inventory"
         g.objects["pirate_skull_2"]["location"] = "inventory"
         g.location = "pirate_cave"
@@ -1743,6 +1754,60 @@ class MaupitiModuleTests(unittest.TestCase):
         RuleBasedParser(g2).parse("schaue leiche")
         self.assertIn("ep2_juste_murdered", g2.knowledge)
 
+    def test_maupiti_paket1_lighting_darkness_lantern_and_blackout(self) -> None:
+        # 1. EP1: Dark interior rooms, portable storm_lantern + fuel + kerosene refill, maguy_lamp dual use
+        g1 = GameState(copy.deepcopy(self.maupiti_ep1), silent=False)
+        p1 = RuleBasedParser(g1)
+        self.assertTrue(g1.is_room_dark("bamboo_hold"))
+        self.assertTrue(g1.is_room_dark("in_the_well"))
+        self.assertTrue(g1.is_room_dark("pirate_cave"))
+
+        g1.location = "bamboo_hold"
+        p1.parse("nimm patronenhülse")
+        self.assertEqual(g1.objects["bullet"]["location"], "bamboo_hold")
+
+        g1.location = "jerome_cabin"
+        p1.parse("nimm sturmlaterne")
+        p1.parse("schalte sturmlaterne ein")
+        self.assertEqual(g1.objects["storm_lantern"]["location"], "inventory")
+        self.assertTrue(g1.objects["storm_lantern"]["lit"])
+        g1.tick(10)
+        self.assertEqual(g1.objects["storm_lantern"]["fuel"], 109)
+
+        g1.location = "bamboo_hold"
+        self.assertFalse(g1.is_room_dark("bamboo_hold"))
+        p1.parse("nimm patronenhülse")
+        self.assertEqual(g1.objects["bullet"]["location"], "inventory")
+
+        # Refill storm lantern with kerosene can from kitchen cupboard
+        g1.location = "kitchen"
+        p1.parse("nimm petroleumkanne")
+        p1.parse("benutze petroleumkanne mit sturmlaterne")
+        self.assertEqual(g1.objects["storm_lantern"]["fuel"], 120)
+        self.assertFalse(g1.objects["storm_lantern"]["lit"])
+
+        # maguy_lamp works both as light source and container for pirate_cave_key
+        g1.location = "maguy_room"
+        self.assertTrue(g1.objects["maguy_lamp"]["lit"])
+        p1.parse("schalte messinglampe aus")
+        self.assertFalse(g1.objects["maguy_lamp"]["lit"])
+        p1.parse("öffne messinglampe")
+        p1.parse("nimm eisenschlüssel")
+        self.assertEqual(g1.objects["pirate_cave_key"]["location"], "inventory")
+
+        # 2. EP2: outdoor_dark_at_night darkens outdoor trails at 19:30, but pier & in_front_of_maguys stay lit
+        transfer = g1.export_transfer_state()
+        g2 = GameState(copy.deepcopy(self.maupiti_ep2), silent=True, transfer_state=transfer)
+        self.assertEqual(g2.objects["storm_lantern"]["location"], "inventory")
+        self.assertFalse(g2.is_room_dark("pier"))
+        self.assertFalse(g2.is_room_dark("in_front_of_maguys"))
+        for dark_outdoor in ("garden", "north_beach", "south_beach", "in_front_of_justes", "pond", "well"):
+            self.assertTrue(g2.is_room_dark(dark_outdoor), f"{dark_outdoor} should be dark at night")
+
+        # Carrying lit storm_lantern illuminates dark outdoor locations when player is there
+        RuleBasedParser(g2).parse("schalte sturmlaterne ein")
+        g2.location = "well"
+        self.assertFalse(g2.is_room_dark("well"))
 
 
 if __name__ == "__main__":

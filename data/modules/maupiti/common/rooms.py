@@ -81,7 +81,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "img": "maupiti_jerome_cabin",
         "desc": (
             "Deine bescheidene Passagierkabine auf der Brisban. "
-            "Neben der Koje stehen ein {jerome_dresser} und ein kleiner {jerome_cupboard}."
+            "Neben der Koje stehen ein {jerome_dresser}, ein kleiner {jerome_cupboard} und eine robuste {storm_lantern}."
         ),
         "exits": {"east": "corridor"},
         "acoustics": {"corridor": 0.4},
@@ -173,6 +173,11 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "bamboo_hold",
         "name": "Laderaum der Bamboo",
         "img": "maupiti_bamboo_hold",
+        "dark": True,
+        "dark_desc": (
+            "Unter Deck der Bamboo herrscht pechschwarze Finsternis. Ohne eine leuchtende Laterne "
+            "tastest du dich zwischen klammen Planken und schweren Kisten nur blind voran."
+        ),
         "desc": (
             "Halbdunkel zwischen feuchten Holzkisten und Dieselgeruch. Der Rumpf der Bamboo hat im Sturm sichtlich gelitten."
         ),
@@ -230,8 +235,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
             },
         ],
         "desc": (
-            "Das Herz des Gästehauses: polierte Holzdielen, ein altes {saloon_piano} mit einem Wandnetz "
-            "und eine große {saloon_plant} in der Ecke. Türen führen in die Küche sowie in die Zimmer von "
+            "Das Herz des Gästehauses: polierte Holzdielen, ein altes {saloon_piano} mit einem Wandnetz, "
+            "eine große {saloon_plant} in der Ecke und auf dem Tisch eine bauchige {saloon_lamp}. Türen führen in die Küche sowie in die Zimmer von "
             "Maguy ({maguy_door}), Marie ({marie_door}), Anita ({anita_door}), Sue ({sue_door}) und Lucie ({lucie_door})."
         ),
         "desc_addons": [
@@ -382,6 +387,10 @@ COMMON_ROOMS: dict[str, RoomData] = {
             },
         ],
         "outdoor": True,
+        "dark_desc": (
+            "Schwere Dunkelheit liegt über Maguys Garten; dichte Palmenwedel und Büsche verschlingen fast jedes Licht, "
+            "sodass du ohne eigene Laterne kaum einen Schritt weit siehst."
+        ),
         "desc": (
             "Üppige tropische Pflanzen säumen einen gepflasterten Weg mit einer losen Steinplatte und einem großen Blumentopf. "
             "Im Westen liegt der Pier, im Nordwesten Maguys Veranda, während Küstenpfade nach Nordosten zum Nordstrand und nach Osten zum Südstrand führen."
@@ -421,6 +430,10 @@ COMMON_ROOMS: dict[str, RoomData] = {
             },
         ],
         "outdoor": True,
+        "dark_desc": (
+            "Rabenschwarze Nacht liegt über dem Nordstrand. Nur das dumpfe Donnern der Brandung verrät dir, "
+            "wo das Wasser gegen die Felsen schlägt."
+        ),
         "desc": (
             "Weißer Korallensand und schroffe Felsen, an denen die Brandung schäumt. "
             "Im flachen Wasser liegen Justes ausgelegte Fischernetze. Nach Südwesten geht es in Maguys Garten, nach Süden zum Südstrand."
@@ -446,6 +459,9 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Südstrand",
         "outdoor": True,
         "img": "maupiti_south_beach",
+        "dark_desc": (
+            "In der nächtlichen Finsternis verschwimmen Dünen, Strand und Meer zu einer undurchdringlichen Schattenwand."
+        ),
         "img_variants": [
             {
                 "condition": {"type": "time_of_day", "phase": "dark"},
@@ -478,6 +494,9 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Vor Justes Hütte",
         "outdoor": True,
         "img": "maupiti_in_front_of_justes",
+        "dark_desc": (
+            "Vor Justes abgelegener Hütte hüllt dichte Tropennacht die Palmwedel und Mangroven in völlige Dunkelheit."
+        ),
         "img_variants": [
             {
                 "condition": {"type": "time_of_day", "phase": "dark"},
@@ -525,6 +544,10 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Gezeitenteich",
         "outdoor": True,
         "img": "maupiti_pond",
+        "dark_desc": (
+            "Die Mangroven rund um den Gezeitenteich schließen jedes Sternenlicht aus; "
+            "unter dir gluckst nur unsichtbares Wasser im Schlick."
+        ),
         "img_variants": [
             {
                 "condition": {
@@ -574,6 +597,10 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "name": "Alter Brunnen",
         "outdoor": True,
         "img": "maupiti_well",
+        "dark_desc": (
+            "Auf der einsamen Brunnenlichtung ist es stockfinster; der gemauerte Schacht zu deinen Füßen "
+            "gähnt wie ein schwarzer Abgrund."
+        ),
         "desc": (
             "Ein moosbewachsener Steinbrunnen auf einer Lichtung. Ein dunkler {well_shaft} führt tief in den Fels hinab. "
             "Im Osten führt der Pfad zurück zum Gezeitenteich."
@@ -602,6 +629,11 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "in_the_well",
         "name": "Im Brunnen",
         "img": "maupiti_in_the_well",
+        "dark": True,
+        "dark_desc": (
+            "Tief unten im Brunnenschacht dringt kein Funken Tageslicht durch die feuchte Enge. "
+            "Du hörst nur das Tropfen von Wasser auf Stein."
+        ),
         "desc": (
             "Feuchte Steinwände umschließen ein klares Wasserbecken am Fuß des Schachts. "
             "Im Norden führt ein versteinerter Durchgang ({pirate_cave_door}) weiter in die Tiefe."
@@ -616,6 +648,11 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "id": "pirate_cave",
         "name": "Piratenhöhle",
         "img": "maupiti_pirate_cave",
+        "dark": True,
+        "dark_desc": (
+            "Die unterirdische Piratenhöhle liegt in völliger Finsternis; ohne Licht erkennst du weder die "
+            "Felsreliefs noch den Boden vor deinen Füßen."
+        ),
         "desc": (
             "Eine uralte Tropfsteinhöhle mit verwitterten Reliefs und einer riesigen {pirate_vase} in der Ecke."
         ),

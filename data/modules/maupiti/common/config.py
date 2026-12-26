@@ -13,7 +13,20 @@ COMMON_CONFIG: GameConfigData = {
     "matrix": COMMON_MATRIX,
     "events": COMMON_EVENTS,
     "quests": {},
-    "combinations": [],
+    "combinations": [
+        {
+            "id": "refill_storm_lantern",
+            "verb": "use",
+            "items": ["storm_lantern", "kerosene_can"],
+            "message": (
+                "Du schraubst den Tankdeckel der Sturmlaterne auf und füllst klares Petroleum aus der Kanne nach. "
+                "Der Tank ist wieder randvoll."
+            ),
+            "effects": [
+                {"type": "set_light", "target": "storm_lantern", "value": False, "fuel": 120},
+            ],
+        },
+    ],
     "knowledge_notes": {
         "ep1_bob_told_disappearance": "Bob berichtete von Maries Verschwinden; Maguy im Salon weiß mehr.",
         "ep1_maguy_briefed": "Maguy hat dir den Zugang zu Maries Zimmer geöffnet und bittet um Diskretion.",

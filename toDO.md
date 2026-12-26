@@ -49,6 +49,28 @@
 
 ---
 
+## Maupiti: Story- & System-Integration (Lighting, ConnectionSystem & Stealth)
+
+### Paket 1 — Licht & Dunkelheit (Quick Win)
+- [x] **Dunkle Untergrund- & Laderäume (`dark: True` + `dark_desc`):** `in_the_well`, `pirate_cave`, `bamboo_hold` (sowie optional `machine_room`) dunkel schalten, damit Brunnenschacht und `pirate_scale`-Rätsel echte Lichtquellen erfordern.
+- [x] **Tragbare Sturmlaterne & `maguy_lamp`:** Tragbare Laterne in `jerome_cabin` oder `saloon` (`light_source: True`, `fuel`/`max_fuel`/`fuel_warn_at`) für das Nacht-Stealth-Dilemma; `maguy_lamp` in `maguy_room` zusätzlich als schaltbare Raumlampe (`light_source: True`, `lit: True`) bei Erhalt des `pirate_cave_key`-Container-Verstecks.
+- [x] **Nachtdunkelheit in `ep2_night` & Sturm-Blackout in `ep3_finale`:** In `ep2_night` `settings.outdoor_dark_at_night = True` aktivieren (beleuchtete Außenpunkte wie `pier`/`in_front_of_maguys` gezielt via `dark: False` ausnehmen); in `ep3_parlor_lockdown` optionalen Sturm-Stromausfall (`set_room_dark`) vor dem Abschlussplädoyer prüfen.
+
+### Paket 2 — Multi-Channel `ConnectionSystem` & *Bamboo*-Türen
+- [ ] **Fenster zu Detektiv-Portalen (`connects_to`) ausbauen:**
+  - `marie_window` (`marie_room` ↔ `garden`, bereits eingeschlagen): `two_way: True`, `sight: "clear"`, `acoustic_open: 0.9` (optional `pass_items: True`).
+  - `kitchen_window` (`kitchen` ↔ `in_front_of_maguys`): `transparent: True`, `sight: "clear"` zur Veranda-Überwachung (`ep1`-Annäherung, `ep2`-Anitas Gang zum Brunnen).
+  - Fenster in `sue_room` (`sue_room` ↔ `garden`, `openable: True`): Spähen und Lauschen beim nächtlichen Treffen von Anton & Sue (`ep2_night`).
+- [ ] **Kabinentüren & Bullauge auf der *Bamboo* nachrüsten:** Fehlende `linked_exit`-Türen für alle 6 Kabinen (`jerome_cabin`, `bob_cabin`, `anton_cabin`, `bruce_cabin`, `roy_cabin`, `chris_cabin`) ergänzen (inkl. Sicht-/Akustikdämpfung) sowie ein `sight: "peek"`-Bullauge/Türspalt zu `roy_cabin` (oder `bamboo_hold`).
+
+### Paket 3 — Story-, Stealth- & KI-Feinschliff
+- [ ] **`concealed_name`-Overrides in `ep2_night`:** Zeit- und zustandsgesteuerte `overrides` (z. B. *„Eine dunkle Gestalt“*) für Roys nächtlichen Klavierdiebstahl (`23:00`), das Mord-Zeitfenster und die Gezeitenteich-Bergung (`05:30`) nutzen, um Spoiler-Klarnamen im Dunkeln zu vermeiden.
+- [ ] **Zwischenspiel `ep1b_bamboo_heist` vertiefen:** Aktuell nur 1 Event und statische Schedules; mit verschlossener `roy_cabin`-Tür, dunklem `bamboo_hold`, patrouillierendem Bruce/Chris, Bullaugen-Aufklärung und alternativer Schleich-/Ablenkungsroute zu einer vollwertigen Mini-Episode ausbauen.
+- [ ] **Durchgängige NPC-`orders`-Kontinuität & spätere Beziehungs-Anbindung:** `orders.enabled: True` für Bob (und nach Vertrauensgewinn ggf. Chris) über `ep1b`/`ep2`/`ep3` fortführen; Perspektivisch die 5 Bestechungen (`bribe_bob/anita/sue/anton/juste`) an die geplanten `relationships`- & `clocks`-Systeme koppeln.
+- [ ] **QS-Abnahme nach Umsetzung:** Abgleich mit `Maupiti_Island_2017.xlsx` (`maupiti-blueprint-audit`, strikt ohne `teleport_npc`), `narratrix-object-audit`, `narratrix-map-audit`, `narratrix-playtester`, `tools.validator --all` und `tests/test_module_maupiti.py`.
+
+---
+
 ## LLM-Ready Playtest & Dialog-Evaluation
 
 - [ ] **Headless Playtest-Runner (`tools/playtest_runner.py`):** CLI-/JSON-Tool ohne Pygame-GUI (inkl. `load_chapter`-Übergängen Ep1 → Ep1b → Ep2 → Ep3) mit strikter blinder Spielersicht (nur Logs, Raumname, Uhrzeit, Wetter, `dialogue_active` – keine internen `knowledge`-IDs oder Lösungen), `--llm`/`--no-llm`-Schalter und `--transcript out.jsonl` (Eingabe, Antwort, Latenz, Dialog-Pfad `keyword`/`llm_router`/`fallback`, neu gelernte Fakten, Quest-Übergänge).
@@ -80,5 +102,12 @@
 - [ ] **Live-Welt- & Graph-Inspektor (`tools/world_inspector.py`):** *(Vorlage: Bardic VSCode-Extension mit Live-`visjs`-Story-Graph)* — Lokales Entwicklungs-Dashboard auf Basis von `engine/analysis.py` und `ConnectionSystem` mit Live-Reload für Raumnetz (inkl. Sicht-/Schall-/Portal-Kanäle), `narrative_trees`, `quests` und NPC-`schedule`-Timelines.
 
 ### 3. UI-Komfort & Frontend-Entkopplung (Rez- & Bardic-Vorlagen)
+- [ ] **Tabellarische Inventar-Ansicht (`inventar` / `i`):** Strukturierte 5-Spalten-Tabelle in `InventoryHandler.inventory()` + `GameSnapshot["inventory_table"]` (alle Texte zentral in `engine/strings.py`), rendert sauber im Pygame-UI (`main_gui.py` Classic & Cinematic ohne Umbruch-Chaos) sowie als ausgerichtete Texttabelle in Log/`tools/cli_debug.py`:
+  - **Item:** Name inkl. Ressourcen-Menge (`35x Dollarnoten`), Behälter-Inhalt (`[OFFEN]`/`[GESCHLOSSEN]`) und aktivem Licht-/Brennstoff-Tag (`[LEUCHTET]`).
+  - **Fundort (Screen):** Raumname (optional inkl. Behälter), an dem das Item erstmals aufgenommen/erhalten wurde (`found_room_id`/`found_room_name`, Startbesitz z. B. `Startbesitz`).
+  - **Gewicht (ohne Rohwert-Spoiler):** Gestufte Anzeige: `—` (ungewogen), qualitatives Hand-Gefühl (`~leicht`/`~schwer` bzw. `weight_hint`) nach `wiege <item>`, exakter Wert (`0,67 kg`) nach Einzelmessung auf einer funktionsfähigen Waage (`is_scale: True`, nicht Zero-G); Spalte adaptiv/konfigurierbar, sobald Waagen/Wiegen im Kapitel genutzt werden oder mind. ein Item gewogen wurde.
+  - **Kombinierbar (Anti-Spoiler):** Konfigurierbar über `settings.inventory_combinable_hint` — `"discovered"` (Standard: `Ja` nur bei bekanntem `blueprint`/Hinweis oder explizitem `combinable_hint: True`), `"all"` (automatisch aus `game.combinations`), `"off"` (ausgeblendet).
+  - **Eingesetzt:** Tracking (`ever_used` / `used_actions`), ob das Item bereits erfolgreich angewendet wurde (Crafting/Rezepte, Schlüssel/`open`, `show`/`give`-Reaktion, `play`, `read` mit `read_text`, `turn_on`, `listen ... mit <tool>`, Waage) → zeigt ungenutzte Indizien/Werkzeuge auf einen Blick.
+  - **Persistenz & Doku:** Rückwärtskompatible Speicherung der Item-Metadaten (`item_meta`) in Save/Load v2 und Episoden-Transfer (`export_transfer_state`/`apply_transfer_state`) inkl. Updates für `engine/schema.py` und `docs/module_authoring_guide.md`.
 - [ ] **Klickbare Parser-Affordanzen:** *(Vorlage: Rez `@card`-Interaktionslinks & Bardic `@render`/Choice-Buttons)* — Interaktive Chips/Hotspots für sichtbare Ausgänge, Objekte, Portale und NPCs im UI, die reguläre deutsche Parser-Befehle erzeugen (Spieler *können* frei tippen oder klicken; der Parser bleibt die alleinige Semantikschicht).
 - [ ] **Headless-JSON-/WebSocket-Bridge & schlankes Web-Frontend:** *(Vorlage: Bardic Frontend-agnostisches JSON-Kompilat + FastAPI/React/NiceGUI-Templates & Rez Browser-Auslieferung)* — Dünne Transport-Schicht über `GameState.get_snapshot()` und `ActionDispatcher` als optionaler Browser-Client für schnelles Playtesting, Teilen ohne Python-Setup und moderne Typografie/Barrierefreiheit.

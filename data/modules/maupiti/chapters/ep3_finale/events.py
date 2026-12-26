@@ -462,9 +462,9 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         },
                         "message": (
                             "Der letzte Nachzügler stolpert in den Salon. Eine gewaltige Böe schlägt die "
-                            "Verandatür zu, und der eiserne Querriegel fällt ins Schloss – draußen heult der "
-                            "Zyklon über die Insel. Alle acht Anwesenden blicken gespannt auf dich: "
-                            "Es ist Zeit für dein Abschlussplädoyer."
+                            "Verandatür zu, bläst fast alle Petroleumlampen aus und lässt den eisernen Querriegel "
+                            "ins Schloss fallen – im düsteren Salon glimmt nur noch der Docht der Petroleumlampe auf dem Tisch. "
+                            "Alle acht Anwesenden blicken gespannt auf dich: Es ist Zeit für dein Abschlussplädoyer."
                         ),
                         "effects": [
                             {
@@ -472,6 +472,8 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                 "target": "saloon_front_door",
                                 "updates": {"is_open": False, "is_locked": True},
                             },
+                            {"type": "set_room_dark", "room": "saloon", "value": True},
+                            {"type": "set_light", "target": "saloon_lamp", "value": False},
                             {"type": "learn", "fact": "ep3_parlor_assembled"},
                             {"type": "quest_update", "id": "ep3_final_investigation", "stage": 3},
                         ],
@@ -514,6 +516,8 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                 "target": "saloon_front_door",
                                 "updates": {"is_open": True, "is_locked": False},
                             },
+                            {"type": "set_room_dark", "room": "saloon", "value": False},
+                            {"type": "set_light", "target": "saloon_lamp", "value": True},
                             {"type": "set_weather", "value": "rain"},
                             {"type": "forget", "fact": "ep3_storm_gathering_called"},
                         ],

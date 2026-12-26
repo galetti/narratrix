@@ -20,10 +20,15 @@ ROOMS: dict[str, RoomData] = {
             },
         ],
         "desc": (
-            "Das Herz des Gästehauses: polierte Holzdielen, ein altes {saloon_piano} mit einem Wandnetz "
-            "und eine große {saloon_plant} in der Ecke. Im Süden führt die schwere {saloon_front_door} "
+            "Das Herz des Gästehauses: polierte Holzdielen, ein altes {saloon_piano} mit einem Wandnetz, "
+            "eine große {saloon_plant} in der Ecke und auf dem Tisch eine bauchige {saloon_lamp}. Im Süden führt die schwere {saloon_front_door} "
             "auf die Veranda, während Innentüren in die Küche sowie in die Zimmer von "
             "Maguy ({maguy_door}), Marie ({marie_door}), Anita ({anita_door}), Sue ({sue_door}) und Lucie ({lucie_door}) führen."
+        ),
+        "dark_desc": (
+            "Im sturmgepeitschten Salon sind die Lampen erloschen; nur der schwache Docht der {saloon_lamp} "
+            "auf dem Tisch glimmt im Zugwind. Schemenhaft drängen sich alle Überlebenden rund um dich, während "
+            "draußen der Zyklon gegen die verriegelte Verandatür hämmert."
         ),
         "desc_addons": [
             {

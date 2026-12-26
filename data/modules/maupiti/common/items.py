@@ -101,6 +101,32 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "is_open": False,
         "desc": "Ein schmaler Kabinenschrank für Reiseutensilien.",
     },
+    "storm_lantern": {
+        "id": "storm_lantern",
+        "name": "Sturmlaterne",
+        "aliases": [
+            "sturmlaterne",
+            "laterne",
+            "oellaterne",
+            "öllaterne",
+            "handleuchte",
+            "leuchte",
+        ],
+        "location": "jerome_cabin",
+        "type": TYPE_ITEM,
+        "weight": 0.9,
+        "light_source": True,
+        "lit": False,
+        "switchable": True,
+        "fuel": 120,
+        "max_fuel": 120,
+        "fuel_warn_at": 20,
+        "persist_across_chapters": True,
+        "desc": (
+            "Eine wetterfeste Messing-Sturmlaterne mit geschütztem Glaskolben und Petroleumtank – "
+            "unverzichtbar für dunkle Laderäume, nächtliche Strände oder tiefe Brunnenschächte."
+        ),
+    },
     # --- Bobs & Antons Kabinen (Brisban) ---
     "bob_charts": {
         "id": "bob_charts",
@@ -413,6 +439,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_FIXTURE,
         "is_open": False,
         "is_locked": True,
+        "light_spill": "none",
         "persist_across_chapters": True,
         "key_id": "pirate_cave_key",
         "locked_msg": "Ein massives Steintor versperrt den Weg in die Piratenhöhle.",
@@ -460,6 +487,28 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_FIXTURE,
         "hiding_spot": True,
         "desc": "Eine üppige Topfpalme in der Salonecke – dicht genug, um sich dahinter zu verbergen.",
+    },
+    "saloon_lamp": {
+        "id": "saloon_lamp",
+        "name": "Petroleumlampe",
+        "aliases": [
+            "petroleumlampe",
+            "salonlampe",
+            "lampe",
+            "tischlampe",
+            "oellampe",
+            "öllampe",
+        ],
+        "location": "saloon",
+        "type": TYPE_FIXTURE,
+        "light_source": True,
+        "lit": True,
+        "switchable": True,
+        "visible_in_dark": True,
+        "desc": (
+            "Eine schwere, bauchige Messing-Petroleumlampe auf dem großen Salontisch. "
+            "Ihr Dochtrad lässt sich auch blind leicht ertasten."
+        ),
     },
     "saloon_wall_net": {
         "id": "saloon_wall_net",
@@ -510,6 +559,22 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_CONTAINER,
         "is_open": True,
         "desc": "Ein hoher Küchenschrank mit einfachen Holzregalen für das Geschirr des Hauses.",
+    },
+    "kerosene_can": {
+        "id": "kerosene_can",
+        "name": "Petroleumkanne",
+        "aliases": [
+            "petroleumkanne",
+            "kanne",
+            "petroleum",
+            "oelkanne",
+            "ölkanne",
+            "brennstoff",
+        ],
+        "location": "kitchen_cupboard",
+        "type": TYPE_ITEM,
+        "weight": 0.8,
+        "desc": "Eine halb volle Blechkanne mit klarem Lampenpetroleum zum Nachfüllen der Sturmlaterne.",
     },
     "listening_glass": {
         "id": "listening_glass",
@@ -566,6 +631,9 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "is_open": False,
         "is_locked": False,
         "hide_container_tag": True,
+        "light_source": True,
+        "lit": True,
+        "switchable": True,
         "persist_across_chapters": True,
         "desc": "Eine schwere Messinglampe auf dem Nachttisch. Ihr Sockel wirkt ungewöhnlich massiv.",
     },
