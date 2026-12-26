@@ -22,8 +22,16 @@ class DialogueHandler:
             target_npc = Resolver.find_mentioned_npc(game, clean_args)
 
             if not target_npc:
-                local = [n for n in game.npcs if n['location'] == game.location]
-                if not clean_args and len(local) == 1:
+                local = [
+                    n
+                    for n in game.npcs
+                    if n['location'] == game.location and CommonHandler.is_npc_active(n)
+                ]
+                if (
+                    not clean_args
+                    and len(local) == 1
+                    and not game.is_room_dark(game.location)
+                ):
                     target_npc = local[0]
                 else:
                     game.log('error', Texts.TALK_WHO)
@@ -176,9 +184,9 @@ class DialogueHandler:
                     # "Gib/Zeige Item" Sonderfall im Dialog
                     args = text.split()
                     if args and args[0] in ["gib", "give", "geb", "geben", "reich"]:
-                        give_args = args[1:]
+                        give_args = [tok for w in args[1:] if (tok := w.strip(".,!?;:"))]
                     elif args and args[0] in ["zeige", "zeig", "zeigen", "show"]:
-                        show_args = args[1:]
+                        show_args = [tok for w in args[1:] if (tok := w.strip(".,!?;:"))]
                     else:
                         visible_topics, _ = game.dialogue_system.get_visible_topics(npc)
                         unlocked_topics = game.dialogue_system.get_all_unlocked_topics(npc)

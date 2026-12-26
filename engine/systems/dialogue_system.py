@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from engine.constants import ATTR_NAME
 from engine.llm_bridge import LLMBridge
 from engine.resolver import Resolver
-from engine.schema import ConditionSpec, DialogueEntry, NPCData
+from engine.schema import SUPPORTED_EFFECTS, ConditionSpec, DialogueEntry, NPCData
 from engine.strings import Texts
 from engine.systems.llm_grounding import (
     MAX_PLAYER_INPUT_CHARS,
@@ -22,34 +22,7 @@ from engine.systems.llm_grounding import (
 
 _CONTROL_TOKEN_RE = re.compile(r"<(?:start|end)_of_turn>|<\|[^|]*\|>", re.IGNORECASE)
 _WS_RE = re.compile(r"\s+")
-_STATE_MUTATING_EFFECTS: frozenset[str] = frozenset(
-    {
-        "spawn_item",
-        "receive_item",
-        "quest_start",
-        "quest_update",
-        "quest_complete",
-        "quest_fail",
-        "set_npc_state",
-        "set_state",
-        "update_object",
-        "update_room",
-        "set_room_state",
-        "set_weather",
-        "trigger_event",
-        "load_chapter",
-        "forget",
-        "move_npc",
-        "teleport_npc",
-        "move_player",
-        "teleport_player",
-        "damage_stability",
-        "game_over",
-        "tree_start",
-        "tree_cancel",
-        "tree_jump",
-    }
-)
+_STATE_MUTATING_EFFECTS: frozenset[str] = frozenset(SUPPORTED_EFFECTS - {"learn", "message"})
 
 if TYPE_CHECKING:
     from engine.game_state import GameState

@@ -1557,6 +1557,110 @@ class EffectAndHardeningTests(unittest.TestCase):
             sp.parse("Was ist hier geschehen?")
             self.assertFalse(any("VERFÜGBARE BEFEHLE" in e["text"] for e in g.logs))
 
+    def test_wave1_wave2_pending_ambiguity_crafting_stacks_and_mach_commands(self) -> None:
+        from engine.action_dispatcher import ActionDispatcher
+
+        cfg = copy.deepcopy(self.game_config)
+        cfg["objects"]["wire_a"] = {
+            "id": "wire_a",
+            "name": "Silberdraht",
+            "aliases": ["draht"],
+            "type": "item",
+            "location": "inventory",
+            "weight": 0.1,
+        }
+        cfg["objects"]["wire_b"] = {
+            "id": "wire_b",
+            "name": "Kupferdraht",
+            "aliases": ["draht"],
+            "type": "item",
+            "location": "inventory",
+            "weight": 0.1,
+        }
+        cfg["objects"]["scrap_1"] = {
+            "id": "scrap_1",
+            "name": "Schrott",
+            "resource_id": "scrap",
+            "is_resource": True,
+            "count": 1,
+            "type": "item",
+            "location": "inventory",
+            "weight": 0.2,
+        }
+        cfg["objects"]["tool_broken"] = {
+            "id": "tool_broken",
+            "name": "Lötkolben",
+            "type": "item",
+            "location": "inventory",
+            "state": "broken",
+            "weight": 0.5,
+        }
+        cfg["objects"]["crafted_gizmo"] = {
+            "id": "crafted_gizmo",
+            "name": "Testgerät",
+            "type": "item",
+            "location": "void",
+            "weight": 0.5,
+        }
+        cfg["objects"]["toggle_lamp"] = {
+            "id": "toggle_lamp",
+            "name": "Testlampe",
+            "aliases": ["lampe"],
+            "type": "fixture",
+            "location": cfg["meta"]["start_room"],
+            "light_source": True,
+            "lit": False,
+        }
+        cfg["combinations"].extend(
+            [
+                {
+                    "id": "craft_need_2_scrap_overlap",
+                    "verb": "use",
+                    "ingredients": {"scrap_1": 1, "scrap": 1},
+                    "result": "crafted_gizmo",
+                },
+                {
+                    "id": "craft_need_tool",
+                    "verb": "use",
+                    "items": ["wire_a", "tool_broken"],
+                    "tools": ["tool_broken"],
+                    "result": "crafted_gizmo",
+                },
+            ]
+        )
+        g = GameState(validate_game_config(cfg), silent=False)
+        p = RuleBasedParser(g)
+
+        # 1. Pending interaction handles cancel and catches AmbiguityError instead of crashing
+        g.pending_interaction = {"verb": "use", "args": ["Schrott"]}
+        ActionDispatcher.dispatch(g, "stop", [])
+        self.assertIsNone(g.pending_interaction)
+
+        g.pending_interaction = {"verb": "use", "args": ["Schrott"]}
+        ActionDispatcher.dispatch(g, "draht", [])
+        self.assertIsNone(g.pending_interaction)
+        self.assertIsNotNone(g.disambiguation)
+        g.disambiguation = None
+
+        # 2. Overlapping stack identifiers never double-consume a single 1-count stack; broken tools fail
+        res_overlap = g.crafting.perform_recipe("craft_need_2_scrap_overlap")
+        self.assertFalse(res_overlap.success)
+        res_broken = g.crafting.perform_recipe("craft_need_tool")
+        self.assertFalse(res_broken.success)
+        self.assertEqual(res_broken.code, "tool")
+
+        # 3. Separable "mach ... an/aus" works cleanly in RuleBasedParser and SpacyParser
+        p.parse("mach lampe an")
+        self.assertTrue(g.objects["toggle_lamp"]["lit"])
+        p.parse("mach lampe aus")
+        self.assertFalse(g.objects["toggle_lamp"]["lit"])
+
+        sp = SpacyParser(g)
+        if sp.available:
+            sp.parse("mach das lampe an")
+            self.assertTrue(g.objects["toggle_lamp"]["lit"])
+            sp.parse("mach die lampe aus")
+            self.assertFalse(g.objects["toggle_lamp"]["lit"])
 
 
 if __name__ == "__main__":

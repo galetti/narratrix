@@ -556,7 +556,7 @@ class GameGUI:
         show_minimap = bool(snapshot.get("minimap_enabled", False))
         if ui_mode == "cinematic":
             split_x = w // 2
-            header_h = max(108, int(h * 0.16))
+            header_h = max(140, int(h * 0.19))
             _, _, _, input_height, _ = self._compute_input_layout(split_x)
             log_height = max(100, h - header_h - input_height)
             return {
@@ -597,14 +597,12 @@ class GameGUI:
             return
 
         # Adaptives Layout: Wenn ein Bild vorhanden ist, etwas mehr Raum, sonst schlanker Header
-        has_room_img = bool(
-            snapshot.get("room_img")
-            and snapshot["room_img"] != "???"
-            and self.assets.get_image(snapshot["room_img"])
-        )
+        room_surf, _ = self._resolve_room_surface(snapshot)
+        has_room_img = room_surf is not None
         has_dialogue_img = bool(
             snapshot.get("dialogue_active")
             and snapshot.get("dialogue_img")
+            and snapshot["dialogue_img"] != "???"
             and self.assets.get_image(snapshot["dialogue_img"])
         )
         has_image = has_room_img or has_dialogue_img
@@ -837,13 +835,44 @@ class GameGUI:
                 "southwest": (-1, 1),
             }
 
+            def _draw_dashed_line(
+                color: tuple[int, int, int],
+                start: tuple[int, int],
+                end: tuple[int, int],
+                dash_len: int = 4,
+                gap_len: int = 3,
+            ) -> None:
+                dx = end[0] - start[0]
+                dy = end[1] - start[1]
+                dist = (dx * dx + dy * dy) ** 0.5
+                if dist < 1.0:
+                    return
+                step_d = dash_len + gap_len
+                pos = 0.0
+                while pos < dist:
+                    seg_end = min(dist, pos + dash_len)
+                    t0 = pos / dist
+                    t1 = seg_end / dist
+                    p0 = (int(start[0] + dx * t0), int(start[1] + dy * t0))
+                    p1 = (int(start[0] + dx * t1), int(start[1] + dy * t1))
+                    pygame.draw.line(self.screen, color, p0, p1, 1)
+                    pos += step_d
+
             # Kanten & unentdeckte Ausgänge zeichnen
+            drawn_sight_pairs: set[tuple[str, str]] = set()
             for rid, nd in visible_nodes.items():
                 px, py = _to_px(nd["x"], nd["y"])
                 for _, target_id in nd.get("visited_edges", []):
                     if target_id in visible_nodes:
                         tx, ty = _to_px(visible_nodes[target_id]["x"], visible_nodes[target_id]["y"])
                         pygame.draw.line(self.screen, (70, 90, 115), (px, py), (tx, ty), 2)
+                for _, target_id in nd.get("visited_sight_edges", []):
+                    if target_id in visible_nodes:
+                        pair = (min(rid, target_id), max(rid, target_id))
+                        if pair not in drawn_sight_pairs:
+                            drawn_sight_pairs.add(pair)
+                            tx, ty = _to_px(visible_nodes[target_id]["x"], visible_nodes[target_id]["y"])
+                            _draw_dashed_line((80, 175, 210), (px, py), (tx, ty))
                 for u_dir in nd.get("unvisited_dirs", []):
                     if u_dir in stub_deltas:
                         sdx, sdy = stub_deltas[u_dir]
@@ -967,6 +996,58 @@ class GameGUI:
             trimmed = trimmed[:-1]
         return trimmed + ellipsis
 
+    def _resolve_room_surface(
+        self, snap: GameSnapshot
+    ) -> tuple[pygame.Surface | None, bool]:
+        """Liefert die geladene Raumgrafik sowie ob bereits ein eigenes dark_img aktiv ist."""
+        raw_img = snap.get("room_img")
+        if raw_img and raw_img != "???":
+            surf = self.assets.get_image(raw_img)
+            if surf is not None:
+                return surf, bool(snap.get("room_has_dark_img", False))
+        if snap.get("room_has_dark_img", False):
+            fb_img = snap.get("room_img_fallback")
+            if fb_img and fb_img != "???":
+                fb_surf = self.assets.get_image(fb_img)
+                if fb_surf is not None:
+                    return fb_surf, False
+        return None, False
+
+    def _get_scaled_surface(
+        self, surf: pygame.Surface, target_w: int, target_h: int
+    ) -> pygame.Surface:
+        cache = getattr(self, "_scaled_img_cache", None)
+        if cache is None:
+            cache = {}
+            self._scaled_img_cache = cache
+        key = (id(surf), target_w, target_h)
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        if len(cache) > 64:
+            cache.clear()
+        scaled = pygame.transform.scale(surf, (target_w, target_h))
+        cache[key] = scaled
+        return scaled
+
+    def _draw_dark_overlay(self, img_rect: pygame.Rect, *, show_label: bool = True) -> None:
+        """Verdunkelt eine Raumgrafik bei fehlender Beleuchtung."""
+        overlay = pygame.Surface((img_rect.width, img_rect.height), pygame.SRCALPHA)
+        overlay.fill((4, 6, 12, 232))
+        self.screen.blit(overlay, img_rect.topleft)
+        if show_label:
+            lbl = self._truncate_to_width(
+                self.font_badge, "🌑 DUNKELHEIT", max(40, img_rect.width - 16)
+            )
+            lbl_surf = self.font_badge.render(lbl, True, theme.COLOR_TEXT_DIM)
+            self.screen.blit(
+                lbl_surf,
+                (
+                    img_rect.centerx - lbl_surf.get_width() // 2,
+                    img_rect.centery - lbl_surf.get_height() // 2,
+                ),
+            )
+
     def draw_cinematic_media_area(
         self, rect: pygame.Rect, snap: GameSnapshot, has_image: bool
     ) -> None:
@@ -987,10 +1068,12 @@ class GameGUI:
             self.minimap_plus_rect = pygame.Rect(0, 0, 0, 0)
             self._minimap_node_rects = {}
 
-        room_img = self.assets.get_image(snap.get("room_img")) if has_image else None
+        room_img, used_custom_dark_img = (
+            self._resolve_room_surface(snap) if has_image else (None, False)
+        )
         dialogue_img = (
             self.assets.get_image(snap.get("dialogue_img"))
-            if has_image and snap.get("dialogue_active")
+            if has_image and snap.get("dialogue_active") and snap.get("dialogue_img") != "???"
             else None
         )
         base_surf = room_img or dialogue_img
@@ -1009,8 +1092,10 @@ class GameGUI:
                 t_h,
             )
             if room_img:
-                scaled_bg = pygame.transform.scale(room_img, (t_w, t_h))
+                scaled_bg = self._get_scaled_surface(room_img, t_w, t_h)
                 self.screen.blit(scaled_bg, img_rect.topleft)
+            if snap.get("room_is_dark", False) and not used_custom_dark_img:
+                self._draw_dark_overlay(img_rect, show_label=not bool(dialogue_img))
             if dialogue_img:
                 if room_img:
                     scrim = pygame.Surface((t_w, t_h), pygame.SRCALPHA)
@@ -1068,10 +1153,10 @@ class GameGUI:
             max_img_w = min(int(rect.width * img_ratio), int(max_img_h * 1.5))
             area_x = rect.width - max_img_w - 20
 
-            room_img = self.assets.get_image(snap.get("room_img"))
+            room_img, used_custom_dark_img = self._resolve_room_surface(snap)
             dialogue_img = (
                 self.assets.get_image(snap.get("dialogue_img"))
-                if snap.get("dialogue_active")
+                if snap.get("dialogue_active") and snap.get("dialogue_img") != "???"
                 else None
             )
 
@@ -1089,8 +1174,11 @@ class GameGUI:
                 img_rect = pygame.Rect(draw_x, draw_y, t_w, t_h)
 
                 if room_img:
-                    scaled_bg = pygame.transform.scale(room_img, (t_w, t_h))
+                    scaled_bg = self._get_scaled_surface(room_img, t_w, t_h)
                     self.screen.blit(scaled_bg, img_rect.topleft)
+
+                if snap.get("room_is_dark", False) and not used_custom_dark_img:
+                    self._draw_dark_overlay(img_rect, show_label=not bool(dialogue_img))
 
                 if dialogue_img:
                     if room_img:
@@ -1172,16 +1260,17 @@ class GameGUI:
                 "cyclone": "🌪 Zyklon",
             }
             weather_suffix = f" | {weather_badges[weather]}" if weather in weather_badges else ""
+            dark_suffix = " | 🌑 Dunkel" if snap.get("room_is_dark", False) else ""
             time_label = snap.get("time_display") or f"T+{snap.get('time', 0)}m"
             if show_stab:
                 stab_col = (255, 100, 100) if stab_val < 50 else (100, 220, 150)
-                time_text = f"{time_label} | 🛡 {stab_val}%{weather_suffix}"
+                time_text = f"{time_label} | 🛡 {stab_val}%{weather_suffix}{dark_suffix}"
             elif stab_val < 100:
                 stab_col = (255, 100, 100) if stab_val < 50 else (240, 190, 110)
-                time_text = f"{time_label} | ♥ {stab_val}%{weather_suffix}"
+                time_text = f"{time_label} | ♥ {stab_val}%{weather_suffix}{dark_suffix}"
             else:
                 stab_col = theme.COLOR_TEXT
-                time_text = f"{time_label}{weather_suffix}"
+                time_text = f"{time_label}{weather_suffix}{dark_suffix}"
             time_surf = self.font_badge.render(time_text, True, stab_col)
             time_w = time_surf.get_width() + 10
 
@@ -1206,6 +1295,12 @@ class GameGUI:
                 self.screen.blit(ele_surf, (badge_x + 5, badge_y + 4))
                 badge_x += ele_rect.width + 8
 
+            max_time_text_w = max(24, text_right_limit - badge_x - 10)
+            clipped_time_text = self._truncate_to_width(
+                self.font_badge, time_text, max_time_text_w
+            )
+            time_surf = self.font_badge.render(clipped_time_text, True, stab_col)
+            time_w = time_surf.get_width() + 10
             time_rect = pygame.Rect(badge_x, badge_y, time_w, 22)
             pygame.draw.rect(self.screen, (25, 30, 40), time_rect, border_radius=4)
             pygame.draw.rect(self.screen, theme.COLOR_UI_BORDER, time_rect, 1, border_radius=4)
@@ -1268,7 +1363,11 @@ class GameGUI:
                     "rain": "Prasselnder Regen",
                     "windy": "Auffrischender Wind",
                 }
-                default_ambient = weather_ambient.get(str(snap.get("weather") or "clear"), "Ruhig")
+                default_ambient = (
+                    "🌑 Stockdunkel – ohne Licht kaum Sicht"
+                    if snap.get("room_is_dark", False)
+                    else weather_ambient.get(str(snap.get("weather") or "clear"), "Ruhig")
+                )
                 ambient_icon = self.font_sensor.render("🤫 UMGEBUNG: ", True, theme.COLOR_TEXT_DIM)
                 max_a_w = max(40, text_right_limit - (cur_x + ambient_icon.get_width()))
                 ambient_txt = self.font_sensor.render(
@@ -1984,9 +2083,13 @@ class GameGUI:
                     cur_y += 48
 
                 btn_y = panel_rect.bottom - 68
-                start_rect = pygame.Rect(inner_x, btn_y, 240, 44)
-                retry_rect = pygame.Rect(inner_x + 256, btn_y, 170, 44)
-                back_rect = pygame.Rect(inner_x + 442, btn_y, inner_w - 442, 44)
+                gap = 12
+                start_w = max(140, int(inner_w * 0.40))
+                retry_w = max(120, int(inner_w * 0.30))
+                back_w = max(80, inner_w - start_w - retry_w - 2 * gap)
+                start_rect = pygame.Rect(inner_x, btn_y, start_w, 44)
+                retry_rect = pygame.Rect(start_rect.right + gap, btn_y, retry_w, 44)
+                back_rect = pygame.Rect(retry_rect.right + gap, btn_y, back_w, 44)
                 self._draw_menu_button(
                     start_rect,
                     "KI-Modus starten",
@@ -2024,9 +2127,13 @@ class GameGUI:
                     self.screen.blit(surf_hint2, (inner_x, cur_y + 36))
 
                 btn_y = panel_rect.bottom - 68
-                retry_rect = pygame.Rect(inner_x, btn_y, 190, 44)
-                normal_rect = pygame.Rect(inner_x + 206, btn_y, 230, 44)
-                back_rect = pygame.Rect(inner_x + 452, btn_y, inner_w - 452, 44)
+                gap = 12
+                retry_w = max(120, int(inner_w * 0.32))
+                normal_w = max(140, int(inner_w * 0.38))
+                back_w = max(80, inner_w - retry_w - normal_w - 2 * gap)
+                retry_rect = pygame.Rect(inner_x, btn_y, retry_w, 44)
+                normal_rect = pygame.Rect(retry_rect.right + gap, btn_y, normal_w, 44)
+                back_rect = pygame.Rect(normal_rect.right + gap, btn_y, back_w, 44)
                 self._draw_menu_button(
                     retry_rect,
                     "Erneut prüfen",

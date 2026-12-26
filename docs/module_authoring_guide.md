@@ -89,6 +89,7 @@ CHAPTER_CONFIG: dict[str, Any] = {
     },
     "settings": {
         "language": "de",
+        # "outdoor_dark_at_night": True,  # Optional: auto-darkens outdoor rooms during time_of_day 'dark' (18:30-06:00)
     },
     # Optional: "knowledge_notes": {"fact_id": "Human-readable clue shown by `notizen`."} (merged module -> common -> chapter)
     # Optional per-chapter overrides:
@@ -142,6 +143,10 @@ Dictionary keys **must** match `room["id"]`. Every exit target must exist in `ro
 | `tags` | `list[str]` | Tags used by `links` (`to_chapter_tag`). |
 | `gravity` | `float` | Optional room gravity in `g` (`>= 0.0`, default `1.0`). `0.0` disables normal scales and hand-weighing. |
 | `outdoor` | `bool` | Optional flag (`True` for exterior/outdoor rooms) to distinguish outdoor vs. indoor rooms on the minimap and apply `0.5×` storm/cyclone outdoor acoustic damping (also recognized via `"outdoor"`/`"outside"` in `tags`). |
+| `dark` | `bool` | Optional room darkness override (`True` = pitch-dark without an active light source; `False` = explicitly lit even at night, overriding `dark_at_night` and `settings.outdoor_dark_at_night`). |
+| `dark_at_night` | `bool` | Optional flag making the room naturally dark during `time_of_day` phase `"dark"` (18:30–06:00) unless an active light source illuminates it. |
+| `dark_desc` | `str` | Optional custom description shown instead of `desc` while the room is pitch-dark. |
+| `dark_img` | `str` | Optional custom scene image key shown instead of `img` while the room is pitch-dark (if omitted, the GUI applies a dark overlay). |
 | `img` | `str` | Optional scene image key. |
 | `state` / `states` | `str` / `dict` | Optional room state key (persisted across chapters by room ID) and metadata dict queried via the `room_state` condition and `set_room_state` effect. |
 | `desc_variants` | `list[dict]` | Condition-gated base description overrides (`{"condition": ..., "text": ..., "priority": ...}`). Highest-priority matching variant replaces `desc`. |
@@ -173,7 +178,12 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `hide_container_tag` | `bool` | `False` | Omits `[OFFEN]`/`[VERSCHLOSSEN]` from `{object_id}` placeholders in room descriptions. |
 | `persist_across_chapters` | `bool` | `False` | Preserves this object's state (`is_open`, `is_locked`, `state`, `desc`, `location`, etc.) across `load_chapter` transitions. |
 | `visible_when_carried` | `bool` | `True` (unless `llm_share_hidden_inventory: False`) | Explicitly marks carried items as visible to NPCs in LLM dialogue grounding when hidden-inventory privacy is enabled. |
-| `on_examine` / `on_read` / `on_open` / `on_play` | `EffectData \| list[EffectData]` | — | Declarative action hook effects fired automatically when the player examines, reads, opens, or plays the object. |
+| `on_examine` / `on_read` / `on_open` / `on_play` / `on_turn_on` / `on_turn_off` | `EffectData \| list[EffectData]` | — | Declarative action hook effects fired automatically when the player examines, reads, opens, plays, turns on, or turns off the object. |
+| `light_source` | `bool` | `False` | Marks an object as a light source (portable flashlight, lantern, candle, room lamp). Illuminates its current room unless inside an opaque closed container (`transparent: False`). |
+| `lit` | `bool` | `False` | Whether the light source is currently emitting light (`turn_on`/`turn_off`/`switch`/`use`). Preserved across saves and chapter transfers. |
+| `switchable` | `bool` | `True` (for `light_source`) | Allows `turn_on`/`turn_off`/`switch`/`use` on the object (set `False` on `light_source` items that must be lit via crafting recipes like match + torch; set `True` on wall switches/consoles). |
+| `fuel` / `max_fuel` / `fuel_warn_at` | `int \| float` | `None` | Optional remaining burn/battery minutes (`fuel` decrements on `tick()` while `lit: True` and extinguishes at `0`; `fuel_warn_at` logs a flicker warning once when crossed). |
+| `visible_in_dark` | `bool` | `False` | Keeps the object visible and targetable even in a pitch-dark room (e.g., glowing LED light switch or luminous display). |
 | `owner` / `private` / `restricted_actions` | `str` / `bool` / `list[str]` | inherits | Per-object observation protection overriding room settings (`"take"`, `"open"`, `"break"`, `"use"`). Set `private: False` to exempt a public fixture; supports `witness_block_msg`, `owner_caught_msg`, `on_owner_caught`, `on_witness_caught`, `allow_when_observed_if`. |
 | `state` | `str` | `"normal"` | `"normal"`, `"sabotaged"`, or `"broken"`. |
 | `weight` | `float` | `inf` (omitted) | Weight in kg (nested containers sum recursively via `get_total_weight`). Omitting `weight` prevents `take`. |
@@ -199,7 +209,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `linked_exit` | `str` | Direction from `obj["location"]` (e.g. `"north"`). Automatically makes the door reachable, openable, lockable, sound-damping, and pathfinding-aware from **both** connected rooms. |
-| `transparent` | `bool` | Allows minimap line-of-sight through a closed door/window. |
+| `transparent` | `bool` | Allows minimap line-of-sight through a closed door/window, and allows light from a lit `light_source` inside a closed container (or through a closed doorway) to illuminate the room. |
 | `is_open` | `bool` | Whether a container, door, or `openable` item is open. |
 | `openable` | `bool` | Allows `öffne`/`schließe` on non-container items (e.g. sealed letters). |
 | `open_desc` | `str` | Optional description shown by `untersuche` once an `openable` item is open. |
@@ -216,11 +226,29 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `acoustic_boost` | `float` | Listening amplification bonus when used as a tool (e.g. `lausche an tür mit glas`). |
 | `behavior` | `dict` | Autonomous object behavior, e.g. `{"type": "random_open_close", "chance": 20}`. |
 
+### Multi-Channel Room Connections & Portals (`connects_to`)
+
+Windows, wall holes, peepholes, grates, shutters, and skylights connect rooms without requiring walkable `exits` via `ConnectionSystem` (`engine/systems/connections.py`):
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `connects_to` | `str` | — | Target `room_id` connected by this portal object (`fixture` or `scenery`). |
+| `two_way` | `bool` | `True` | If `True`, accessible, inspectable, and acoustically active from both rooms (`False` = one-way peephole from `location` → `connects_to`). |
+| `direction` | `str` | — | Optional canonical compass/vertical direction (`"north"`, `"up"`, etc.) from `location` to `connects_to` (automatically reversed from the far side). |
+| `sight` | `bool \| str` | `"peek"` | `"peek"` (explicit `schaue durch <obj>` / `spähe durch <obj>` / `schaue <obj>`), `"clear"` (or `True`, which normalizes to `"clear"`: also exposes NPCs on minimap & cross-room AI sightlines), or `False`. Respects `is_open` / `transparent` / `STATE_BROKEN`. |
+| `passable` | `bool \| str` | `False` | `False` (non-enterable), `True` / `"open"` (walkable when open or broken via direction or `gehe durch <portal>` / `back` / `zurück`), `"broken_only"`, or `"always"`. |
+| `broken_passable` | `bool` | `False` | Allows walking (and `Pathfinder` routing) through a broken `passable: False` portal (e.g. a smashed window). |
+| `light_spill` | `bool \| str` | `"spill"` | `"none"`/`False`, `"spill"`/`True` (shows exit/window glow from a dark room into a lit room), or `"full"` (open/transparent portal illuminates an adjacent dark room when the far side is lit). |
+| `acoustic_open` / `acoustic_closed` | `float` | `0.9` / `0.2` | Sound transmission (`0.0–1.0`) when open/broken vs. closed (works with `lausche an <obj>` and ambient events). |
+| `pass_items` / `max_pass_weight` | `bool \| str` / `float` | `False` / `inf` | Enables `wirf` / `schiebe` / `lege <item> durch <portal>` (`"always"` allows passing even when closed, e.g. mail slots; `max_pass_weight` caps total item kg). |
+| `view_blocked_msg` / `look_through_desc` | `str` | — | Custom message when sight is blocked (e.g. closed shutter) or custom header when peeking through. |
+| `on_peek` | `EffectData \| list[EffectData]` | — | Declarative effects executed when peeking through the portal. |
+
 ### Resources, Scales & Gravity
 
 - **Stackable resources**: Give each stack a unique `id` (e.g. `scrap_1`, `scrap_2`) and a shared `"resource_id": "scrap_metal"`, `"is_resource": True`, `"count": 2`. Empty stacks (`count == 0`) contribute `0.0 kg`.
 - **Income & containers**: Additional money/currency stacks can share `"resource_id": "dollars"` and start inside containers (`"type": "container"`, `"is_open": False`, `"is_locked": False`). The player opens the container, takes the stack, and resource recipes/conditions treat all such stacks as one pooled amount. This keeps bribes and shops funded without a separate wallet system; `"resource"` conditions sum the pool. `give` first tries matching transaction recipes (consuming their declared `ingredients`); only the legacy `received_<item>` gift fallback decrements a resource stack by one unit.
-- **Scales (`is_scale: True`)**: Set `"is_scale": True` and `"type": "surface"` (or `"container"`); combine with `"scale_weight"` event conditions. Scales are immovable by default (unless `"movable": True`), report live display updates on `put`/`take` (optionally formatted via `"scale_display_fmt"` using `{name}`/`{weight}`, e.g. for antique beam balances), and stop working when `state` is `"broken"` or `"sabotaged"` or when room `gravity == 0.0` (measured weight equals `mass * room.gravity`).
+- **Scales (`is_scale: True`)**: Set `"is_scale": True` and `"type": "surface"` (or `"container"`); combine with `"scale_weight"` event conditions. Scales are immovable by default (unless `"movable": True`), report live display updates on `put`/`take` (optionally formatted via `"scale_display_fmt"` using `{scale}`/`{weight}`, e.g. for antique beam balances), and stop working when `state` is `"broken"` or `"sabotaged"` or when room `gravity == 0.0` (measured weight equals `mass * room.gravity`).
 - **Qualitative Hand-Weighing (`wiege`/`weigh`)**: Estimates a liftable object's felt weight (`mass * gravity`, or custom `weight_hint`) or compares two objects (`wiege A gegen B`). Exact measurements require `lege <item> auf <waage>`.
 - **Systemic Gravity & Zero-G**: Rooms default to `"gravity": 1.0` and can be changed via `set_gravity`. At `gravity == 0.0`, all unblocked elevations in the room are directly reachable (`hoch`/`runter` float between levels), `drop` leaves items floating, and `MATTER_LIQUID` objects in open containers escape into the room (`floating: True`)—players can recapture them via `fange <liquid> mit <open_container>`, whereas restoring gravity while a liquid is floating permanently destroys it (`LOC_VOID`).
 
@@ -485,13 +513,14 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"inventory"` | `item: str` (alias: `value`) | Shorthand for `item` in `"inventory"`. |
 | `"resource"` | `item` / `resource` / `id: str`, `amount: int \| float`, optional `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`) | Sums matching inventory stacks by object id or `resource_id` and compares the total against `amount` (default `op=">="`). Use for affordability gates. |
 | `"hidden"` | Optional `value` or `item` (`object_id`) | True if player is hidden (or hidden in that specific object). |
-| `"object_state"` | `item` (or `id`), optional `state`, `is_open`, `is_locked` | Matches object properties (falls back to NPC lookup if ID is an NPC). |
+| `"object_state"` | `item` (or `id`), optional `state`, `is_open`, `is_locked`, `lit` | Matches object properties (falls back to NPC lookup if ID is an NPC). |
 | `"scale_weight"` | `item` / `id` / `target` / `container`, `value: float`, optional `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares measured weight (`mass * room.gravity`) on an operational non-zero-G scale against `value` (default `op="=="`, `tolerance=0.001` kg). |
 | `"gravity"` | `value: float`, optional `room: str`, `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares room gravity (default current room) against `value`. |
 | `"npc_state"` | `npc: str`, `state: str` | NPC's `state` equals `state`. |
 | `"npc_location"` | `npc: str`, `location: str` | NPC is in `location`. |
 | `"npc_order"` | `npc: str`, `order: str \| None` | NPC's `active_order["type"]` equals `order`. |
 | `"room_state"` | `room: str` (alias: `target`), `state: str` (alias: `value`) | Matches `rooms[room]["state"] == state`. |
+| `"room_dark"` | Optional `room: str` (defaults to current room), optional `value: bool` (default `True`) | True if `game.is_room_dark(room) == value` (takes both natural darkness and active light sources into account). |
 | `"weather"` | `value: str \| list[str]` | Matches `game.weather` against `value` (or any entry in list). |
 | `"quest_state"` | `quest: str` (alias: `id`), optional `status`, `stage`, `outcome`, `visited_stage` | Matches quest state/history. |
 | `"stability"` | `value: float`, `op: "<" \| "<=" \| ">" \| ">=" \| "=="` | Compares `game.stability`. |
@@ -512,6 +541,8 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"update_object"` | `target`, `updates: dict` | Merges `updates` into an object or NPC dict (ends active dialogue if NPC moves, dies, or becomes incapacitated). |
 | `"update_room"` | `room` (or `target`), `updates: dict` | Merges `updates` into `rooms[room]` (e.g. `desc`, `img`, `state`, `exits`, `outdoor`). |
 | `"set_room_state"` | `room` (or `target`), `value: str` | Sets `rooms[room]["state"] = value`. |
+| `"set_room_dark"` | Optional `room` (`room_id` or `"all"`, defaults to current room), `value: bool` | Sets `rooms[room]["dark"] = value` (e.g. for power outages or restored room lighting). |
+| `"set_light"` | `target` (or `item`/`id`), `value: bool` (or `lit: bool`), optional `fuel: float` | Turns a light source on/off (stays `False` if broken, sabotaged, or empty) and optionally refills/sets its `fuel` (clamped to `max_fuel` when defined). |
 | `"set_weather"` | `value: str` | Updates global `game.weather` (storm/cyclone weather applies `0.5×` outdoor acoustic damping). |
 | `"damage_stability"` | `value: float` | Subtracts from `game.stability`. |
 | `"set_gravity"` | `value: float`, optional `room: str \| "all"` | Sets room gravity (`>= 0.0`) for `room` (default current room) or `"all"`. |

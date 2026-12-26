@@ -4,7 +4,7 @@ from __future__ import annotations
 import difflib
 from typing import TYPE_CHECKING, Any
 
-from engine.access import get_connecting_doors
+from engine.access import get_connecting_doors, get_connecting_portals
 from engine.constants import (
     ATTR_ALIASES,
     ATTR_ID,
@@ -74,14 +74,24 @@ class Resolver:
         return " ".join(cleaned.split())
 
     @staticmethod
-    def _collect_candidates(game: GameState, location_filter: str | None) -> list[dict[str, Any]]:
+    def _collect_candidates(
+        game: GameState,
+        location_filter: str | None,
+        *,
+        respect_darkness: bool = True,
+    ) -> list[dict[str, Any]]:
         """Sammelt Kandidaten basierend auf dem Filter."""
         candidates: list[dict[str, Any]] = []
+        is_dark = respect_darkness and game.is_room_dark(game.location)
         
         # Hilfsfunktion für Container-Inhalt
         visited_containers: set[str | None] = set()
 
-        def add_contents_of(container_list: list[ObjectData], check_open: bool = True) -> None:
+        def add_contents_of(
+            container_list: list[ObjectData],
+            check_open: bool = True,
+            only_visible_in_dark: bool = False,
+        ) -> None:
             for obj in container_list:
                 if obj.get('linked_exit'):
                     continue
@@ -92,35 +102,50 @@ class Resolver:
                     visited_containers.add(obj_id)
                     if not check_open or obj.get('type') == TYPE_SURFACE or obj.get('is_open', True):
                         contents = [o for o in game.objects.values() if o['location'] == obj[ATTR_ID]]
-                        candidates.extend(contents)
-                        add_contents_of(contents, check_open)
+                        if only_visible_in_dark:
+                            candidates.extend(o for o in contents if o.get('visible_in_dark'))
+                        else:
+                            candidates.extend(contents)
+                        add_contents_of(contents, check_open, only_visible_in_dark=only_visible_in_dark)
 
         # Basis-Listen (Listen-Comprehensions sind in Python sehr schnell)
         room_objs = [o for o in game.objects.values() if o['location'] == game.location]
         for door in get_connecting_doors(game, game.location):
             if door not in room_objs:
                 room_objs.append(door)
+        for portal in get_connecting_portals(game, game.location):
+            if portal not in room_objs:
+                room_objs.append(portal)
+        visible_room_objs = (
+            [
+                o
+                for o in room_objs
+                if game.connections.is_object_visible_in_dark(o, game.location)
+            ]
+            if is_dark
+            else room_objs
+        )
         inv_objs = [o for o in game.objects.values() if o['location'] == LOC_INVENTORY]
-        room_npcs = [n for n in game.npcs if n['location'] == game.location]
+        room_npcs = [] if is_dark else [n for n in game.npcs if n['location'] == game.location]
 
         if location_filter == FILTER_ROOM:
-            candidates.extend(room_objs)
+            candidates.extend(visible_room_objs)
             candidates.extend(room_npcs)
-            add_contents_of(room_objs, check_open=True)
+            add_contents_of(room_objs, check_open=True, only_visible_in_dark=is_dark)
             
         elif location_filter == FILTER_INVENTORY:
             candidates.extend(inv_objs)
             add_contents_of(inv_objs, check_open=True)
             
         elif location_filter == FILTER_RECURSIVE:
-            candidates.extend(room_objs)
+            candidates.extend(visible_room_objs)
             candidates.extend(room_npcs)
-            add_contents_of(room_objs, check_open=True)
+            add_contents_of(room_objs, check_open=True, only_visible_in_dark=is_dark)
             candidates.extend(inv_objs)
             add_contents_of(inv_objs, check_open=True)
             
         else:
-            candidates.extend(room_objs)
+            candidates.extend(visible_room_objs)
             candidates.extend(inv_objs)
             candidates.extend(room_npcs)
             
@@ -132,6 +157,8 @@ class Resolver:
         search_words: list[str],
         location_filter: str | None = None,
         verb: str = 'unknown',
+        *,
+        respect_darkness: bool = True,
     ) -> dict[str, Any] | None:
         if not search_words:
             return None
@@ -141,7 +168,9 @@ class Resolver:
         # 1. Schneller Pfad: Lokale Suche OHNE Autokorrektur
         raw_query = Resolver.normalize_term(" ".join(search_words))
         search_query = Resolver.normalize_term(" ".join(effective_words))
-        candidates = Resolver._collect_candidates(game, location_filter)
+        candidates = Resolver._collect_candidates(
+            game, location_filter, respect_darkness=respect_darkness
+        )
         
         exact_matches: list[dict[str, Any]] = []
         substring_matches: list[dict[str, Any]] = []
@@ -204,9 +233,17 @@ class Resolver:
                     if cand not in fuzzy_sub:
                         fuzzy_sub.append(cand)
             matches = fuzzy_exact or fuzzy_sub
+        elif search_query in known_terms:
+            corrected_query = search_query
         
         # 3. Ergebnis Auswertung
         if len(matches) == 0:
+            if (
+                respect_darkness
+                and location_filter != FILTER_INVENTORY
+                and game.is_room_dark(game.location)
+            ):
+                raise ResolutionError(Texts.ACTION_TOO_DARK)
             error_msg = Texts.RESOLVE_NOT_HERE.format(query=search_query)
             if not corrected_query:
                 # Es gab nicht mal einen ähnlichen Begriff im ganzen Spiel

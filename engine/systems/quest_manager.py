@@ -38,19 +38,23 @@ class QuestManager:
             raise ValueError(f"Quest '{quest_id}' ist nicht definiert.")
         return definition
 
+    def _exclusive_peers(self, quest_id: str) -> set[str]:
+        definition = self._definition(quest_id)
+        peers = set(definition.get("exclusive_with", []))
+        for other_id, other_def in self.definitions.items():
+            if quest_id in other_def.get("exclusive_with", []):
+                peers.add(other_id)
+        return peers
+
     def start_quest(self, quest_id: str) -> bool:
         definition = self._definition(quest_id)
         state = self.states.setdefault(quest_id, self._default_state())
         if state.get("status") != "inactive":
             return False
 
-        exclusive_peers = set(definition.get("exclusive_with", []))
-        for other_id, other_def in self.definitions.items():
-            if quest_id in other_def.get("exclusive_with", []):
-                exclusive_peers.add(other_id)
-
+        peers = self._exclusive_peers(quest_id)
         # Block starting if a mutually exclusive quest is already completed.
-        for other_id in exclusive_peers:
+        for other_id in peers:
             other_state = self.states.get(other_id, {})
             if other_state.get("status") == "completed":
                 return False
@@ -71,7 +75,7 @@ class QuestManager:
         self.game.log("info", Texts.QUEST_GOAL.format(goal=stages[start_stage]))
 
         # Automatically fail active quests that are mutually exclusive with this one.
-        for other_id in exclusive_peers:
+        for other_id in peers:
             other_state = self.states.get(other_id)
             if other_state and other_state.get("status") == "active":
                 self.fail_quest(other_id)
@@ -164,7 +168,7 @@ class QuestManager:
                     outcome=definition["outcomes"][validated_outcome]
                 ),
             )
-        for other_id in definition.get("exclusive_with", []):
+        for other_id in self._exclusive_peers(quest_id):
             other_state = self.states.get(other_id)
             if other_state and other_state.get("status") == "active":
                 self.fail_quest(other_id)

@@ -157,37 +157,44 @@ class AcousticsSystem:
         return 0.5 if (a_out or b_out) else 1.0
 
     def _neighbors(self, room_id: str) -> list[tuple[str, float, str | None]]:
-        room = self.game.rooms.get(room_id, {})
+        if room_id not in self.game.rooms:
+            return []
         found: dict[str, tuple[float, str | None, bool]] = {}
-        for direction, target_id in room.get("exits", {}).items():
-            raw_tx = self._calculate_exit_transmission(room_id, direction) * self._weather_damping_factor(
-                room_id, target_id
+        for conn in self.game.connections.get_connections_from(room_id):
+            target_id = conn.target_room
+            tx = max(
+                0.0,
+                min(
+                    1.0,
+                    conn.acoustic_transmission
+                    * self._weather_damping_factor(room_id, target_id),
+                ),
             )
-            tx = max(0.0, min(1.0, raw_tx))
-            has_door = bool(get_exit_doors(self.game, room_id, direction))
-            if target_id not in found or tx > found[target_id][0]:
-                found[target_id] = (tx, direction, has_door)
-
-        for target_id, data in room.get("acoustics", {}).items():
-            raw_tx = (
-                float(data)
-                if isinstance(data, (int, float))
-                else float(data.get("transmission", 0.0))
-            )
-            tx = max(0.0, min(1.0, raw_tx * self._weather_damping_factor(room_id, target_id)))
-            direction = (
-                data.get("direction_text")
-                if isinstance(data, dict)
-                else None
-            )
-            if target_id not in found:
-                found[target_id] = (tx, direction, False)
-            else:
-                cur_tx, cur_dir, has_door = found[target_id]
-                if not has_door:
-                    found[target_id] = (tx, direction or cur_dir, False)
-                elif direction:
-                    found[target_id] = (cur_tx, direction, True)
+            if conn.kind == "exit":
+                is_bare_exit = not bool(conn.doors)
+                if target_id not in found or tx > found[target_id][0]:
+                    found[target_id] = (tx, conn.direction, is_bare_exit)
+            elif conn.kind == "portal":
+                if target_id not in found:
+                    found[target_id] = (tx, conn.direction, False)
+                else:
+                    cur_tx, cur_dir, cur_bare = found[target_id]
+                    if cur_bare or tx > cur_tx:
+                        found[target_id] = (tx, conn.direction or cur_dir, False)
+            elif conn.kind == "acoustic":
+                dir_text = conn.direction_text
+                if target_id not in found:
+                    found[target_id] = (tx, dir_text, False)
+                else:
+                    cur_tx, cur_dir, cur_bare = found[target_id]
+                    if cur_bare:
+                        found[target_id] = (tx, dir_text or cur_dir, False)
+                    else:
+                        found[target_id] = (
+                            max(cur_tx, tx),
+                            dir_text or cur_dir,
+                            False,
+                        )
 
         return [
             (target_id, transmission, direction)
@@ -208,14 +215,3 @@ class AcousticsSystem:
         if exits.get("up") == listener_id:
             return Texts.ACOUSTIC_FROM_BELOW_FLOOR
         return Texts.ACOUSTIC_BEHIND_WALL.format(name=neighbor.get(ATTR_NAME, neighbor_id))
-
-    def _calculate_exit_transmission(self, room_id: str, direction: str) -> float:
-        doors = get_exit_doors(self.game, room_id, direction)
-        if not doors:
-            return ACOUSTIC_OPEN_AIR
-        return min(
-            ACOUSTIC_OPEN_DOOR
-            if obj.get("is_open", True)
-            else float(obj.get("acoustic_damping", ACOUSTIC_CLOSED_DOOR))
-            for obj in doors
-        )

@@ -31,10 +31,12 @@ class SpacyParser:
         "gehen": "move", "laufen": "move", "rennen": "move", "betreten": "move",
         "klettern": "climb", "erklimmen": "climb",
         "steigen": "climb", "kriechen": "climb", "wandern": "move",
+        "zurück": "back", "zurueck": "back", "back": "back", "retreat": "back", "umkehren": "back",
         
         # Exploration
         "schauen": "look", "ansehen": "look", "betrachten": "look", "untersuchen": "look",
         "lesen": "read", "prüfen": "look", "gucken": "look", "blicken": "look",
+        "spähen": "peek", "lugen": "peek", "peek": "peek",
         "verstecken": "hide", "ducken": "hide",
         "lauschen": "listen", "horchen": "listen", "hören": "listen", "belauschen": "listen",
         
@@ -50,7 +52,16 @@ class SpacyParser:
         "spielen": "play", "spiele": "play", "spiel": "play", "play": "play", "klimpern": "play", "musizieren": "play",
         "öffnen": "open", "aufmachen": "open",
         "schließen": "close", "zumachen": "close", 
+        "einschalten": "turn_on", "anschalten": "turn_on", "anmachen": "turn_on",
+        "anzünden": "turn_on", "entzünden": "turn_on", "zünden": "turn_on",
+        "aktivieren": "turn_on", "light": "turn_on", "ignite": "turn_on",
+        "ausschalten": "turn_off", "abschalten": "turn_off", "ausmachen": "turn_off",
+        "auspusten": "turn_off", "pusten": "turn_off", "löschen": "turn_off",
+        "deaktivieren": "turn_off", "extinguish": "turn_off", "douse": "turn_off",
+        "schalten": "switch", "knipsen": "switch", "umschalten": "switch",
+        "switch": "switch", "turn": "switch", "toggle": "switch",
         "legen": "put", "stecken": "put", "tun": "put", "platzieren": "put", "stellen": "put", "packen": "put",
+        "werfen": "throw", "schieben": "throw", "schubsen": "throw", "throw": "throw", "push": "throw", "pass": "throw",
         "wiegen": "weigh", "wiege": "weigh", "abwiegen": "weigh", "abwägen": "weigh", "weigh": "weigh", "heft": "weigh",
         "brechen": "break", "zerstören": "break", "zerschlagen": "break", "einschlagen": "break", "aufbrechen": "break", "treten": "break",
         "reparieren": "fix", "flicken": "fix", "heilen": "fix", "montieren": "fix",
@@ -222,6 +233,20 @@ class SpacyParser:
             lemma = self._safe_lemma(main_verb_token)
             raw_text = main_verb_token.text.lower()
 
+            # Sonderfall: trennbares "mach ... an/aus/auf/zu"
+            if lemma in {"mach", "mache", "machen"} or raw_text in {"mach", "mache", "machen"}:
+                from engine.parser.rule_based import RuleBasedParser
+
+                raw_tokens = [
+                    w.strip(".,!?;:")
+                    for w in cleaned_input.split()
+                    if w.strip(".,!?;:") and w.strip(".,!?;:").lower() != raw_text
+                ]
+                resolved_sep = RuleBasedParser._resolve_separable_make(raw_tokens)
+                if resolved_sep is not None:
+                    ActionDispatcher.dispatch(self.game, resolved_sep[0], resolved_sep[1])
+                    return
+
             # Sonderfall: Richtung als Haupttoken ("Norden", "s", "runter")
             direction_cmd = self._match_direction(raw_text) or self._match_direction(lemma)
             if direction_cmd:
@@ -229,7 +254,12 @@ class SpacyParser:
                 return
 
             # Fuzzy Matching für das Verb, falls Mapping fehlschlägt
-            if raw_text not in interrogatives and lemma not in interrogatives:
+            if (
+                raw_text not in interrogatives
+                and lemma not in interrogatives
+                and lemma not in {"mach", "mache", "machen"}
+                and raw_text not in {"mach", "mache", "machen"}
+            ):
                 matches = difflib.get_close_matches(lemma, self.VERB_MAP.keys(), n=1, cutoff=0.8)
                 if matches:
                     engine_cmd = self.VERB_MAP[matches[0]]

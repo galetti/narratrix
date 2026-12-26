@@ -5,6 +5,7 @@ import logging
 import random
 import re
 import threading
+from collections import deque
 from typing import Any
 
 from engine.access import get_exit_doors
@@ -18,6 +19,7 @@ from engine.constants import (
     MATTER_SOLID,
     STATE_BROKEN,
     STATE_SABOTAGED,
+    TYPE_CONTAINER,
 )
 from engine.schema import (
     EventData,
@@ -30,6 +32,7 @@ from engine.schema import (
 )
 from engine.systems.acoustics import AcousticsSystem
 from engine.systems.ai import AISystem
+from engine.systems.connections import ConnectionSystem
 from engine.systems.crafting import CraftResult, CraftingSystem
 from engine.systems.dialogue_system import DialogueSystem
 from engine.systems.effect_processor import EffectProcessingError, EffectProcessor
@@ -85,6 +88,7 @@ class GameState:
 
         start_room = config.get("meta", {}).get("start_room")
         self.location: str = start_room if start_room in self.rooms else LOC_VOID
+        self.previous_location: str | None = None
         self.visit_room(self.location)
 
         if transfer_state:
@@ -99,6 +103,7 @@ class GameState:
         self.effects: EffectProcessor = EffectProcessor(self)
         self.dialogue_system: DialogueSystem = DialogueSystem(self)
         self.crafting: CraftingSystem = CraftingSystem(self)
+        self.connections: ConnectionSystem = ConnectionSystem(self)
         self.pathfinder: Pathfinder = Pathfinder(self)
         self.ai: AISystem = AISystem(self)
         self.object_behavior: ObjectBehaviorSystem = ObjectBehaviorSystem(self)
@@ -158,7 +163,7 @@ class GameState:
                 if not obj.get("persist_across_chapters") or obj.get("location") == LOC_INVENTORY:
                     continue
                 snapshot_fields: dict[str, Any] = {}
-                for field in ("state", "is_open", "is_locked", "desc", "name", "_orig_desc", "location"):
+                for field in ("state", "is_open", "is_locked", "lit", "fuel", "desc", "name", "_orig_desc", "location"):
                     if field in obj:
                         snapshot_fields[field] = copy.deepcopy(obj[field])  # type: ignore[literal-required]
                 if snapshot_fields:
@@ -213,11 +218,14 @@ class GameState:
                     for state_key in (
                         "is_open",
                         "is_locked",
+                        "lit",
+                        "fuel",
                         "state",
                         "count",
                         ATTR_TEMP,
                         ATTR_NAME,
                         ATTR_DESC,
+                        "_orig_desc",
                         "jammed",
                     ):
                         if state_key in old_item:
@@ -235,7 +243,7 @@ class GameState:
                     continue
                 if not isinstance(saved_fields, dict):
                     continue
-                for state_key in ("state", "is_open", "is_locked", "desc", "name", "_orig_desc"):
+                for state_key in ("state", "is_open", "is_locked", "lit", "fuel", "desc", "name", "_orig_desc"):
                     if state_key in saved_fields:
                         target_obj[state_key] = copy.deepcopy(saved_fields[state_key])  # type: ignore[literal-required]
                 saved_loc = saved_fields.get("location")
@@ -358,9 +366,200 @@ class GameState:
                 collected.append(text)
         return collected
 
-    def render_room_desc(self, room_id: str) -> str:
+    def is_dark_time_phase(self) -> bool:
+        """Return whether the current in-game clock falls within the 'dark' phase (18:30-06:00)."""
         with self.lock:
-            if self.hidden_in:
+            clock_start = self.config.get("meta", {}).get("clock_start_minutes", 0)
+            base_min = (
+                int(clock_start)
+                if isinstance(clock_start, int) and not isinstance(clock_start, bool)
+                else 0
+            )
+            current_min = (base_min + int(self.time)) % 1440
+            start_min, end_min = EventManager.TIME_PHASES["dark"]
+            return EventManager._minute_in_range(current_min, start_min, end_min)
+
+    @staticmethod
+    def is_object_emitting_light(obj: ObjectData) -> bool:
+        """Return whether an object is an active, fueled, unbroken lit light source."""
+        if not obj.get("light_source") or not obj.get("lit"):
+            return False
+        if obj.get("state") in {STATE_BROKEN, STATE_SABOTAGED}:
+            return False
+        fuel = obj.get("fuel")
+        if fuel is not None and float(fuel) <= 0.0:
+            return False
+        return True
+
+    def _light_reaches_room(self, obj: ObjectData, room_id: str) -> bool:
+        """Return whether light from ``obj`` reaches ``room_id`` (unblocked by opaque containers)."""
+        loc = obj.get("location")
+        visited: set[str] = set()
+        obj_id = obj.get("id")
+        if isinstance(obj_id, str):
+            visited.add(obj_id)
+        while isinstance(loc, str):
+            if loc == room_id:
+                return True
+            if loc == LOC_INVENTORY:
+                if room_id != self.location:
+                    return False
+                if self.hidden_in:
+                    hide_obj = self.objects.get(self.hidden_in)
+                    if (
+                        hide_obj
+                        and hide_obj.get("type") == TYPE_CONTAINER
+                        and not hide_obj.get("is_open", True)
+                        and not hide_obj.get("transparent", False)
+                    ):
+                        return False
+                return True
+            if loc in self.objects:
+                if loc in visited:
+                    return False
+                visited.add(loc)
+                parent = self.objects[loc]
+                if (
+                    parent.get("type") == TYPE_CONTAINER
+                    and not parent.get("is_open", True)
+                    and not parent.get("transparent", False)
+                ):
+                    return False
+                loc = parent.get("location")
+                continue
+            npc = next((n for n in self.npcs if n.get("id") == loc), None)
+            if npc is not None:
+                return (
+                    not npc.get("remote_comms", False)
+                    and npc.get("alive", True) is not False
+                    and not bool(npc.get("incapacitated", False))
+                    and npc.get("location") == room_id
+                )
+            return False
+        return False
+
+    def get_active_light_sources(self, room_id: str | None = None) -> list[ObjectData]:
+        """Return all active light sources illuminating ``room_id`` (defaults to player's room)."""
+        with self.lock:
+            rid = room_id or self.location
+            return [
+                obj
+                for obj in self.objects.values()
+                if self.is_object_emitting_light(obj) and self._light_reaches_room(obj, rid)
+            ]
+
+    def is_room_naturally_dark(self, room_id: str | None = None) -> bool:
+        """Return whether ``room_id`` has no ambient light (ignoring active light sources)."""
+        with self.lock:
+            rid = room_id or self.location
+            room = self.rooms.get(rid)
+            if not room:
+                return False
+            if room.get("dark") is True:
+                return True
+            if room.get("dark") is False:
+                return False
+            if room.get("dark_at_night") is True:
+                return self.is_dark_time_phase()
+            if self.config.get("settings", {}).get("outdoor_dark_at_night", False):
+                tags = room.get("tags") or []
+                if bool(
+                    room.get("outdoor", False)
+                    or "outdoor" in tags
+                    or "outside" in tags
+                ):
+                    return self.is_dark_time_phase()
+            return False
+
+    def is_room_dark(
+        self, room_id: str | None = None, *, _visited: frozenset[str] = frozenset()
+    ) -> bool:
+        """Return whether ``room_id`` is currently pitch-dark (naturally dark and unlit)."""
+        with self.lock:
+            rid = room_id or self.location
+            if not self.is_room_naturally_dark(rid):
+                return False
+            if self.get_active_light_sources(rid):
+                return False
+            if not hasattr(self, "connections"):
+                return True
+
+            visited: set[str] = set(_visited) - {rid}
+            queue: deque[str] = deque([rid])
+            while queue:
+                curr = queue.popleft()
+                if curr in visited:
+                    continue
+                visited.add(curr)
+                if curr != rid:
+                    if not self.is_room_naturally_dark(curr) or self.get_active_light_sources(curr):
+                        return False
+                for conn in self.connections.get_connections_to(curr):
+                    if conn.light_mode == "full" and conn.source_room not in visited:
+                        queue.append(conn.source_room)
+                for conn in self.connections.get_connections_from(curr):
+                    if (
+                        conn.kind == "portal"
+                        and conn.light_mode == "full"
+                        and conn.target_room not in visited
+                    ):
+                        queue.append(conn.target_room)
+            return True
+
+    def get_visible_exits(self, room_id: str | None = None) -> list[str]:
+        """Return exits perceptible to the player from ``room_id``."""
+        with self.lock:
+            rid = room_id or self.location
+            room = self.rooms.get(rid)
+            if not room:
+                return []
+            exits = room.get("exits", {})
+            is_dark = self.is_room_dark(rid)
+            visible: list[str] = []
+            if not is_dark:
+                visible.extend(exits.keys())
+                if hasattr(self, "connections"):
+                    for conn in self.connections.get_connections_from(rid):
+                        if (
+                            conn.kind == "portal"
+                            and conn.passable
+                            and conn.direction
+                            and conn.direction not in visible
+                        ):
+                            visible.append(conn.direction)
+                return visible
+            if hasattr(self, "connections"):
+                for conn in self.connections.get_connections_from(rid):
+                    if conn.kind == "acoustic" or not conn.direction:
+                        continue
+                    if conn.kind == "portal" and not conn.passable:
+                        continue
+                    if conn.direction in visible:
+                        continue
+                    if (
+                        (rid == self.location and self.previous_location and conn.target_room == self.previous_location)
+                        or (conn.light_mode in {"spill", "full"} and not self.is_room_dark(conn.target_room))
+                    ):
+                        visible.append(conn.direction)
+                return visible
+            for direction, dest in exits.items():
+                if rid == self.location and self.previous_location and dest == self.previous_location:
+                    visible.append(direction)
+                    continue
+                if dest in self.rooms and not self.is_room_dark(dest):
+                    doors = get_exit_doors(self, rid, direction)
+                    if all(
+                        bool(d.get("is_open", True))
+                        or d.get("state") == STATE_BROKEN
+                        or bool(d.get("transparent", False))
+                        for d in doors
+                    ):
+                        visible.append(direction)
+            return visible
+
+    def render_room_desc(self, room_id: str, *, for_remote_view: bool = False) -> str:
+        with self.lock:
+            if not for_remote_view and self.hidden_in:
                 container = self.objects.get(self.hidden_in)
                 name = container[ATTR_NAME] if container else Texts.STATE_HIDDEN_CONTAINER_FALLBACK
                 return Texts.STATE_HIDDEN_DESC.format(name=name)
@@ -368,6 +567,16 @@ class GameState:
             room = self.rooms.get(room_id)
             if not room:
                 return f"ERROR: Raum '{room_id}' nicht gefunden."
+
+            if self.is_room_dark(room_id):
+                dark_raw = room.get("dark_desc")
+                if isinstance(dark_raw, str) and dark_raw:
+                    description = self._substitute_room_placeholders(dark_raw)
+                else:
+                    description = Texts.LOOK_DARK_ROOM_DEFAULT
+                if not for_remote_view and self.elevation > 0:
+                    description += Texts.STATE_ELEVATION_NOTE.format(level=self.elevation)
+                return description
 
             base_desc = self._select_variant_text(
                 room.get("desc_variants"), str(room.get(ATTR_DESC, ""))
@@ -377,7 +586,7 @@ class GameState:
             if addons:
                 addon_block = " ".join(self._substitute_room_placeholders(a) for a in addons)
                 description = f"{description} {addon_block}".strip() if description else addon_block
-            if self.elevation > 0:
+            if not for_remote_view and self.elevation > 0:
                 description += Texts.STATE_ELEVATION_NOTE.format(level=self.elevation)
             return description
 
@@ -399,11 +608,15 @@ class GameState:
                 return f"{base_desc} {addon_block}".strip() if base_desc else addon_block
             return base_desc
 
-    def get_room_img(self, room_id: str) -> str:
+    def get_room_img(self, room_id: str, *, ignore_dark: bool = False) -> str:
         with self.lock:
             room = self.rooms.get(room_id)
             if not room:
                 return "???"
+            if not ignore_dark and self.is_room_dark(room_id):
+                dark_img = room.get("dark_img")
+                if isinstance(dark_img, str) and dark_img:
+                    return dark_img
             variants = room.get("img_variants")
             if isinstance(variants, list) and variants and hasattr(self, "events"):
                 sorted_variants = sorted(
@@ -431,35 +644,46 @@ class GameState:
     def get_snapshot(self) -> GameSnapshot:
         with self.lock:
             room = self.rooms.get(self.location)
+            room_is_dark = self.is_room_dark(self.location)
+            room_has_dark_img = bool(
+                room_is_dark
+                and room
+                and isinstance(room.get("dark_img"), str)
+                and room["dark_img"]
+            )
             partner_name = None
             partner_img = None
+            dialogue_img_val = "???"
             if self.dialogue_active and self.dialogue_partner:
                 partner_name = self.dialogue_partner[ATTR_NAME]
-                partner_img = self.dialogue_partner.get("img")
+                if not room_is_dark or self.dialogue_partner.get("remote_comms", False):
+                    partner_img = self.dialogue_partner.get("img")
+                    dialogue_img_val = partner_img or partner_name or "???"
             present_npcs: list[str] = []
             present_npc_imgs: list[str] = []
-            for npc in self.npcs:
-                if npc.get("location") != self.location or npc.get("alive") is False:
-                    continue
-                npc_level = int(npc.get("level", 0))
-                display_name = (
-                    self.ai.get_display_name(npc)
-                    if hasattr(self, "ai")
-                    else str(npc[ATTR_NAME])
-                )
-                label = display_name
-                if npc_level > self.elevation:
-                    label += Texts.LEVEL_INFO_UP.format(level=npc_level)
-                elif npc_level < self.elevation:
-                    label += Texts.LEVEL_INFO_DOWN.format(level=npc_level)
-                present_npcs.append(label)
-                npc_img = npc.get("img")
-                if (
-                    display_name == str(npc[ATTR_NAME])
-                    and isinstance(npc_img, str)
-                    and npc_img
-                ):
-                    present_npc_imgs.append(npc_img)
+            if not room_is_dark:
+                for npc in self.npcs:
+                    if npc.get("location") != self.location or npc.get("alive") is False:
+                        continue
+                    npc_level = int(npc.get("level", 0))
+                    display_name = (
+                        self.ai.get_display_name(npc)
+                        if hasattr(self, "ai")
+                        else str(npc[ATTR_NAME])
+                    )
+                    label = display_name
+                    if npc_level > self.elevation:
+                        label += Texts.LEVEL_INFO_UP.format(level=npc_level)
+                    elif npc_level < self.elevation:
+                        label += Texts.LEVEL_INFO_DOWN.format(level=npc_level)
+                    present_npcs.append(label)
+                    npc_img = npc.get("img")
+                    if (
+                        display_name == str(npc[ATTR_NAME])
+                        and isinstance(npc_img, str)
+                        and npc_img
+                    ):
+                        present_npc_imgs.append(npc_img)
             active_quest_info: str | None = None
             if hasattr(self, "quests") and hasattr(self.quests, "states"):
                 for q_id, q_state in self.quests.states.items():
@@ -471,7 +695,7 @@ class GameState:
                         active_quest_info = f"{title}: {stage_desc}" if stage_desc else title
                         break
 
-            visible_exits = list(room.get("exits", {}).keys()) if room else []
+            visible_exits = self.get_visible_exits(self.location) if room else []
 
             raw_minimap = self.config.get("minimap", False)
             if isinstance(raw_minimap, dict):
@@ -516,12 +740,23 @@ class GameState:
                         or "outdoor" in tags
                         or "outside" in tags
                     )
+                    sight_edges: list[tuple[str | None, str]] = []
+                    if hasattr(self, "connections"):
+                        for conn in self.connections.get_connections_from(rid):
+                            if (
+                                conn.kind == "portal"
+                                and conn.target_room in visited_room_ids
+                                and (conn.can_peek or conn.clear_sight)
+                            ):
+                                sight_edges.append((conn.direction, conn.target_room))
                     visited_rooms[rid] = {
                         "name": rdata.get(ATTR_NAME, rid),
                         "exits": dict(rdata.get("exits", {})),
-                        "has_npc": rid in npc_rooms and rid in visible_rooms,
+                        "sight_edges": sight_edges,
+                        "has_npc": rid in npc_rooms and rid in visible_rooms and not self.is_room_dark(rid),
                         "has_noise": rid in audible_noise_rooms and rid not in visible_rooms,
                         "outdoor": is_outdoor,
+                        "is_dark": self.is_room_dark(rid),
                         "elevations": sorted(room_elevations.get(rid, set())),
                     }
 
@@ -544,17 +779,20 @@ class GameState:
                 "location": self.location,
                 "room_name": room[ATTR_NAME] if room else Texts.MAP_UNKNOWN_ROOM,
                 "room_img": self.get_room_img(self.location) if room else "???",
+                "room_img_fallback": self.get_room_img(self.location, ignore_dark=True) if room else "???",
                 "dialogue_active": self.dialogue_active,
                 "dialogue_header": (
                     Texts.STATE_DIALOGUE_SNAPSHOT_HEADER.format(npc=partner_name.upper())
                     if partner_name
                     else ""
                 ),
-                "dialogue_img": partner_img or partner_name or "???",
+                "dialogue_img": dialogue_img_val,
                 "logs": list(self.logs),
                 "elevation": self.elevation,
                 "present_npcs": present_npcs,
                 "present_npc_imgs": present_npc_imgs,
+                "room_is_dark": room_is_dark,
+                "room_has_dark_img": room_has_dark_img,
                 "exits": visible_exits,
                 "active_quest_info": active_quest_info,
                 "minimap_enabled": minimap_enabled,
@@ -569,17 +807,25 @@ class GameState:
         cur_room = self.rooms.get(self.location)
         if not cur_room:
             return visible
+        cur_dark = self.is_room_dark(self.location)
         for direction, dest_id in cur_room.get("exits", {}).items():
             if dest_id not in self.rooms:
                 continue
+            if cur_dark and self.is_room_dark(dest_id):
+                continue
             doors = get_exit_doors(self, self.location, direction)
             if all(
-                bool(d.get("is_open", False))
+                bool(d.get("is_open", True))
                 or d.get("state") == STATE_BROKEN
                 or bool(d.get("transparent", False))
                 for d in doors
             ):
                 visible.add(dest_id)
+        if hasattr(self, "connections"):
+            for conn in self.connections.get_connections_from(self.location):
+                if conn.kind == "portal" and conn.clear_sight and conn.target_room in self.rooms:
+                    if not cur_dark or not self.is_room_dark(conn.target_room):
+                        visible.add(conn.target_room)
         return visible
 
     def _audible_noise_rooms(
@@ -662,6 +908,7 @@ class GameState:
         if minutes <= 0:
             return
         with self.lock:
+            was_dark = self.is_room_dark(self.location)
             self.time += minutes
             ambient_factor = 1 - (0.9 ** minutes)
             for obj in self.objects.values():
@@ -669,6 +916,32 @@ class GameState:
                 if current != 20:
                     updated = current + (20 - current) * ambient_factor
                     obj[ATTR_TEMP] = 20 if abs(updated - 20) < 0.5 else updated
+                if obj.get("light_source") and obj.get("lit") and obj.get("state") not in {STATE_BROKEN, STATE_SABOTAGED}:
+                    raw_fuel = obj.get("fuel")
+                    if raw_fuel is not None:
+                        old_fuel = float(raw_fuel)
+                        if old_fuel <= 0.0:
+                            obj["lit"] = False
+                        else:
+                            new_fuel = max(0.0, old_fuel - float(minutes))
+                            obj["fuel"] = (
+                                int(new_fuel)
+                                if isinstance(raw_fuel, int) and float(new_fuel).is_integer()
+                                else new_fuel
+                            )
+                            is_near = self._light_reaches_room(obj, self.location)
+                            warn_at = obj.get("fuel_warn_at")
+                            if (
+                                warn_at is not None
+                                and new_fuel > 0.0
+                                and old_fuel > float(warn_at) >= new_fuel
+                                and is_near
+                            ):
+                                self.log("info", Texts.LIGHT_FUEL_LOW.format(name=obj[ATTR_NAME]))
+                            if new_fuel <= 0.0:
+                                obj["lit"] = False
+                                if is_near:
+                                    self.log("alarm", Texts.LIGHT_FUEL_DEPLETED.format(name=obj[ATTR_NAME]))
 
             try:
                 self.events.update()
@@ -680,6 +953,12 @@ class GameState:
             except (EffectProcessingError, KeyError, ValueError, TypeError, RuntimeError) as exc:
                 logger.exception("Simulationsfehler: %s", exc)
                 self.log("error", Texts.STATE_SIM_ERROR.format(error=exc))
+
+            is_now_dark = self.is_room_dark(self.location)
+            if not was_dark and is_now_dark:
+                self.log("info", Texts.LIGHT_ROOM_NOW_DARK)
+            elif was_dark and not is_now_dark:
+                self.log("info", Texts.LIGHT_ROOM_NOW_LIT)
 
             if self.stability <= 0 and not self.game_over:
                 show_stab = bool(self.config.get("settings", {}).get("show_stability", True))
@@ -715,6 +994,7 @@ class GameState:
                     "chapter": self.config.get("meta", {}).get("module"),
                 },
                 "location": self.location,
+                "previous_location": self.previous_location,
                 "time": self.time,
                 "weather": self.weather,
                 "stability": self.stability,
@@ -787,6 +1067,10 @@ class GameState:
                 new_location = data["location"]
                 if not isinstance(new_location, str) or new_location not in new_rooms:
                     raise ValueError(f"Gespeicherter Raum '{new_location}' fehlt.")
+                raw_prev = data.get("previous_location")
+                new_previous_location = (
+                    raw_prev if isinstance(raw_prev, str) and raw_prev in new_rooms else None
+                )
 
                 new_objects = copy.deepcopy(raw_objects)
                 new_npcs = copy.deepcopy(raw_npcs)
@@ -836,6 +1120,7 @@ class GameState:
                 self.npcs = new_npcs
                 self.combinations = new_combinations
                 self.location = new_location
+                self.previous_location = new_previous_location
                 self.time = new_time
                 self.weather = new_weather
                 self.stability = new_stability

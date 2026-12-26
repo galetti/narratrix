@@ -160,6 +160,13 @@ class EventManager:
             room = self.game.rooms.get(room_id) if isinstance(room_id, str) else None
             target_state = condition.get("state", condition.get("value"))
             result = bool(room is not None and room.get("state", "normal") == target_state)
+        elif condition_type == "room_dark":
+            room_id = condition.get("room") or self.game.location
+            expected = bool(condition.get("value", True))
+            if isinstance(room_id, str) and room_id in self.game.rooms:
+                result = self.game.is_room_dark(room_id) == expected
+            else:
+                result = False
         elif condition_type == "weather":
             values = condition.get("values")
             if isinstance(values, list):
@@ -188,6 +195,10 @@ class EventManager:
                 if "is_locked" in condition:
                     matches = matches and bool(entity.get("is_locked")) == bool(
                         condition.get("is_locked")
+                    )
+                if "lit" in condition:
+                    matches = matches and bool(entity.get("lit", False)) == bool(
+                        condition.get("lit")
                     )
                 result = matches
         elif condition_type == "scale_weight":
@@ -496,6 +507,18 @@ class EventManager:
         for ev in self.events:
             if not ev.get("sound_msg") or not ev.get("origin_id"):
                 continue
+            trigger_type = ev.get("trigger", "manual")
+            if trigger_type == "time" and self.game.time < ev.get("trigger_time", 0):
+                continue
+            if trigger_type == "complex":
+                conditions = ev.get("conditions", [])
+                operator = str(ev.get("operator", "AND")).upper()
+                results = [self.evaluate_condition(c) for c in conditions]
+                complex_ok = bool(results) and (
+                    all(results) if operator == "AND" else any(results)
+                )
+                if not complex_ok:
+                    continue
             cond = ev.get("condition")
             if cond and not self.evaluate_condition(cond):
                 continue
@@ -509,11 +532,16 @@ class EventManager:
                 active_node = state.get("active_node")
                 tree_def = trees.definitions.get(tree_id, {})
                 node_def = tree_def.get("nodes", {}).get(active_node, {}) if active_node else {}
-                for branch in node_def.get("branches", []):
-                    if not branch.get("sound_msg") or not branch.get("origin_id"):
-                        continue
-                    cond = branch.get("condition")
-                    if cond and not self.evaluate_condition(cond):
-                        continue
-                    sources.append(dict(branch))
+                prev_tree_id = trees.current_tree_id
+                trees.current_tree_id = tree_id
+                try:
+                    for branch in node_def.get("branches", []):
+                        if not branch.get("sound_msg") or not branch.get("origin_id"):
+                            continue
+                        cond = branch.get("condition")
+                        if cond and not self.evaluate_condition(cond):
+                            continue
+                        sources.append(dict(branch))
+                finally:
+                    trees.current_tree_id = prev_tree_id
         return sources

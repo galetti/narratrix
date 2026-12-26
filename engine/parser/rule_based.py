@@ -45,11 +45,17 @@ class RuleBasedParser:
         verb_input = words[0]
         args = words[1:]
 
+        if verb_input in {"mach", "mache", "machen"} and args:
+            resolved_sep = RuleBasedParser._resolve_separable_make(args)
+            if resolved_sep is not None:
+                ActionDispatcher.dispatch(self.game, resolved_sep[0], resolved_sep[1])
+                return
+
         # A. Exakter Match oder Synonym-Check
         canonical = self._get_canonical(verb_input)
         
         # B. Fuzzy Match (Falls kein exakter Treffer)
-        if not canonical:
+        if not canonical and verb_input not in {"mach", "mache", "machen"}:
             canonical = self._get_fuzzy_verb(verb_input)
             # Optional: Feedback geben, z.B.:
             # if canonical: self.game.log('info', f"(Ich nehme an, du meinst '{canonical}')")
@@ -57,6 +63,26 @@ class RuleBasedParser:
         final_verb = canonical if canonical else verb_input
         
         ActionDispatcher.dispatch(self.game, final_verb, args)
+
+    @staticmethod
+    def _resolve_separable_make(args: list[str]) -> tuple[str, list[str]] | None:
+        if not args:
+            return None
+        particle_map = {
+            "aus": "turn_off",
+            "ab": "turn_off",
+            "an": "turn_on",
+            "ein": "turn_on",
+            "auf": "open",
+            "zu": "close",
+        }
+        last = args[-1].lower()
+        if last in particle_map:
+            return particle_map[last], args[:-1]
+        first = args[0].lower()
+        if len(args) >= 2 and first in {"aus", "ab", "an", "auf", "zu"}:
+            return particle_map[first], args[1:]
+        return None
 
     def _get_canonical(self, word: str) -> str | None:
         """Prüft auf exakte Übereinstimmung mit einem Verb oder dessen Synonymen."""

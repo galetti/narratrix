@@ -22,6 +22,7 @@ class ConditionDict(TypedDict, total=False):
     state: str
     is_open: bool
     is_locked: bool
+    lit: bool
     quest: str
     status: str
     stage: int | str
@@ -70,6 +71,8 @@ class EffectData(TypedDict, total=False):
     stage: int | str
     quest_update: dict[str, Any]
     chapter: str
+    lit: bool
+    fuel: int | float
 
 
 class AcousticConnectionData(TypedDict, total=False):
@@ -116,6 +119,10 @@ class RoomData(TypedDict, total=False):
     state: str
     gravity: float
     outdoor: bool
+    dark: bool
+    dark_at_night: bool
+    dark_desc: str
+    dark_img: str
     owner: str
     private: bool
     restricted_actions: list[str]
@@ -161,6 +168,19 @@ class ObjectData(TypedDict, total=False):
     is_locked: bool
     key_id: str
     linked_exit: str
+    connects_to: str
+    two_way: bool
+    direction: str
+    passable: bool | str
+    broken_passable: bool
+    sight: bool | str
+    light_spill: bool | str
+    acoustic_open: float
+    acoustic_closed: float
+    pass_items: bool | str
+    max_pass_weight: float
+    view_blocked_msg: str
+    look_through_desc: str
     transparent: bool
     acoustic_damping: float
     acoustic_boost: float
@@ -172,6 +192,13 @@ class ObjectData(TypedDict, total=False):
     hot: bool
     usable: bool
     movable: bool
+    light_source: bool
+    lit: bool
+    switchable: bool
+    fuel: int | float
+    max_fuel: int | float
+    fuel_warn_at: int | float
+    visible_in_dark: bool
     max_weight: float
     capacity: float
     is_scale: bool
@@ -194,6 +221,9 @@ class ObjectData(TypedDict, total=False):
     on_read: EffectData | list[EffectData]
     on_open: EffectData | list[EffectData]
     on_play: EffectData | list[EffectData]
+    on_turn_on: EffectData | list[EffectData]
+    on_turn_off: EffectData | list[EffectData]
+    on_peek: EffectData | list[EffectData]
     owner: str
     private: bool
     restricted_actions: list[str]
@@ -461,6 +491,8 @@ class GameSnapshot(TypedDict, total=False):
     elevation: int
     present_npcs: list[str]
     present_npc_imgs: list[str]
+    room_is_dark: bool
+    room_has_dark_img: bool
     exits: list[str]
     active_quest_info: str | None
     minimap_enabled: bool
@@ -537,6 +569,7 @@ SUPPORTED_CONDITIONS: set[str] = {
     "knowledge",
     "location",
     "room_state",
+    "room_dark",
     "weather",
     "item_location",
     "object_state",
@@ -572,6 +605,8 @@ SUPPORTED_EFFECTS: set[str] = {
     "set_npc_state",
     "update_room",
     "set_room_state",
+    "set_room_dark",
+    "set_light",
     "set_weather",
     "learn",
     "forget",
@@ -806,6 +841,18 @@ def _validate_condition(
             isinstance(state_val, str) and bool(state_val),
             f"{context}: Bedingung 'room_state' benötigt nicht-leeres 'state' oder 'value'.",
         )
+    elif condition_type == "room_dark":
+        room_ref = condition.get("room")
+        if room_ref is not None:
+            _require(
+                isinstance(room_ref, str) and room_ref in room_ids,
+                f"{context}: Bedingung 'room_dark' verweist auf unbekannten Raum '{room_ref}'.",
+            )
+        if "value" in condition:
+            _require(
+                isinstance(condition.get("value"), bool),
+                f"{context}: Bedingung 'room_dark' benötigt 'value' als Boolean.",
+            )
     elif condition_type == "weather":
         values = condition.get("values")
         if values is not None:
@@ -831,10 +878,16 @@ def _validate_condition(
             f"{context}: Bedingung 'item_location' hat ungültige Location '{condition.get('location')}'.",
         )
     elif condition_type == "object_state":
+        item_ref = condition.get("item") or condition.get("id")
         _require(
-            condition.get("item") in (object_ids | npc_ids),
-            f"{context}: Bedingung 'object_state' verweist auf unbekanntes Ziel '{condition.get('item')}'.",
+            item_ref in (object_ids | npc_ids),
+            f"{context}: Bedingung 'object_state' verweist auf unbekanntes Ziel '{item_ref}'.",
         )
+        if "lit" in condition:
+            _require(
+                isinstance(condition.get("lit"), bool),
+                f"{context}: Bedingung 'object_state' benötigt 'lit' als Boolean.",
+            )
     elif condition_type == "scale_weight":
         target = (
             condition.get("item")
@@ -936,6 +989,13 @@ def _validate_condition(
                 "from" in condition and "to" in condition,
                 f"{context}: Bedingung 'time_of_day' benötigt 'phase' oder 'from'/'to'.",
             )
+            for bound_key in ("from", "to"):
+                bound_val = condition.get(bound_key)
+                _require(
+                    _is_valid_hhmm(bound_val)
+                    or (isinstance(bound_val, int) and not isinstance(bound_val, bool)),
+                    f"{context}: Bedingung 'time_of_day.{bound_key}' hat ungültige Zeitangabe '{bound_val}'.",
+                )
     elif condition_type == "time_in_node":
         value = condition.get("value")
         _require(
@@ -1019,7 +1079,7 @@ def _validate_condition(
             )
         if "room" in condition:
             _require(
-                condition.get("room") in valid_locations,
+                condition.get("room") in room_ids,
                 f"{context}: Bedingung 'gravity' verweist auf unbekannten Raum '{condition.get('room')}'.",
             )
 
@@ -1084,6 +1144,31 @@ def _validate_effect(
             isinstance(weather_val, str) and bool(weather_val),
             f"{context}: Effekt 'set_weather' benötigt nicht-leeres 'value'.",
         )
+    elif effect_type == "set_room_dark":
+        _require(
+            isinstance(effect.get("value"), bool),
+            f"{context}: Effekt 'set_room_dark' benötigt 'value' als Boolean.",
+        )
+        room_ref = effect.get("room") or effect.get("target")
+        if room_ref is not None and room_ref != "all" and room_ids is not None:
+            _require(
+                isinstance(room_ref, str) and room_ref in room_ids,
+                f"{context}: Effekt 'set_room_dark' verweist auf unbekannten Raum '{room_ref}'.",
+            )
+    elif effect_type == "set_light":
+        light_val = effect.get("value") if "value" in effect else effect.get("lit")
+        _require(
+            isinstance(light_val, bool),
+            f"{context}: Effekt 'set_light' benötigt 'value' oder 'lit' als Boolean.",
+        )
+        if "fuel" in effect:
+            fuel_val = effect.get("fuel")
+            _require(
+                isinstance(fuel_val, (int, float))
+                and not isinstance(fuel_val, bool)
+                and fuel_val >= 0,
+                f"{context}: Effekt 'set_light' benötigt numerisches 'fuel' >= 0.",
+            )
     elif effect_type == "forget":
         fact_val = effect.get("fact") or effect.get("value")
         _require(
@@ -1117,6 +1202,11 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 isinstance(d_mode, str) and d_mode in {"menu", "hybrid", "freeform"},
                 f"Ungültiger 'settings.dialogue_mode': {d_mode!r} (erlaubt: 'menu', 'hybrid', 'freeform').",
             )
+        if "outdoor_dark_at_night" in settings_cfg and settings_cfg["outdoor_dark_at_night"] is not None:
+            _require(
+                isinstance(settings_cfg["outdoor_dark_at_night"], bool),
+                "'settings.outdoor_dark_at_night' muss ein Boolean sein.",
+            )
     knowledge_notes = config.get("knowledge_notes")
     if knowledge_notes is not None:
         _require(isinstance(knowledge_notes, dict), "'knowledge_notes' muss ein Dict sein.")
@@ -1143,6 +1233,18 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 isinstance(room.get("outdoor"), bool),
                 f"Raum '{room_id}': 'outdoor' muss ein Boolean sein.",
             )
+        for bool_room_field in ("dark", "dark_at_night"):
+            if bool_room_field in room:
+                _require(
+                    isinstance(room.get(bool_room_field), bool),
+                    f"Raum '{room_id}': '{bool_room_field}' muss ein Boolean sein.",
+                )
+        for text_room_field in ("dark_desc", "dark_img"):
+            if text_room_field in room and room[text_room_field] is not None:
+                _require(
+                    isinstance(room[text_room_field], str) and bool(room[text_room_field]),
+                    f"Raum '{room_id}': '{text_room_field}' muss ein nicht-leerer String sein.",
+                )
         for direction, target in room.get("exits", {}).items():
             _require(target in room_ids, f"Raum '{room_id}': Exit '{direction}' -> '{target}' fehlt.")
         acoustics = room.get("acoustics")
@@ -1155,6 +1257,23 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 )
 
     object_ids = set(objects)
+    for room_id, room in rooms.items():
+        if "climb_targets" in room and room["climb_targets"] is not None:
+            climb_targets = room["climb_targets"]
+            _require(
+                isinstance(climb_targets, dict),
+                f"Raum '{room_id}': 'climb_targets' muss ein Dict sein.",
+            )
+            for climb_obj_id, target_room in climb_targets.items():
+                _require(
+                    climb_obj_id in object_ids,
+                    f"Raum '{room_id}': climb_targets verweist auf unbekanntes Objekt '{climb_obj_id}'.",
+                )
+                _require(
+                    target_room in room_ids,
+                    f"Raum '{room_id}': climb_targets['{climb_obj_id}'] verweist auf unbekannten Raum '{target_room}'.",
+                )
+
     resource_ids: set[str] = set()
     for object_id, obj in objects.items():
         _require(isinstance(obj, dict), f"Objekt '{object_id}' muss ein Dict sein.")
@@ -1199,17 +1318,85 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     obj["linked_exit"] in rooms[obj["location"]].get("exits", {}),
                     f"Objekt '{object_id}': linked_exit '{obj['linked_exit']}' existiert nicht in Raum '{obj['location']}'.",
                 )
-        if "openable" in obj:
+        if "connects_to" in obj and obj["connects_to"] is not None:
+            target_room = obj["connects_to"]
             _require(
-                isinstance(obj["openable"], bool),
-                f"Objekt '{object_id}': 'openable' muss ein Boolean sein.",
+                isinstance(target_room, str) and target_room in room_ids,
+                f"Objekt '{object_id}': connects_to '{target_room}' fehlt in rooms.",
             )
-        if "playable" in obj:
+            if obj.get("location") in room_ids:
+                _require(
+                    target_room != obj.get("location"),
+                    f"Objekt '{object_id}': connects_to darf nicht auf den eigenen Raum '{target_room}' zeigen.",
+                )
+        if "direction" in obj and obj["direction"] is not None:
+            valid_dirs = {
+                "north", "south", "east", "west", "up", "down", "out",
+                "northeast", "northwest", "southeast", "southwest",
+            }
             _require(
-                isinstance(obj["playable"], bool),
-                f"Objekt '{object_id}': 'playable' muss ein Boolean sein.",
+                isinstance(obj["direction"], str) and obj["direction"] in valid_dirs,
+                f"Objekt '{object_id}': ungültige direction '{obj['direction']}'.",
             )
-        for text_field in ("open_desc", "read_text", "play_text", "play_audience_text", "scale_display_fmt"):
+        if "passable" in obj and obj["passable"] is not None:
+            pass_val = obj["passable"]
+            _require(
+                isinstance(pass_val, bool)
+                or (isinstance(pass_val, str) and pass_val in {"open", "broken_only", "always"}),
+                f"Objekt '{object_id}': 'passable' muss bool oder 'open'/'broken_only'/'always' sein.",
+            )
+        if "sight" in obj and obj["sight"] is not None:
+            sight_val = obj["sight"]
+            _require(
+                isinstance(sight_val, bool)
+                or (isinstance(sight_val, str) and sight_val in {"peek", "clear"}),
+                f"Objekt '{object_id}': 'sight' muss bool oder 'peek'/'clear' sein.",
+            )
+        if "light_spill" in obj and obj["light_spill"] is not None:
+            spill_val = obj["light_spill"]
+            _require(
+                isinstance(spill_val, bool)
+                or (isinstance(spill_val, str) and spill_val in {"none", "spill", "full"}),
+                f"Objekt '{object_id}': 'light_spill' muss bool oder 'none'/'spill'/'full' sein.",
+            )
+        for acoustic_key in ("acoustic_open", "acoustic_closed"):
+            if acoustic_key in obj and obj[acoustic_key] is not None:
+                a_val = obj[acoustic_key]
+                _require(
+                    isinstance(a_val, (int, float))
+                    and not isinstance(a_val, bool)
+                    and 0.0 <= float(a_val) <= 1.0,
+                    f"Objekt '{object_id}': '{acoustic_key}' muss zwischen 0.0 und 1.0 liegen.",
+                )
+        if "pass_items" in obj and obj["pass_items"] is not None:
+            pi_val = obj["pass_items"]
+            _require(
+                isinstance(pi_val, bool) or pi_val == "always",
+                f"Objekt '{object_id}': 'pass_items' muss bool oder 'always' sein.",
+            )
+        if "max_pass_weight" in obj and obj["max_pass_weight"] is not None:
+            mw_val = obj["max_pass_weight"]
+            _require(
+                isinstance(mw_val, (int, float))
+                and not isinstance(mw_val, bool)
+                and float(mw_val) >= 0.0,
+                f"Objekt '{object_id}': 'max_pass_weight' muss eine Zahl >= 0 sein.",
+            )
+        for bool_prop in ("openable", "playable"):
+            if bool_prop in obj:
+                _require(
+                    isinstance(obj[bool_prop], bool),
+                    f"Objekt '{object_id}': '{bool_prop}' muss ein Boolean sein.",
+                )
+        for text_field in (
+            "open_desc",
+            "read_text",
+            "play_text",
+            "play_audience_text",
+            "scale_display_fmt",
+            "view_blocked_msg",
+            "look_through_desc",
+        ):
             if text_field in obj and obj[text_field] is not None:
                 _require(
                     isinstance(obj[text_field], str) and bool(obj[text_field]),
@@ -1246,12 +1433,47 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 isinstance(noise, (int, float)) and not isinstance(noise, bool) and noise >= 0,
                 f"Objekt '{object_id}': break_noise muss eine Zahl >= 0 sein.",
             )
-        for bool_field in ("hiding_spot", "hide_container_tag", "visible_when_carried", "persist_across_chapters"):
+        for bool_field in (
+            "hiding_spot",
+            "hide_container_tag",
+            "visible_when_carried",
+            "persist_across_chapters",
+            "light_source",
+            "lit",
+            "switchable",
+            "visible_in_dark",
+            "two_way",
+            "broken_passable",
+        ):
             if bool_field in obj:
                 _require(
                     isinstance(obj[bool_field], bool),
                     f"Objekt '{object_id}': {bool_field} muss ein Boolean sein.",
                 )
+        if "fuel" in obj and obj["fuel"] is not None:
+            fuel_val = obj["fuel"]
+            _require(
+                isinstance(fuel_val, (int, float))
+                and not isinstance(fuel_val, bool)
+                and fuel_val >= 0,
+                f"Objekt '{object_id}': 'fuel' muss eine Zahl >= 0 sein.",
+            )
+        if "max_fuel" in obj and obj["max_fuel"] is not None:
+            max_fuel_val = obj["max_fuel"]
+            _require(
+                isinstance(max_fuel_val, (int, float))
+                and not isinstance(max_fuel_val, bool)
+                and max_fuel_val > 0,
+                f"Objekt '{object_id}': 'max_fuel' muss eine Zahl > 0 sein.",
+            )
+        if "fuel_warn_at" in obj and obj["fuel_warn_at"] is not None:
+            warn_val = obj["fuel_warn_at"]
+            _require(
+                isinstance(warn_val, (int, float))
+                and not isinstance(warn_val, bool)
+                and warn_val >= 0,
+                f"Objekt '{object_id}': 'fuel_warn_at' muss eine Zahl >= 0 sein.",
+            )
 
     for npc in npcs:
         _require(
@@ -1595,6 +1817,28 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 isinstance(weather_val, str) and bool(weather_val),
                 f"{context}: 'set_weather' benötigt nicht-leeres 'value'.",
             )
+        elif effect_type == "set_room_dark":
+            _require(
+                isinstance(effect.get("value"), bool),
+                f"{context}: 'set_room_dark' benötigt 'value' als Boolean.",
+            )
+            room_ref = effect.get("room") or effect.get("target")
+            if room_ref is not None and room_ref != "all":
+                _require(
+                    isinstance(room_ref, str) and room_ref in room_ids,
+                    f"{context}: 'set_room_dark' verweist auf unbekannten Raum '{room_ref}'.",
+                )
+        elif effect_type == "set_light":
+            target_id = effect.get("target") or effect.get("item") or effect.get("id")
+            _require(
+                target_id in object_ids,
+                f"{context}: 'set_light' verweist auf unbekanntes Objekt '{target_id}'.",
+            )
+            light_val = effect.get("value") if "value" in effect else effect.get("lit")
+            _require(
+                isinstance(light_val, bool),
+                f"{context}: 'set_light' benötigt 'value' oder 'lit' als Boolean.",
+            )
         elif effect_type in {"spawn_item", "receive_item"}:
             item_id = effect.get("item") or effect.get("item_id")
             _require(item_id in object_ids, f"{context}: Item '{item_id}' fehlt.")
@@ -1831,7 +2075,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         if "desc_addons" in obj:
             _validate_desc_entries(obj["desc_addons"], f"Objekt '{object_id}'", field_name="desc_addons")
         _validate_privacy_fields(obj, f"Objekt '{object_id}'")
-        for hook_key in ("on_examine", "on_read", "on_open", "on_play"):
+        for hook_key in ("on_examine", "on_read", "on_open", "on_play", "on_turn_on", "on_turn_off", "on_peek"):
             if hook_key in obj and obj[hook_key] is not None:
                 hook_effects = obj[hook_key]
                 if not isinstance(hook_effects, list):

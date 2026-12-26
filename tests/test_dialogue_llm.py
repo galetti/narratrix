@@ -366,6 +366,7 @@ class LLMGroundingAndDialogueTests(unittest.TestCase):
         from types import SimpleNamespace
         from engine.llm_bridge import LLMBridge
 
+        self.addCleanup(LLMBridge.reset_cooldowns)
         LLMBridge.reset_cooldowns()
         null_resp = SimpleNamespace(
             raise_for_status=lambda: None,

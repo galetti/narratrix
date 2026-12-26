@@ -4,7 +4,9 @@ from typing import TYPE_CHECKING, Any
 
 from engine.access import (
     get_connecting_doors,
+    get_connecting_portals,
     get_door_target_room,
+    get_portal_target_room,
     is_directly_reachable,
     reach_error,
 )
@@ -25,6 +27,7 @@ from engine.constants import (
     TYPE_CONTAINER,
     TYPE_FIXTURE,
     TYPE_ITEM,
+    TYPE_SCENERY,
     TYPE_SURFACE,
 )
 from engine.strings import Texts
@@ -83,7 +86,11 @@ class ExplorationHandler:
             container = game.objects.get(game.hidden_in)
             if container:
                 game.log('info', Texts.LOOK_HIDDEN_IN.format(container[ATTR_NAME]))
-            
+
+            if game.is_room_dark(game.location):
+                game.log('story', Texts.LOOK_DARK_ROOM_DEFAULT)
+                return
+
             # Eingeschränkter Blick in den Raum
             visible_npcs = [
                 game.ai.get_display_name(n)
@@ -111,11 +118,37 @@ class ExplorationHandler:
                 game.log('info', Texts.LOOK_ZERO_G)
             elif abs(gravity - 1.0) > 1e-3:
                 game.log('info', Texts.LOOK_GRAVITY_INFO.format(gravity=gravity))
+
+            if game.is_room_dark(game.location):
+                visible_exits = game.get_visible_exits(game.location)
+                if visible_exits:
+                    exit_names = [Texts.direction_name(d) for d in visible_exits]
+                    game.log('info', Texts.LOOK_EXITS.format(', '.join(exit_names)))
+                else:
+                    game.log('info', Texts.LOOK_DARK_NO_EXITS)
+
+                dark_visible: list[str] = []
+                local_objects = [o for o in game.objects.values() if o['location'] == game.location]
+                for door in get_connecting_doors(game, game.location):
+                    if door not in local_objects:
+                        local_objects.append(door)
+                for portal in get_connecting_portals(game, game.location):
+                    if portal not in local_objects:
+                        local_objects.append(portal)
+                for obj in local_objects:
+                    if game.connections.is_object_visible_in_dark(obj, game.location):
+                        label = CommonHandler.format_with_elevation(game, obj)
+                        if game.is_object_emitting_light(obj):
+                            label += Texts.LIGHT_TAG_LIT
+                        dark_visible.append(label)
+                if dark_visible:
+                    game.log('info', Texts.LOOK_GROUND.format(', '.join(dark_visible)))
+                return
             
             # Ausgänge anzeigen
-            exits = room.get('exits', {})
-            if exits:
-                exit_names = [Texts.direction_name(d) for d in exits.keys()]
+            visible_exits = game.get_visible_exits(game.location)
+            if visible_exits:
+                exit_names = [Texts.direction_name(d) for d in visible_exits]
                 game.log('info', Texts.LOOK_EXITS.format(', '.join(exit_names)))
             else: 
                 game.log('info', Texts.LOOK_NO_EXITS)
@@ -126,6 +159,9 @@ class ExplorationHandler:
             for door in get_connecting_doors(game, game.location):
                 if door not in local_objects:
                     local_objects.append(door)
+            for portal in get_connecting_portals(game, game.location):
+                if portal not in local_objects:
+                    local_objects.append(portal)
             
             for obj in local_objects:
                 if CommonHandler.is_open_container(obj):
@@ -146,7 +182,7 @@ class ExplorationHandler:
                         game.log('info', msg)
                 
                 # Türen/Schotts extra anzeigen (Status)
-                elif obj.get('linked_exit'):
+                elif obj.get('linked_exit') or (obj.get('connects_to') and obj.get('openable')):
                     state = Texts.LOOK_OPEN if obj.get('is_open', True) else Texts.LOOK_CLOSED
                     door_label = CommonHandler.format_with_elevation(game, obj)
                     game.log('info', Texts.LOOK_DOOR_STATUS.format(name=door_label, state=state))
@@ -156,16 +192,21 @@ class ExplorationHandler:
                     state_tag = (
                         Texts.STATE_TAG_LOCKED if obj.get('is_locked') else Texts.STATE_TAG_CLOSED
                     )
-                    visible_objs.append(
-                        CommonHandler.format_with_elevation(game, obj) + state_tag
-                    )
+                    label = CommonHandler.format_with_elevation(game, obj) + state_tag
+                    if game.is_object_emitting_light(obj):
+                        label += Texts.LIGHT_TAG_LIT
+                    visible_objs.append(label)
 
-                # Normale Items & Fixtures
+                # Normale Items, Fixtures & nicht-scenery Portale
                 elif (
                     obj.get('type') in (TYPE_ITEM, TYPE_FIXTURE)
+                    or (obj.get('connects_to') and obj.get('type') != TYPE_SCENERY)
                     or (not obj.get('type') and obj.get(ATTR_WEIGHT, float('inf')) < float('inf'))
                 ):
-                    visible_objs.append(CommonHandler.format_with_elevation(game, obj))
+                    label = CommonHandler.format_with_elevation(game, obj)
+                    if game.is_object_emitting_light(obj):
+                        label += Texts.LIGHT_TAG_LIT
+                    visible_objs.append(label)
             
             if visible_objs: 
                 game.log('info', Texts.LOOK_GROUND.format(', '.join(visible_objs)))
@@ -176,11 +217,22 @@ class ExplorationHandler:
                 game.log('character', Texts.LOOK_PERSONS.format(', '.join(visible_npcs)))
             return
 
-        # Gezieltes Anschauen ("schaue kiste")
+        # Gezieltes Anschauen ("schaue kiste" / "schaue durch fenster")
+        is_peek_intent = any(w.lower() in {"durch", "through"} for w in args)
         clean_args = Resolver.clean_args(args)
         try:
             target = Resolver.resolve_target(game, clean_args, location_filter=FILTER_RECURSIVE, verb='look')
             if target:
+                can_see_target = (
+                    not game.is_room_dark(game.location)
+                    or game.connections.is_object_visible_in_dark(target, game.location)
+                )
+                if not can_see_target:
+                    game.log('error', Texts.LOOK_TOO_DARK)
+                    return
+                if is_peek_intent:
+                    ExplorationHandler._peek_through(game, target, implicit=False)
+                    return
                 desc = game.render_object_desc(target)
                 status: list[str] = []
                 
@@ -235,6 +287,18 @@ class ExplorationHandler:
                 elif target.get("openable"):
                     status.append(Texts.LOOK_OPEN if target.get("is_open") else Texts.LOOK_CLOSED)
                 
+                # Lichtquellen-Status
+                if target.get("light_source"):
+                    fuel = target.get("fuel")
+                    if game.is_object_emitting_light(target):
+                        status.append(Texts.LOOK_LIGHT_ON)
+                        if fuel is not None:
+                            status.append(Texts.LOOK_LIGHT_FUEL.format(fuel=float(fuel)))
+                    elif fuel is not None and float(fuel) <= 0.0:
+                        status.append(Texts.LOOK_LIGHT_EMPTY)
+                    else:
+                        status.append(Texts.LOOK_LIGHT_OFF)
+
                 # Defekte / Sabotage
                 if target.get('state') == STATE_SABOTAGED: status.append(Texts.LOOK_SABOTAGED)
                 if target.get('state') == STATE_BROKEN: status.append(Texts.LOOK_BROKEN)
@@ -246,8 +310,114 @@ class ExplorationHandler:
                     game.effects.process(on_examine)
                     game.events.update()
                     game.trees.update()
+                if target.get("connects_to") and target.get("sight", "peek") is not False:
+                    ExplorationHandler._peek_through(game, target, implicit=True)
         except ResolutionError as e:
             game.log('error', str(e))
+
+    @staticmethod
+    def peek(game: GameState, args: list[str]) -> None:
+        """Blickt durch ein Fenster, Loch oder eine Öffnung in einen angrenzenden Raum."""
+        clean_args = Resolver.clean_args(args)
+        if not clean_args:
+            game.log("error", Texts.PEEK_MISSING_TARGET)
+            return
+        try:
+            target = Resolver.resolve_target(
+                game, clean_args, location_filter=FILTER_RECURSIVE, verb="peek"
+            )
+            if not target:
+                return
+            can_see_target = (
+                not game.is_room_dark(game.location)
+                or game.connections.is_object_visible_in_dark(target, game.location)
+            )
+            if not can_see_target:
+                game.log("error", Texts.LOOK_TOO_DARK)
+                return
+            ExplorationHandler._peek_through(game, target, implicit=False)
+        except ResolutionError as exc:
+            game.log("error", str(exc))
+
+    @staticmethod
+    def _peek_through(
+        game: GameState, target: dict[str, Any], *, implicit: bool = False
+    ) -> None:
+        if not is_directly_reachable(game, target):
+            if not implicit:
+                game.log("error", reach_error(game, target))
+            return
+        conn = game.connections.get_portal_connection(game.location, target)
+        if conn is None:
+            if not implicit:
+                game.log("info", Texts.PEEK_NOT_PORTAL.format(target=target[ATTR_NAME]))
+            return
+        if not conn.can_peek:
+            blocked_msg = target.get("view_blocked_msg")
+            if isinstance(blocked_msg, str) and blocked_msg:
+                game.log("info", blocked_msg)
+            else:
+                game.log("info", Texts.PEEK_BLOCKED.format(target=target[ATTR_NAME]))
+            return
+
+        target_room_id = conn.target_room
+        target_room = game.rooms.get(target_room_id)
+        if not target_room:
+            return
+        intro = target.get("look_through_desc")
+        if isinstance(intro, str) and intro:
+            game.log("info", intro)
+        else:
+            game.log(
+                "info",
+                Texts.PEEK_HEADER.format(
+                    target=target[ATTR_NAME],
+                    room=target_room.get(ATTR_NAME, target_room_id),
+                ),
+            )
+        game.log("story", game.render_room_desc(target_room_id, for_remote_view=True))
+
+        target_is_dark = game.is_room_dark(target_room_id)
+        remote_objs = [o for o in game.objects.values() if o.get("location") == target_room_id]
+        for door in get_connecting_doors(game, target_room_id):
+            if door not in remote_objs:
+                remote_objs.append(door)
+        for portal in get_connecting_portals(game, target_room_id):
+            if portal not in remote_objs:
+                remote_objs.append(portal)
+
+        visible_items: list[str] = []
+        for obj in remote_objs:
+            if obj is target or obj.get("type") == TYPE_SCENERY:
+                continue
+            if target_is_dark and not game.connections.is_object_visible_in_dark(
+                obj, target_room_id
+            ):
+                continue
+            label = str(obj[ATTR_NAME])
+            if obj.get("type") == TYPE_CONTAINER:
+                label += Texts.CONTAINER_OPEN if obj.get("is_open") else Texts.CONTAINER_CLOSED
+            if game.is_object_emitting_light(obj):
+                label += Texts.LIGHT_TAG_LIT
+            visible_items.append(label)
+
+        if visible_items:
+            game.log("info", Texts.PEEK_SEE_ITEMS.format(items=", ".join(visible_items)))
+
+        if not target_is_dark:
+            visible_npcs = [
+                game.ai.get_display_name(npc)
+                for npc in game.npcs
+                if npc.get("location") == target_room_id and npc.get("alive") is not False
+            ]
+            if visible_npcs:
+                game.log("character", Texts.PEEK_SEE_NPCS.format(npcs=", ".join(visible_npcs)))
+
+        on_peek = target.get("on_peek")
+        if on_peek:
+            game.effects.process(on_peek)
+            game.events.update()
+            game.trees.update()
 
     @staticmethod
     def read(game: GameState, args: list[str]) -> None:
@@ -264,6 +434,9 @@ class ExplorationHandler:
                 return
             if not is_directly_reachable(game, target):
                 game.log("error", reach_error(game, target))
+                return
+            if game.is_room_dark(game.location) and not target.get("visible_in_dark"):
+                game.log("error", Texts.READ_TOO_DARK)
                 return
             read_text = target.get("read_text")
             if read_text:
@@ -354,7 +527,11 @@ class ExplorationHandler:
         if clean_target:
             try:
                 target = Resolver.resolve_target(
-                    game, clean_target, location_filter=FILTER_RECURSIVE, verb="listen_target"
+                    game,
+                    clean_target,
+                    location_filter=FILTER_RECURSIVE,
+                    verb="listen_target",
+                    respect_darkness=False,
                 )
                 if not target:
                     return
@@ -362,9 +539,16 @@ class ExplorationHandler:
                     game.log("error", reach_error(game, target))
                     return
 
-                target_room_id = get_door_target_room(game, target, game.location)
+                target_room_id = (
+                    get_door_target_room(game, target, game.location)
+                    or get_portal_target_room(game, target, game.location)
+                )
 
-                if used_tool or (inventory_boost_tool and not tool_words and target.get("linked_exit")):
+                if used_tool or (
+                    inventory_boost_tool
+                    and not tool_words
+                    and (target.get("linked_exit") or target.get("connects_to"))
+                ):
                     active_tool = used_tool or inventory_boost_tool
                     if active_tool.get("state") == STATE_BROKEN:
                         game.log("error", Texts.TOOL_BROKEN_ERROR.format(tool=active_tool[ATTR_NAME]))

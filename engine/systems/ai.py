@@ -1,7 +1,6 @@
 # narratrix_engine/engine/systems/ai.py
 from __future__ import annotations
 
-import random
 from typing import TYPE_CHECKING, Any, Callable
 
 from engine.access import get_exit_doors
@@ -146,7 +145,16 @@ class AISystem:
         order_type = active.get('type')
         if order_type in {'move', 'goto'}:
             if npc.get('location') == active.get('target') or not npc.get('path'):
-                npc['active_order'] = {'type': 'stay'}
+                orders_cfg = npc.get('orders')
+                allowed = (
+                    orders_cfg.get('allowed')
+                    if isinstance(orders_cfg, dict) and 'allowed' in orders_cfg
+                    else None
+                )
+                if allowed is None or 'stay' in allowed:
+                    npc['active_order'] = {'type': 'stay'}
+                else:
+                    npc['active_order'] = None
             return True
 
         if order_type in {'follow', 'stay'}:
@@ -207,10 +215,10 @@ class AISystem:
                 best_priority = prio
         return best_entry
 
-    def _apply_active_override(self, npc: NPCData) -> bool:
+    def _get_active_override(self, npc: NPCData) -> dict[str, Any] | None:
         overrides = npc.get('overrides')
         if not isinstance(overrides, list) or not overrides:
-            return False
+            return None
         best_entry: dict[str, Any] | None = None
         best_priority = float('-inf')
         for entry in overrides:
@@ -219,12 +227,16 @@ class AISystem:
             target = entry.get('target')
             if not isinstance(target, str) or target not in self.game.rooms:
                 continue
-            if not self.game.events.evaluate_condition(entry.get('condition')):
+            if not self._is_schedule_entry_active(entry):
                 continue
             prio = float(entry.get('priority', 50.0))
             if best_entry is None or prio > best_priority:
                 best_entry = entry
                 best_priority = prio
+        return best_entry
+
+    def _apply_active_override(self, npc: NPCData) -> bool:
+        best_entry = self._get_active_override(npc)
         if best_entry is None:
             return False
         target_room = str(best_entry['target'])
@@ -326,11 +338,27 @@ class AISystem:
     # --- CONDITIONS ---
 
     def _cond_player_visible(self, npc: NPCData, sys: AISystem) -> bool:
-        return sys.game.location == npc['location'] and not sys.game.hidden_in
+        if sys.game.hidden_in:
+            return False
+        npc_loc = npc.get('location')
+        if sys.game.location == npc_loc:
+            return not sys.game.is_room_dark(npc_loc)
+        if (
+            not isinstance(npc_loc, str)
+            or npc_loc not in sys.game.rooms
+            or sys.game.is_room_dark(sys.game.location)
+        ):
+            return False
+        for conn in sys.game.connections.get_connections_from(npc_loc):
+            if conn.kind == "portal" and conn.clear_sight and conn.target_room == sys.game.location:
+                return True
+        return False
 
     def _cond_player_near(self, npc: NPCData, sys: AISystem) -> bool:
+        if sys.game.hidden_in:
+            return False
         if sys.game.location == npc['location']:
-            return not sys.game.hidden_in
+            return True
         path = sys.game.pathfinder.find_path(npc['location'], sys.game.location)
         return path is not None and len(path) == 1
 
@@ -346,28 +374,45 @@ class AISystem:
         return True
 
     def _act_greet_player(self, npc: NPCData, sys: AISystem) -> bool:
-        # Sicherheitscheck: Nur grüßen, wenn Spieler da ist
+        # Sicherheitscheck: Nur grüßen, wenn Spieler da ist oder durch klares Portal sichtbar
         if sys.game.location == npc['location']:
-            sys.game.log('character', Texts.NPC_NODS.format(npc=npc[ATTR_NAME]))
+            if not sys.game.is_room_dark(npc['location']):
+                sys.game.log('character', Texts.NPC_NODS.format(npc=sys.get_display_name(npc)))
+                npc['has_greeted'] = True
+        elif self._cond_player_visible(npc, sys):
+            npc_room = sys.game.rooms.get(npc['location'], {})
+            room_name = npc_room.get(ATTR_NAME, npc['location'])
+            sys.game.log(
+                'character',
+                Texts.NPC_SPOTS_THROUGH_PORTAL.format(
+                    npc=sys.get_display_name(npc), room=room_name
+                ),
+            )
             npc['has_greeted'] = True
         return True
 
     def _act_idle_nervous(self, npc: NPCData, sys: AISystem) -> bool:
-        if sys.game.location == npc['location'] and sys.game.rng.random() < 0.1:
-            sys.game.log('character', Texts.NPC_NERVOUS.format(npc=npc[ATTR_NAME]))
+        if (
+            sys.game.location == npc['location']
+            and not sys.game.is_room_dark(npc['location'])
+            and sys.game.rng.random() < 0.1
+        ):
+            sys.game.log('character', Texts.NPC_NERVOUS.format(npc=sys.get_display_name(npc)))
         return True
 
     def _act_flee(self, npc: NPCData, sys: AISystem) -> bool:
         current = npc['location']
         player_loc = sys.game.location
-        room = sys.game.rooms.get(current)
-        if not room:
+        if current not in sys.game.rooms:
             return False
-        best_exit = None
-        for direction, target in room.get('exits', {}).items():
-            if target != player_loc and sys.game.pathfinder._is_exit_passable(current, direction):
-                best_exit = target
-                break
+        can_open = bool(npc.get('can_open_doors', False))
+        neighbors = sys.game.connections.get_passable_neighbors(
+            current, can_open_unlocked_doors=can_open
+        )
+        best_exit = next(
+            (target for target, _dir, _portal in neighbors if target != player_loc),
+            None,
+        )
         if best_exit:
             return sys.move_npc(npc['id'], best_exit)
         return False
@@ -398,8 +443,8 @@ class AISystem:
             return False
 
         if npc['location'] == target:
-            if sys.game.location == npc['location']:
-                sys.game.log('character', Texts.NPC_SEARCHING.format(npc=npc[ATTR_NAME]))
+            if sys.game.location == npc['location'] and not sys.game.is_room_dark(npc['location']):
+                sys.game.log('character', Texts.NPC_SEARCHING.format(npc=sys.get_display_name(npc)))
             npc['memory']['last_noise_loc'] = None
             return True
 
@@ -460,31 +505,68 @@ class AISystem:
                 npc['target_location'] = None
                 npc['move_acc'] = 0.0
                 return
-            exits = self.game.rooms[old_room_id].get('exits', {})
-            matching_dirs = [
-                key
-                for key, value in exits.items()
-                if value == next_room_id
-                and self.game.pathfinder._is_exit_passable(
-                    old_room_id, key, can_open_unlocked=can_open
+            matching_edges = [
+                edge
+                for edge in self.game.connections.get_passable_neighbors(
+                    old_room_id,
+                    respect_blockers=True,
+                    can_open_unlocked_doors=can_open,
                 )
+                if edge[0] == next_room_id
             ]
-            if not matching_dirs:
+            if not matching_edges:
                 npc['path'] = []
                 npc['target_location'] = None
                 npc['move_acc'] = 0.0
                 return
             if can_open:
-                for door in get_exit_doors(self.game, old_room_id, matching_dirs[0]):
-                    if not door.get('is_open', True) and not door.get('is_locked', False):
-                        door['is_open'] = True
-                        if old_room_id == self.game.location or next_room_id == self.game.location:
+                _, chosen_dir, portal_obj = matching_edges[0]
+                if portal_obj is not None:
+                    if (
+                        portal_obj.get('openable', False)
+                        and not portal_obj.get('is_open', True)
+                        and not portal_obj.get('is_locked', False)
+                    ):
+                        portal_obj['is_open'] = True
+                        if (
+                            (old_room_id == self.game.location or next_room_id == self.game.location)
+                            and not self.game.is_room_dark(self.game.location)
+                        ):
                             self.game.log(
                                 'character',
                                 Texts.NPC_OPENS_DOOR.format(
-                                    npc=npc[ATTR_NAME], door=door[ATTR_NAME]
+                                    npc=self.get_display_name(npc), door=portal_obj[ATTR_NAME]
                                 ),
                             )
+                elif chosen_dir:
+                    for door in get_exit_doors(self.game, old_room_id, chosen_dir):
+                        if not door.get('is_open', True) and not door.get('is_locked', False):
+                            door['is_open'] = True
+                            if (
+                                (old_room_id == self.game.location or next_room_id == self.game.location)
+                                and not self.game.is_room_dark(self.game.location)
+                            ):
+                                self.game.log(
+                                    'character',
+                                    Texts.NPC_OPENS_DOOR.format(
+                                        npc=self.get_display_name(npc), door=door[ATTR_NAME]
+                                    ),
+                                )
+            _, chosen_dir, portal_obj = matching_edges[0]
+            if portal_obj is not None:
+                portal_conn = self.game.connections.build_portal_connection(old_room_id, portal_obj)
+                if not portal_conn or not portal_conn.passable:
+                    npc['path'] = []
+                    npc['target_location'] = None
+                    npc['move_acc'] = 0.0
+                    return
+            elif chosen_dir and not self.game.pathfinder._is_exit_passable(
+                old_room_id, chosen_dir, can_open_unlocked=False
+            ):
+                npc['path'] = []
+                npc['target_location'] = None
+                npc['move_acc'] = 0.0
+                return
             
             npc['location'] = next_room_id
             npc['level'] = 0
@@ -510,24 +592,11 @@ class AISystem:
 
     def get_display_name(self, npc: NPCData) -> str:
         """Gibt den Anzeigenamen zurück (respektiert concealed_name auf aktiven Overrides)."""
-        overrides = npc.get('overrides')
-        if isinstance(overrides, list) and overrides:
-            best_name: str | None = None
-            best_priority = float('-inf')
-            for entry in overrides:
-                if not isinstance(entry, dict):
-                    continue
-                cname = entry.get('concealed_name')
-                if not isinstance(cname, str) or not cname.strip():
-                    continue
-                if not self._is_schedule_entry_active(entry):
-                    continue
-                prio = float(entry.get('priority', 50.0))
-                if best_name is None or prio > best_priority:
-                    best_name = cname.strip()
-                    best_priority = prio
-            if best_name is not None:
-                return best_name
+        best_entry = self._get_active_override(npc)
+        if best_entry is not None:
+            cname = best_entry.get('concealed_name')
+            if isinstance(cname, str) and cname.strip():
+                return cname.strip()
         return str(npc[ATTR_NAME])
 
     def _broadcast_movement(self, npc: NPCData, old_room: str, new_room: str) -> None:
@@ -535,13 +604,19 @@ class AISystem:
         npc_name = self.get_display_name(npc)
 
         if player_loc == old_room:
-            direction = self._get_exit_direction(old_room, new_room)
-            dir_text = Texts.AI_DIR_TO.format(direction=direction) if direction else ""
-            self.game.log('character', Texts.NPC_LEAVES.format(npc=npc_name, direction=dir_text))
+            if self.game.is_room_dark(player_loc):
+                self.game.log('character', Texts.NPC_MOVES_IN_DARK)
+            else:
+                direction = self._get_exit_direction(old_room, new_room)
+                dir_text = Texts.AI_DIR_TO.format(direction=direction) if direction else ""
+                self.game.log('character', Texts.NPC_LEAVES.format(npc=npc_name, direction=dir_text))
         elif player_loc == new_room:
-            direction = self._get_exit_direction(new_room, old_room)
-            dir_text = Texts.AI_DIR_FROM.format(direction=direction) if direction else ""
-            self.game.log('character', Texts.NPC_ENTERS.format(npc=npc_name, direction=dir_text))
+            if self.game.is_room_dark(player_loc):
+                self.game.log('character', Texts.NPC_MOVES_IN_DARK)
+            else:
+                direction = self._get_exit_direction(new_room, old_room)
+                dir_text = Texts.AI_DIR_FROM.format(direction=direction) if direction else ""
+                self.game.log('character', Texts.NPC_ENTERS.format(npc=npc_name, direction=dir_text))
 
     def _get_exit_direction(self, source_id: str, target_id: str) -> str | None:
         room = self.game.rooms.get(source_id)

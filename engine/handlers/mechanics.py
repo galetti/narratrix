@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine.access import is_directly_reachable, reach_error
+from engine.access import (
+    is_connecting_door,
+    is_connecting_portal,
+    is_directly_reachable,
+    reach_error,
+)
 from engine.constants import (
     ATTR_ID,
     ATTR_MATTER,
@@ -10,6 +15,7 @@ from engine.constants import (
     ATTR_WEIGHT,
     FILTER_INVENTORY,
     FILTER_RECURSIVE,
+    FILTER_ROOM,
     LOC_VOID,
     MATTER_LIQUID,
     STATE_BROKEN,
@@ -33,6 +39,9 @@ class MechanicsHandler:
     def put(game: GameState, args: list[str]) -> None:
         if game.hidden_in:
             return game.log("error", Texts.ERR_HIDDEN)
+        if any(word.lower() in {"durch", "through"} for word in args):
+            MechanicsHandler.pass_through(game, args)
+            return
         separators = {"in", "into", "auf", "on", "an"}
         index = next((i for i, word in enumerate(args) if word.lower() in separators), None)
         if index is None:
@@ -123,6 +132,75 @@ class MechanicsHandler:
             game.log("error", str(exc))
 
     @staticmethod
+    def pass_through(game: GameState, args: list[str]) -> None:
+        """Reicht oder wirft einen tragbaren Gegenstand durch ein passierbares Portal in einen anderen Raum."""
+        if game.hidden_in:
+            return game.log("error", Texts.ERR_HIDDEN)
+
+        lower = [w.lower() for w in args]
+        index = next((i for i, w in enumerate(lower) if w in {"durch", "through"}), None)
+        if index is None:
+            index = next((i for i, w in enumerate(lower) if w in {"in", "ins", "into"}), None)
+        if index is None or index == 0 or index >= len(args) - 1:
+            return game.log("error", Texts.PASS_MISSING_ARGS)
+
+        portal_words = args[index + 1 :]
+        if len(portal_words) >= 2 and portal_words[-1].lower() in {"durch", "hindurch"}:
+            portal_words = portal_words[:-1]
+        try:
+            item = Resolver.resolve_target(
+                game, args[:index], location_filter=FILTER_INVENTORY, verb="pass_item"
+            )
+            portal = Resolver.resolve_target(
+                game, portal_words, location_filter=FILTER_ROOM, verb="pass_portal"
+            )
+            if not item or not portal:
+                return
+            if item not in game.objects.values():
+                return game.log("error", Texts.PASS_ONLY_OBJECTS)
+            if item.get(ATTR_MATTER) == MATTER_LIQUID:
+                return game.log("error", Texts.PASS_LIQUID_ERROR)
+            if not is_directly_reachable(game, portal):
+                return game.log("error", reach_error(game, portal))
+
+            conn = game.connections.get_portal_connection(game.location, portal)
+            if conn is None:
+                return game.log("error", Texts.PASS_CANNOT.format(target=portal[ATTR_NAME]))
+            if not conn.can_pass_items:
+                if portal.get("pass_items") is True and not portal.get("is_open", True):
+                    return game.log("error", Texts.PASS_CLOSED.format(target=portal[ATTR_NAME]))
+                return game.log("error", Texts.PASS_CANNOT.format(target=portal[ATTR_NAME]))
+
+            item_weight = CommonHandler.get_total_weight(game, item)
+            if item_weight > conn.max_pass_weight:
+                return game.log(
+                    "error",
+                    Texts.PASS_TOO_HEAVY.format(
+                        item=item[ATTR_NAME], target=portal[ATTR_NAME]
+                    ),
+                )
+
+            was_lit = not game.is_room_dark(game.location)
+            old_scales = CommonHandler.get_scale_ancestors(game, item.get("location"))
+            item["location"] = conn.target_room
+            item["level"] = 0
+            target_room = game.rooms.get(conn.target_room, {})
+            game.log(
+                "success",
+                Texts.PASS_SUCCESS.format(
+                    item=item[ATTR_NAME],
+                    target=portal[ATTR_NAME],
+                    room=target_room.get(ATTR_NAME, conn.target_room),
+                ),
+            )
+            CommonHandler.log_scale_updates(game, old_scales)
+            game.ai.notify_noise(conn.target_room, 0.4)
+            game.tick(1)
+            MechanicsHandler._handle_light_transition(game, False, was_lit)
+        except ResolutionError as exc:
+            game.log("error", str(exc))
+
+    @staticmethod
     def use(game: GameState, args: list[str]) -> None:
         if game.hidden_in:
             return game.log("error", Texts.ERR_HIDDEN)
@@ -132,12 +210,16 @@ class MechanicsHandler:
         if indices:
             index = indices[-1]
             first_words, second_words = args[:index], args[index + 1 :]
+            was_dark = game.is_room_dark(game.location)
             result = game.perform_combine(
                 " ".join(first_words), " ".join(second_words), verb="use"
             )
             if result.success:
                 game.log("success", result.message)
                 game.tick(2)
+                if was_dark and not game.is_room_dark(game.location):
+                    from engine.handlers.exploration import ExplorationHandler
+                    ExplorationHandler.look(game, [])
                 return
             if result.code == "not_reachable":
                 return game.log("error", result.message)
@@ -160,6 +242,18 @@ class MechanicsHandler:
                 return game.log("error", reach_error(game, target))
             if not CommonHandler.check_observed_action(game, target, "use"):
                 return
+            if target.get("light_source") and target.get("switchable") is not False:
+                is_on = bool(target.get("lit"))
+                MechanicsHandler._set_switchable_state(game, target, turn_on=not is_on)
+                return
+            if (
+                target.get("switchable") is True
+                or target.get("on_turn_on")
+                or target.get("on_turn_off")
+            ):
+                is_on = target.get("state") == "on"
+                MechanicsHandler._set_switchable_state(game, target, turn_on=not is_on)
+                return
             if target.get("type") == TYPE_FIXTURE or target.get("usable", False):
                 if target.get("state") in {"on", "off"}:
                     target["state"] = "on" if target["state"] == "off" else "off"
@@ -181,6 +275,187 @@ class MechanicsHandler:
                     "info",
                     Texts.USE_ASK_WHAT_WITH.format(target=target[ATTR_NAME]),
                 )
+        except ResolutionError as exc:
+            game.log("error", str(exc))
+
+    @staticmethod
+    def _strip_switch_particles(args: list[str], particles: frozenset[str], leading: frozenset[str]) -> list[str]:
+        stripped = list(args)
+        while stripped and stripped[-1].lower() in particles:
+            stripped.pop()
+        if len(stripped) >= 2 and stripped[0].lower() in leading:
+            stripped.pop(0)
+        return stripped
+
+    @staticmethod
+    def _set_switchable_state(game: GameState, target: dict[str, Any], *, turn_on: bool) -> None:
+        if not is_directly_reachable(game, target):
+            game.log("error", reach_error(game, target))
+            return
+        if not CommonHandler.check_observed_action(game, target, "use"):
+            return
+        if target.get("state") in {STATE_BROKEN, STATE_SABOTAGED}:
+            game.log("error", Texts.LIGHT_BROKEN.format(target=target[ATTR_NAME]))
+            return
+
+        if target.get("light_source"):
+            if target.get("switchable") is False:
+                game.log("info", Texts.LIGHT_NOT_SWITCHABLE.format(target=target[ATTR_NAME]))
+                return
+            if turn_on:
+                fuel = target.get("fuel")
+                if fuel is not None and float(fuel) <= 0.0:
+                    game.log("error", Texts.LIGHT_NO_FUEL.format(target=target[ATTR_NAME]))
+                    return
+                if target.get("lit"):
+                    game.log("info", Texts.LIGHT_ALREADY_ON.format(target=target[ATTR_NAME]))
+                    return
+                was_dark = game.is_room_dark(game.location)
+                target["lit"] = True
+                game.log("success", Texts.LIGHT_TURNED_ON.format(target=target[ATTR_NAME]))
+                if target.get("on_turn_on"):
+                    game.effects.process(target["on_turn_on"])
+                game.tick(1)
+                if was_dark and not game.is_room_dark(game.location):
+                    from engine.handlers.exploration import ExplorationHandler
+                    ExplorationHandler.look(game, [])
+            else:
+                if not target.get("lit"):
+                    game.log("info", Texts.LIGHT_ALREADY_OFF.format(target=target[ATTR_NAME]))
+                    return
+                was_lit = not game.is_room_dark(game.location)
+                target["lit"] = False
+                game.log("success", Texts.LIGHT_TURNED_OFF.format(target=target[ATTR_NAME]))
+                if target.get("on_turn_off"):
+                    game.effects.process(target["on_turn_off"])
+                game.tick(1)
+                if was_lit and game.is_room_dark(game.location):
+                    game.log("info", Texts.LIGHT_ROOM_NOW_DARK)
+            return
+
+        if (
+            target.get("switchable") is True
+            or target.get("state") in {"on", "off"}
+            or target.get("on_turn_on")
+            or target.get("on_turn_off")
+        ):
+            currently_on = target.get("state") == "on"
+            if turn_on:
+                if currently_on:
+                    game.log("info", Texts.SWITCH_ALREADY_ON.format(target=target[ATTR_NAME]))
+                    return
+                was_dark = game.is_room_dark(game.location)
+                target["state"] = "on"
+                game.log("success", Texts.SWITCH_TURNED_ON.format(target=target[ATTR_NAME]))
+                if target.get("on_turn_on"):
+                    game.effects.process(target["on_turn_on"])
+                game.tick(1)
+                if was_dark and not game.is_room_dark(game.location):
+                    from engine.handlers.exploration import ExplorationHandler
+                    ExplorationHandler.look(game, [])
+            else:
+                if not currently_on:
+                    game.log("info", Texts.SWITCH_ALREADY_OFF.format(target=target[ATTR_NAME]))
+                    return
+                was_lit = not game.is_room_dark(game.location)
+                target["state"] = "off"
+                game.log("success", Texts.SWITCH_TURNED_OFF.format(target=target[ATTR_NAME]))
+                if target.get("on_turn_off"):
+                    game.effects.process(target["on_turn_off"])
+                game.tick(1)
+                if was_lit and game.is_room_dark(game.location):
+                    game.log("info", Texts.LIGHT_ROOM_NOW_DARK)
+            return
+
+        game.log("info", Texts.TURN_NOT_SWITCHABLE.format(target=target[ATTR_NAME]))
+
+    @staticmethod
+    def _handle_light_transition(game: GameState, was_dark: bool, was_lit: bool) -> None:
+        if was_dark and not game.is_room_dark(game.location):
+            from engine.handlers.exploration import ExplorationHandler
+
+            ExplorationHandler.look(game, [])
+        elif was_lit and game.is_room_dark(game.location):
+            game.log("info", Texts.LIGHT_ROOM_NOW_DARK)
+
+    @staticmethod
+    def turn_on(game: GameState, args: list[str]) -> None:
+        if game.hidden_in:
+            return game.log("error", Texts.ERR_HIDDEN)
+        stripped = MechanicsHandler._strip_switch_particles(
+            args, frozenset({"an", "ein", "on"}), frozenset({"an", "on"})
+        )
+        if any(w.lower() in {"mit", "with"} for w in stripped):
+            MechanicsHandler.use(game, stripped)
+            return
+        clean_args = Resolver.clean_args(stripped)
+        if not clean_args:
+            return game.log("error", Texts.TURN_ON_MISSING_TARGET)
+        try:
+            target = Resolver.resolve_target(
+                game, clean_args, location_filter=FILTER_RECURSIVE, verb="turn_on"
+            )
+            if target:
+                MechanicsHandler._set_switchable_state(game, target, turn_on=True)
+        except ResolutionError as exc:
+            game.log("error", str(exc))
+
+    @staticmethod
+    def turn_off(game: GameState, args: list[str]) -> None:
+        if game.hidden_in:
+            return game.log("error", Texts.ERR_HIDDEN)
+        stripped = MechanicsHandler._strip_switch_particles(
+            args, frozenset({"aus", "ab", "off"}), frozenset({"aus", "ab", "off"})
+        )
+        clean_args = Resolver.clean_args(stripped)
+        if not clean_args:
+            return game.log("error", Texts.TURN_OFF_MISSING_TARGET)
+        try:
+            target = Resolver.resolve_target(
+                game, clean_args, location_filter=FILTER_RECURSIVE, verb="turn_off"
+            )
+            if target:
+                MechanicsHandler._set_switchable_state(game, target, turn_on=False)
+        except ResolutionError as exc:
+            game.log("error", str(exc))
+
+    @staticmethod
+    def switch(game: GameState, args: list[str]) -> None:
+        if game.hidden_in:
+            return game.log("error", Texts.ERR_HIDDEN)
+        lower = [w.lower() for w in args]
+        if not lower:
+            return game.log("error", Texts.SWITCH_MISSING_TARGET)
+        if lower[-1] == "um":
+            args = args[:-1]
+            lower = lower[:-1]
+            if not lower:
+                return game.log("error", Texts.SWITCH_MISSING_TARGET)
+        off_particles = {"aus", "ab", "off"}
+        on_particles = {"ein", "an", "on"}
+        if lower[-1] in off_particles:
+            return MechanicsHandler.turn_off(game, args[:-1])
+        if len(lower) >= 2 and lower[0] in off_particles:
+            return MechanicsHandler.turn_off(game, args[1:])
+        if lower[-1] in on_particles:
+            return MechanicsHandler.turn_on(game, args[:-1])
+        if len(lower) >= 2 and lower[0] in {"an", "on"}:
+            return MechanicsHandler.turn_on(game, args[1:])
+
+        clean_args = Resolver.clean_args(args)
+        if not clean_args:
+            return game.log("error", Texts.SWITCH_MISSING_TARGET)
+        try:
+            target = Resolver.resolve_target(
+                game, clean_args, location_filter=FILTER_RECURSIVE, verb="switch"
+            )
+            if not target:
+                return
+            if target.get("light_source"):
+                is_on = bool(target.get("lit"))
+            else:
+                is_on = target.get("state") == "on"
+            MechanicsHandler._set_switchable_state(game, target, turn_on=not is_on)
         except ResolutionError as exc:
             game.log("error", str(exc))
 
@@ -290,15 +565,21 @@ class MechanicsHandler:
                     ),
                 )
 
+            was_dark = game.is_room_dark(game.location)
             target["is_open"] = True
             game.log("success", Texts.OPEN_SUCCESS.format(target=target[ATTR_NAME]))
             if CommonHandler.is_zero_gravity(game, target):
                 CommonHandler.release_liquids_from_container(game, target)
             if target.get("type") == TYPE_CONTAINER:
+                is_dark = game.is_room_dark(game.location)
                 contents = [
                     obj[ATTR_NAME]
                     for obj in game.objects.values()
                     if obj.get("location") == target[ATTR_ID]
+                    and (
+                        not is_dark
+                        or game.connections.is_object_visible_in_dark(obj, game.location)
+                    )
                 ]
                 if contents:
                     game.log("info", Texts.OPEN_CONTAINS.format(', '.join(contents)))
@@ -306,6 +587,9 @@ class MechanicsHandler:
             if on_open:
                 game.effects.process(on_open)
             game.tick(1)
+            if was_dark and not game.is_room_dark(game.location):
+                from engine.handlers.exploration import ExplorationHandler
+                ExplorationHandler.look(game, [])
         except ResolutionError as exc:
             game.log("error", str(exc))
 
@@ -337,9 +621,12 @@ class MechanicsHandler:
                     "error",
                     Texts.CLOSE_JAMMED.format(target=target[ATTR_NAME]),
                 )
+            was_lit = not game.is_room_dark(game.location)
             target["is_open"] = False
             game.log("success", Texts.CLOSE_SUCCESS.format(target=target[ATTR_NAME]))
             game.tick(1)
+            if was_lit and game.is_room_dark(game.location):
+                game.log("info", Texts.LIGHT_ROOM_NOW_DARK)
         except ResolutionError as exc:
             game.log("error", str(exc))
 
@@ -368,6 +655,8 @@ class MechanicsHandler:
             target_is_door = bool(target.get("linked_exit"))
             if not target_is_npc and not CommonHandler.check_observed_action(game, target, "break"):
                 return
+            was_dark = game.is_room_dark(game.location)
+            was_lit = not was_dark
 
             if tool_words:
                 tool_filter = (
@@ -394,6 +683,7 @@ class MechanicsHandler:
                     game.log("success", result.message)
                     game.ai.notify_noise(game.location, float(target.get("break_noise", 0.9)))
                     game.tick(1)
+                    MechanicsHandler._handle_light_transition(game, was_dark, was_lit)
                     return
                 if result.code == "not_reachable":
                     return game.log("error", result.message)
@@ -409,6 +699,7 @@ class MechanicsHandler:
                         )
                         game.ai.notify_noise(game.location, float(tool.get("break_noise", 0.8)))
                         game.tick(1)
+                        MechanicsHandler._handle_light_transition(game, was_dark, was_lit)
                     else:
                         game.log(
                             "info",
@@ -430,6 +721,7 @@ class MechanicsHandler:
                     )
                     game.ai.notify_noise(game.location, float(target.get("break_noise", 0.9)))
                     game.tick(1)
+                    MechanicsHandler._handle_light_transition(game, was_dark, was_lit)
                 elif tool in game.objects.values() and tool.get("fragile", False):
                     MechanicsHandler._break_object(game, tool)
                     game.log(
@@ -440,6 +732,7 @@ class MechanicsHandler:
                     )
                     game.ai.notify_noise(game.location, float(tool.get("break_noise", 0.8)))
                     game.tick(1)
+                    MechanicsHandler._handle_light_transition(game, was_dark, was_lit)
                 else:
                     game.log(
                         "info",
@@ -461,6 +754,7 @@ class MechanicsHandler:
                 )
                 game.ai.notify_noise(game.location, float(target.get("break_noise", 0.5)))
                 game.tick(1)
+                MechanicsHandler._handle_light_transition(game, was_dark, was_lit)
             else:
                 game.log("info", Texts.BREAK_NEED_TOOL)
         except ResolutionError as exc:
@@ -811,14 +1105,28 @@ class MechanicsHandler:
                     ),
                 )
 
+        drop_room_id = (
+            game.location
+            if room_id != game.location
+            and (
+                is_connecting_portal(game, target, game.location)
+                or is_connecting_door(game, target, game.location)
+            )
+            else room_id
+        )
+        drop_level = (
+            game.elevation
+            if drop_room_id == game.location and room_id != game.location
+            else level
+        )
         drop_names: list[str] = []
         for drop_id in target.get("break_drops", []):
             drop_obj = game.objects.get(drop_id)
             if drop_obj is not None and drop_obj.get("location") == LOC_VOID:
-                drop_obj["location"] = room_id
-                drop_obj["level"] = level
+                drop_obj["location"] = drop_room_id
+                drop_obj["level"] = drop_level
                 drop_names.append(drop_obj[ATTR_NAME])
-        if drop_names and room_id == game.location:
+        if drop_names and drop_room_id == game.location:
             game.log(
                 "info",
                 Texts.BREAK_DROPS_SPAWNED.format(
@@ -832,6 +1140,8 @@ class MechanicsHandler:
     def _mark_broken(target: dict[str, Any]) -> None:
         target.setdefault("_orig_desc", target.get("desc", ""))
         target["state"] = STATE_BROKEN
+        if target.get("lit"):
+            target["lit"] = False
         if not target["name"].startswith(Texts.BROKEN_PREFIX):
             target["name"] = f"{Texts.BROKEN_PREFIX}{target['name']}"
         target["desc"] = Texts.BROKEN_DESC

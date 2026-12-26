@@ -289,6 +289,8 @@ class CommonHandler:
             return True
         if target.get("private") is False:
             return True
+        if game.is_room_dark(game.location):
+            return True
 
         chain: list[dict[str, Any]] = []
         visited: set[int] = set()

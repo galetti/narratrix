@@ -509,6 +509,7 @@ class GUIAndMinimapTests(unittest.TestCase):
                 pygame.quit()
 
     def test_theme_presets_and_customization(self) -> None:
+        self.addCleanup(theme.set_active_theme, "default")
         # 1. Preset "lab"
         lab_theme = theme.set_active_theme("lab")
         self.assertEqual(lab_theme["name"], "lab")
@@ -528,9 +529,14 @@ class GUIAndMinimapTests(unittest.TestCase):
     def test_clipboard_copy_mechanism(self) -> None:
         # Leerer String ist immer erfolgreich
         self.assertTrue(copy_to_clipboard(""))
-        # Nicht-leerer String funktioniert über Plattform-Fallback
-        result = copy_to_clipboard("Narratrix Modulares Testen")
-        self.assertIsInstance(result, bool)
+        # Nicht-leerer String funktioniert über Plattform-Fallback (gemockt, ohne OS-Clipboard zu überschreiben)
+        with patch("engine.ui.config.sys.platform", "linux"), patch.dict(
+            "os.environ", {"WAYLAND_DISPLAY": ""}, clear=False
+        ), patch("engine.ui.config.subprocess.run") as mock_run:
+            mock_run.return_value.returncode = 0
+            result = copy_to_clipboard("Narratrix Modulares Testen")
+        self.assertTrue(result)
+        mock_run.assert_called_once()
 
     def test_game_snapshot_exits_and_quest_info(self) -> None:
         config = StoryLoader.load_chapter(EP0, raise_on_error=True)

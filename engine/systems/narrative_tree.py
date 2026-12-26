@@ -135,10 +135,21 @@ class NarrativeTreeManager:
         if isinstance(on_enter, dict):
             self.game.events.emit_narrative_payload(on_enter)
 
-        if node_def.get("terminal"):
+        if node_def.get("terminal") and state.get("status") == "active":
             state["status"] = "completed"
             if "outcome" in node_def:
                 state["outcome"] = node_def["outcome"]
+
+    def _cancel_exclusive_peers(self, tree_id: str) -> None:
+        definition = self.definitions[tree_id]
+        exclusive_peers = set(definition.get("exclusive_with", []))
+        for other_id, other_def in self.definitions.items():
+            if tree_id in other_def.get("exclusive_with", []):
+                exclusive_peers.add(other_id)
+        for other_id in exclusive_peers:
+            other_state = self.states.get(other_id)
+            if other_state and other_state.get("status") == "active":
+                self.cancel_tree(other_id)
 
     def start_tree(self, tree_id: str) -> bool:
         definition = self.definitions.get(tree_id)
@@ -148,15 +159,7 @@ class NarrativeTreeManager:
         if state.get("status") != "inactive":
             return False
 
-        # Cancel mutually exclusive active trees
-        exclusive_peers = set(definition.get("exclusive_with", []))
-        for other_id, other_def in self.definitions.items():
-            if tree_id in other_def.get("exclusive_with", []):
-                exclusive_peers.add(other_id)
-        for other_id in exclusive_peers:
-            other_state = self.states.get(other_id)
-            if other_state and other_state.get("status") == "active":
-                self.cancel_tree(other_id)
+        self._cancel_exclusive_peers(tree_id)
 
         start_node = definition["start_node"]
         state["status"] = "active"
@@ -182,6 +185,8 @@ class NarrativeTreeManager:
         state = self.states.setdefault(tree_id, self._default_state())
         if state.get("status") in {"completed", "cancelled"}:
             return False
+        if state.get("status") == "inactive":
+            self._cancel_exclusive_peers(tree_id)
         state["status"] = "active"
         self._enter_node(tree_id, node_id)
         return True

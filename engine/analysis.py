@@ -152,7 +152,10 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
                         )
             reachable = _reachable_stages(start_stage, transitions)
             if "completion_stage" in quest:
-                reachable.add(int(quest["completion_stage"]))
+                try:
+                    reachable.add(int(quest["completion_stage"]))
+                except (TypeError, ValueError):
+                    pass
             reachable_by_quest[quest_id] = reachable
 
             unreachable = sorted(set(stages) - reachable)
@@ -165,7 +168,10 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
                 stage for stage in reachable if not transitions.get(stage)
             }
             if "completion_stage" in quest:
-                terminal_stages.add(int(quest["completion_stage"]))
+                try:
+                    terminal_stages.add(int(quest["completion_stage"]))
+                except (TypeError, ValueError):
+                    pass
 
             for stage in sorted(reachable):
                 if not _can_reach_any(stage, terminal_stages, transitions):
@@ -205,7 +211,10 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
                 )
                 return
             quest = quests[quest_id]
-            stages = {int(k) for k in quest.get("stages", {})}
+            try:
+                stages = {int(k) for k in quest.get("stages", {})}
+            except (TypeError, ValueError):
+                return
             reachable = reachable_by_quest.get(quest_id, stages)
             for key in ("stage", "visited_stage"):
                 if key in condition:
@@ -334,7 +343,13 @@ def _collect_external_producers(config: dict[str, Any], skip_tree_id: str) -> tu
         if isinstance(obj, dict) and obj.get("location") not in {None, "", LOC_VOID}:
             ext_items.add(obj_id)
 
-    for section in ("events", "narrative_matrix", "combinations", "npcs"):
+    for recipe in config.get("combinations", []):
+        if isinstance(recipe, dict):
+            res_id = recipe.get("result") or recipe.get("spawn_item")
+            if isinstance(res_id, str) and res_id:
+                ext_items.add(res_id)
+
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "rooms", "objects"):
         walk_payloads(config.get(section, []))
     for tid, tdef in config.get("narrative_trees", {}).items():
         if tid != skip_tree_id:
@@ -390,6 +405,22 @@ def validate_narrative_trees(config: dict[str, Any]) -> list[str]:
             issues.append(
                 f"Ereignisbaum '{tree_id}': Unerreichbare Knoten ab '{start_node}': {unreachable}."
             )
+
+        tree_transitions = {
+            nid: [
+                str(b.get("to"))
+                for b in nodes[nid].get("branches", [])
+                if b.get("to") in nodes
+            ]
+            for nid in visited
+        }
+        terminal_nodes = {nid for nid in visited if nodes[nid].get("terminal")}
+        if terminal_nodes:
+            for nid in sorted(visited):
+                if not _can_reach_any(nid, terminal_nodes, tree_transitions):
+                    issues.append(
+                        f"Ereignisbaum '{tree_id}': Knoten '{nid}' führt in eine Endlosschleife ohne terminalen Ausgang."
+                    )
 
         for node_def in nodes.values():
             if isinstance(node_def.get("outcome"), str):

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine.constants import ATTR_NAME, LOC_INVENTORY
+from engine.constants import ATTR_NAME, LOC_INVENTORY, STATE_BROKEN, STATE_SABOTAGED
 from engine.handlers.common import CommonHandler
 from engine.schema import SUPPORTED_EFFECTS, EffectData, NPCData, ObjectData
 from engine.strings import Texts
@@ -46,16 +46,18 @@ class EffectProcessor:
         if effect_type in {"move_npc", "teleport_npc"}:
             npc_id = effect.get("npc") or (context_npc and context_npc.get("id"))
             room_id = effect.get("room") or effect.get("target")
-            if not npc_id or room_id not in self.game.rooms:
+            npc = self._find_npc(npc_id)
+            if not npc or room_id not in self.game.rooms:
                 raise EffectProcessingError(
                     f"{effect_type}: NPC '{npc_id}' oder Raum '{room_id}' ungültig."
                 )
-            self.game.ai.move_npc(npc_id, room_id, instant=effect_type == "teleport_npc")
+            self.game.ai.move_npc(npc["id"], room_id, instant=effect_type == "teleport_npc")
             partner = self.game.dialogue_partner
             if (
-                self.game.dialogue_active
+                effect_type == "teleport_npc"
+                and self.game.dialogue_active
                 and partner
-                and partner.get("id") == npc_id
+                and partner.get("id") == npc["id"]
                 and room_id != self.game.location
             ):
                 self.game.dialogue_system.end_dialogue(reason=Texts.EFFECT_PARTNER_LEFT)
@@ -67,6 +69,8 @@ class EffectProcessor:
                 raise EffectProcessingError(
                     f"{effect_type}: Raum '{room_id}' ungültig."
                 )
+            if room_id != self.game.location:
+                self.game.previous_location = self.game.location
             self.game.location = room_id
             self.game.elevation = 0
             self.game.hidden_in = None
@@ -139,6 +143,57 @@ class EffectProcessor:
             self.game.weather = weather_val
             return
 
+        if effect_type == "set_room_dark":
+            raw_val = effect.get("value")
+            if not isinstance(raw_val, bool):
+                raise EffectProcessingError("set_room_dark benötigt 'value' als Boolean.")
+            raw_room = effect.get("room") or effect.get("target")
+            if raw_room == "all":
+                for room_data in self.game.rooms.values():
+                    room_data["dark"] = raw_val
+                return
+            room_id = raw_room if isinstance(raw_room, str) and raw_room else self.game.location
+            if room_id not in self.game.rooms:
+                raise EffectProcessingError(f"Raum '{room_id}' für set_room_dark fehlt.")
+            self.game.rooms[room_id]["dark"] = raw_val
+            return
+
+        if effect_type == "set_light":
+            target_id = effect.get("target") or effect.get("item") or effect.get("id")
+            target_obj = self._find_object(target_id)
+            if not target_obj:
+                raise EffectProcessingError(f"Objekt '{target_id}' für set_light fehlt.")
+            light_val = effect.get("value") if "value" in effect else effect.get("lit")
+            if not isinstance(light_val, bool):
+                raise EffectProcessingError("set_light benötigt 'value' oder 'lit' als Boolean.")
+            if "fuel" in effect:
+                fuel_val = effect.get("fuel")
+                if (
+                    not isinstance(fuel_val, (int, float))
+                    or isinstance(fuel_val, bool)
+                    or float(fuel_val) < 0.0
+                ):
+                    raise EffectProcessingError("set_light benötigt numerisches 'fuel' >= 0.")
+                max_fuel = target_obj.get("max_fuel")
+                if (
+                    isinstance(max_fuel, (int, float))
+                    and not isinstance(max_fuel, bool)
+                    and float(max_fuel) >= 0.0
+                ):
+                    fuel_val = min(float(fuel_val), float(max_fuel))
+                target_obj["fuel"] = fuel_val
+            if light_val and (
+                target_obj.get("state") in {STATE_BROKEN, STATE_SABOTAGED}
+                or (
+                    target_obj.get("fuel") is not None
+                    and float(target_obj.get("fuel", 0)) <= 0.0
+                )
+            ):
+                target_obj["lit"] = False
+            else:
+                target_obj["lit"] = light_val
+            return
+
         if effect_type in {"spawn_item", "receive_item"}:
             item_id = effect.get("item") or effect.get("item_id")
             obj = self._find_object(item_id)
@@ -178,7 +233,12 @@ class EffectProcessor:
             return
 
         if effect_type == "damage_stability":
-            amount = float(effect.get("value", 0))
+            raw_amount = effect.get("value", 0)
+            if not isinstance(raw_amount, (int, float)) or isinstance(raw_amount, bool):
+                raise EffectProcessingError(
+                    "damage_stability benötigt einen numerischen Wert 'value'."
+                )
+            amount = float(raw_amount)
             self.game.stability -= amount
             if amount > 0:
                 show_stab = bool(self.game.config.get("settings", {}).get("show_stability", True))

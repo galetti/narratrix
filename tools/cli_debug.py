@@ -13,7 +13,7 @@ PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from engine.access import get_connecting_doors
+from engine.access import get_connecting_doors, get_connecting_portals
 from engine.action_dispatcher import ActionDispatcher
 from engine.constants import ATTR_ID, ATTR_NAME, LOC_INVENTORY
 from engine.game_state import GameState
@@ -91,13 +91,15 @@ def capture_debug_state(game: GameState, chapter_path: str = "") -> dict[str, An
     """Capture a deterministic snapshot of mutable engine state for per-turn diffing."""
     with game.lock:
         held_inventory: dict[str, dict[str, Any]] = {}
-        object_states: dict[str, tuple[Any, Any, Any, Any]] = {}
+        object_states: dict[str, tuple[Any, Any, Any, Any, Any, Any]] = {}
         for obj_id, obj in sorted(game.objects.items()):
             object_states[obj_id] = (
                 obj.get("location"),
                 obj.get("state"),
                 obj.get("is_open"),
                 obj.get("is_locked"),
+                obj.get("lit"),
+                obj.get("fuel"),
             )
             if CommonHandler.is_held_by_player(game, obj):
                 held_inventory[obj_id] = {
@@ -154,6 +156,7 @@ def capture_debug_state(game: GameState, chapter_path: str = "") -> dict[str, An
         return {
             "chapter": chapter_path,
             "location": game.location,
+            "room_is_dark": game.is_room_dark(game.location),
             "time": game.time,
             "clock": game.format_time_display(),
             "weather": game.weather,
@@ -182,6 +185,8 @@ def compute_state_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[st
         diff["chapter"] = {"from": before.get("chapter"), "to": after.get("chapter")}
     if before.get("location") != after.get("location"):
         diff["location"] = {"from": before.get("location"), "to": after.get("location")}
+    if before.get("room_is_dark") != after.get("room_is_dark"):
+        diff["room_is_dark"] = {"from": before.get("room_is_dark"), "to": after.get("room_is_dark")}
     time_delta = int(after.get("time", 0)) - int(before.get("time", 0))
     if time_delta != 0:
         diff["time_delta"] = time_delta
@@ -293,6 +298,8 @@ def format_diff_lines(diff: dict[str, Any]) -> list[str]:
         lines.append(f"  chapter: {diff['chapter']['from']} -> {diff['chapter']['to']}")
     if "location" in diff:
         lines.append(f"  location: {diff['location']['from']} -> {diff['location']['to']}")
+    if "room_is_dark" in diff:
+        lines.append(f"  room_is_dark: {diff['room_is_dark']['from']} -> {diff['room_is_dark']['to']}")
     if "time_delta" in diff:
         delta = int(diff["time_delta"])
         sign = "+" if delta > 0 else ""
@@ -607,7 +614,7 @@ class TerminalDebugSession:
                 return [f"Unbekannter Raum: {room_id}"]
             lines = [
                 f"Raum: {room_id} ({room.get(ATTR_NAME, room_id)}) "
-                f"[outdoor={bool(room.get('outdoor', False))}, gravity={self.game.get_room_gravity(room_id)}]"
+                f"[outdoor={bool(room.get('outdoor', False))}, dark={self.game.is_room_dark(room_id)}, gravity={self.game.get_room_gravity(room_id)}]"
             ]
             exits = room.get("exits", {})
             doors = {d.get("linked_exit"): d for d in get_connecting_doors(self.game, room_id)}
@@ -623,6 +630,20 @@ class TerminalDebugSession:
                 lines.append("Exits: " + ", ".join(exit_parts))
             else:
                 lines.append("Exits: (keine)")
+
+            portals = get_connecting_portals(self.game, room_id)
+            if portals:
+                portal_parts: list[str] = []
+                for portal in portals:
+                    p_conn = self.game.connections.build_portal_connection(room_id, portal)
+                    if p_conn is None:
+                        continue
+                    portal_parts.append(
+                        f"{portal.get(ATTR_ID)}->{p_conn.target_room} "
+                        f"[passable={p_conn.passable}, peek={p_conn.can_peek}, light={p_conn.light_mode}]"
+                    )
+                if portal_parts:
+                    lines.append("Portale: " + ", ".join(portal_parts))
 
             objs = [
                 f"{oid} ({obj.get(ATTR_NAME, oid)}, {obj.get('type', '?')})"
@@ -865,7 +886,10 @@ class TerminalDebugSession:
                 return [f"[CHEAT] Ungültige Raum-ID: {args[0] if args else '(fehlt)'}"], False, [], None
             with self.game.lock:
                 self.game.location = args[0]
+                self.game.elevation = 0
                 self.game.hidden_in = None
+                if self.game.dialogue_active:
+                    self.game.dialogue_system.end_dialogue()
                 self.game.visit_room(args[0])
             self.parser.parse("look")
             new_logs = list(self.game.logs[start_idx:])
@@ -971,7 +995,10 @@ class TerminalDebugSession:
                 return ["[CHEAT] Verwendung: :chapter <chapter_path> [--no-transfer]"], False, [], None
             no_transfer = "--no-transfer" in args[1:]
             transfer = None if no_transfer else self.game.export_transfer_state()
-            new_logs = self.load_chapter(args[0], transfer_state=transfer, run_initial_look=True)
+            try:
+                new_logs = self.load_chapter(args[0], transfer_state=transfer, run_initial_look=True)
+            except (ImportError, OSError, ValueError, RuntimeError) as exc:
+                return [f"[CHEAT-ERR] Kapitel '{args[0]}' konnte nicht geladen werden: {exc}"], False, [], None
             return [f"[CHEAT] Kapitel gewechselt zu {self.current_chapter}"], False, new_logs, self.current_chapter
 
         return [f"Unbekannter Debug-Befehl: ':{cmd}'. Tippe :help."], False, [], None
@@ -1260,9 +1287,11 @@ def main(
 
     transcript_lines: list[str] = []
 
+    _ansi_re = re.compile(r"\033\[[0-9;]*m")
+
     def _emit(line: str) -> None:
         out.write(line + "\n")
-        transcript_lines.append(strip_markup(line))
+        transcript_lines.append(_ansi_re.sub("", strip_markup(line)))
 
     if args.jsonl:
         startup_payload = {

@@ -52,7 +52,10 @@ def is_directly_reachable(
     if root_loc == LOC_INVENTORY:
         return True
     if root_loc != game.location:
-        if not is_connecting_door(game, top_entity, game.location):
+        if (
+            not is_connecting_door(game, top_entity, game.location)
+            and not is_connecting_portal(game, top_entity, game.location)
+        ):
             return False
     if game.get_room_gravity(game.location) <= 1e-6:
         return True
@@ -99,6 +102,45 @@ def get_connecting_doors(game: GameState, room_id: str) -> list[EntityData]:
                 if obj not in doors:
                     doors.append(obj)
     return doors
+
+
+def is_connecting_portal(game: GameState, entity: EntityData, room_id: str) -> bool:
+    """Return whether entity is a ``connects_to`` portal accessible from ``room_id``."""
+    target = entity.get("connects_to")
+    if not isinstance(target, str) or target not in game.rooms:
+        return False
+    loc = entity.get("location")
+    if not isinstance(loc, str) or loc not in game.rooms:
+        return False
+    if loc == room_id:
+        return True
+    return target == room_id and entity.get("two_way", True) is not False
+
+
+def get_connecting_portals(game: GameState, room_id: str) -> list[EntityData]:
+    """Return all ``connects_to`` portals accessible from ``room_id``."""
+    portals: list[EntityData] = []
+    for obj in game.objects.values():
+        if is_connecting_portal(game, obj, room_id):
+            portals.append(obj)
+    return portals
+
+
+def get_portal_target_room(
+    game: GameState, portal: EntityData, from_room_id: str
+) -> str | None:
+    """Return the far-side room ID of a ``connects_to`` portal when viewed from ``from_room_id``."""
+    target = portal.get("connects_to")
+    loc = portal.get("location")
+    if not isinstance(target, str) or not isinstance(loc, str):
+        return None
+    if target not in game.rooms or loc not in game.rooms:
+        return None
+    if loc == from_room_id:
+        return target
+    if target == from_room_id and portal.get("two_way", True) is not False:
+        return loc
+    return None
 
 
 def get_door_target_room(

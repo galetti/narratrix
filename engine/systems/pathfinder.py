@@ -45,12 +45,11 @@ class Pathfinder:
         while queue:
             path = queue.popleft()
             current = path[-1]
-            room = self.game.rooms[current]
-            for direction, target in room.get("exits", {}).items():
-                if respect_blockers and not self._is_exit_passable(
-                    current, direction, can_open_unlocked=can_open_unlocked_doors
-                ):
-                    continue
+            for target, _direction, _portal in self.game.connections.get_passable_neighbors(
+                current,
+                respect_blockers=respect_blockers,
+                can_open_unlocked_doors=can_open_unlocked_doors,
+            ):
                 if target in visited or target not in self.game.rooms:
                     continue
                 new_path = [*path, target]
@@ -67,6 +66,9 @@ class Pathfinder:
         if not path:
             return None
         next_step = path[0]
+        for target, direction, _portal in self.game.connections.get_passable_neighbors(start_room):
+            if target == next_step and direction:
+                return Texts.direction_name(direction, long_form=True)
         for direction, room_id in self.game.rooms[start_room].get("exits", {}).items():
             if room_id == next_step:
                 return Texts.direction_name(direction, long_form=True)

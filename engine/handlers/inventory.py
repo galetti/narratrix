@@ -69,6 +69,8 @@ class InventoryHandler:
                 if content_str: name += Texts.INV_CONTAINS.format(content_str)
                 else: name += Texts.INV_EMPTY_CONTAINER_LABEL
             elif item.get('type') == TYPE_CONTAINER: name += Texts.INV_CLOSED_CONTAINER_LABEL
+            if game.is_object_emitting_light(item):
+                name += Texts.LIGHT_TAG_LIT
             display_list.append(name)
             
         if not display_list: game.log('info', Texts.INV_EMPTY)
@@ -136,6 +138,8 @@ class InventoryHandler:
                 game.tick(len(taken))
             elif skipped_observed:
                 CommonHandler.check_observed_action(game, skipped_observed[0], "take")
+            elif game.is_room_dark(game.location):
+                game.log('error', Texts.ACTION_TOO_DARK)
             else:
                 game.log('info', Texts.TAKE_ALL_NOTHING)
             return
@@ -326,6 +330,12 @@ class InventoryHandler:
 
     @staticmethod
     def give(game: GameState, args: list[str]) -> None:
+        if any(w.lower() in {"durch", "through"} for w in args):
+            from engine.handlers.mechanics import MechanicsHandler
+
+            with game.lock:
+                MechanicsHandler.pass_through(game, args)
+            return
         npc: NPCData | None = None
         reaction_entry: DialogueOptionData | None = None
 
@@ -376,10 +386,13 @@ class InventoryHandler:
                     game.log('error', reach_error(game, npc))
                     return
 
+                was_lit = not game.is_room_dark(game.location)
                 transaction = game.crafting.perform_between(item, npc, "use")
                 if transaction.success:
                     game.log('success', transaction.message)
                     game.tick(1)
+                    if was_lit and game.is_room_dark(game.location):
+                        game.log('info', Texts.LIGHT_ROOM_NOW_DARK)
                     return
                 if transaction.code != "no_recipe":
                     game.log('character', transaction.message)
@@ -438,6 +451,8 @@ class InventoryHandler:
                     _void_recursive(item[ATTR_ID])
                 for t_id in trigger_ids:
                     game.add_knowledge(t_id)
+                if was_lit and game.is_room_dark(game.location):
+                    game.log('info', Texts.LIGHT_ROOM_NOW_DARK)
 
                 was_dialogue_active = game.dialogue_active
                 game.dialogue_active = True
@@ -518,6 +533,9 @@ class InventoryHandler:
                     return
                 if not npc.get("remote_comms", False) and not is_directly_reachable(game, npc):
                     game.log('error', reach_error(game, npc))
+                    return
+                if not npc.get("remote_comms", False) and game.is_room_dark(game.location):
+                    game.log('error', Texts.SHOW_TOO_DARK)
                     return
 
                 current_state = npc.get('state', 'default')
@@ -670,6 +688,6 @@ class InventoryHandler:
             return True
         if obj.get('is_scale'):
             return False
-        if obj.get('linked_exit'):
+        if obj.get('linked_exit') or obj.get('connects_to'):
             return False
         return obj.get('type') not in {TYPE_FIXTURE, TYPE_SURFACE, TYPE_SCENERY}

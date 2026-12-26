@@ -426,24 +426,42 @@ class OrderHandler:
                     return
                 dir_label = Texts.direction_name(direction, long_form=True)
                 exits = game.rooms[current_loc].get("exits", {})
-                if direction not in exits:
-                    game.log(
-                        "error",
-                        Texts.ORDER_NO_EXIT.format(npc=npc_name, direction=dir_label),
+                if direction in exits:
+                    if not game.pathfinder._is_exit_passable(
+                        current_loc,
+                        direction,
+                        can_open_unlocked=bool(npc.get("can_open_doors", False)),
+                    ):
+                        blocked_msg = orders_cfg.get("blocked_msg") or Texts.ORDER_PATH_BLOCKED
+                        game.log(
+                            "error",
+                            _format_msg(blocked_msg, npc=npc_name, direction=dir_label),
+                        )
+                        return
+                    target_room_id = exits[direction]
+                else:
+                    directional_portal = game.connections.get_directional_portal(
+                        current_loc, direction
                     )
-                    return
-                if not game.pathfinder._is_exit_passable(
-                    current_loc,
-                    direction,
-                    can_open_unlocked=bool(npc.get("can_open_doors", False)),
-                ):
-                    blocked_msg = orders_cfg.get("blocked_msg") or Texts.ORDER_PATH_BLOCKED
-                    game.log(
-                        "error",
-                        _format_msg(blocked_msg, npc=npc_name, direction=dir_label),
+                    if directional_portal is None:
+                        game.log(
+                            "error",
+                            Texts.ORDER_NO_EXIT.format(npc=npc_name, direction=dir_label),
+                        )
+                        return
+                    _portal_obj, portal_conn = directional_portal
+                    can_pass = portal_conn.passable or (
+                        bool(npc.get("can_open_doors", False))
+                        and portal_conn.passable_if_unlocked
                     )
-                    return
-                target_room_id = exits[direction]
+                    if not can_pass:
+                        blocked_msg = orders_cfg.get("blocked_msg") or Texts.ORDER_PATH_BLOCKED
+                        game.log(
+                            "error",
+                            _format_msg(blocked_msg, npc=npc_name, direction=dir_label),
+                        )
+                        return
+                    target_room_id = portal_conn.target_room
                 npc["active_order"] = {"type": "move", "target": target_room_id}
                 game.ai.move_npc(npc["id"], target_room_id)
                 accept_msg = orders_cfg.get("accept_msg") or Texts.ORDER_ACCEPTED_MOVE

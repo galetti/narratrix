@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING
 
 from engine.access import (
     get_connecting_doors,
+    get_connecting_portals,
+    get_door_direction,
     get_exit_doors,
     is_directly_reachable,
     reach_error,
@@ -36,12 +38,18 @@ class MovementHandler:
     @staticmethod
     def _list_room_items(game: GameState, room_id: str) -> None:
         visible_items: list[str] = []
+        is_dark = game.is_room_dark(room_id)
         room_objects = [o for o in game.objects.values() if o['location'] == room_id]
         for door in get_connecting_doors(game, room_id):
             if door not in room_objects:
                 room_objects.append(door)
+        for portal in get_connecting_portals(game, room_id):
+            if portal not in room_objects:
+                room_objects.append(portal)
         for obj in room_objects:
                 if obj.get('type') == TYPE_SCENERY: continue
+                if is_dark and not game.connections.is_object_visible_in_dark(obj, room_id):
+                    continue
                 
                 obj_level = obj.get('level', 0)
                 level_info = ""
@@ -59,14 +67,93 @@ class MovementHandler:
                 if obj.get('is_resource') and obj.get('count', 1) > 1:
                     name = f"{obj['count']}x {name}"
 
+                if game.is_object_emitting_light(obj):
+                    name += Texts.LIGHT_TAG_LIT
+
                 visible_items.append(f"{name}{level_info}")
         
         if visible_items:
             game.log('info', Texts.MOVE_SEE_ITEMS.format(', '.join(visible_items)))
 
-        visible_npcs = CommonHandler.format_visible_npcs(game, room_id)
-        if visible_npcs:
-            game.log('character', Texts.LOOK_PERSONS.format(', '.join(visible_npcs)))
+        if not is_dark:
+            visible_npcs = CommonHandler.format_visible_npcs(game, room_id)
+            if visible_npcs:
+                game.log('character', Texts.LOOK_PERSONS.format(', '.join(visible_npcs)))
+
+    @staticmethod
+    def _enter_room(game: GameState, target_id: str) -> None:
+        if target_id != game.location:
+            game.previous_location = game.location
+        game.location = target_id
+        game.elevation = 0
+        game.visit_room(target_id)
+
+        game.log('location', game.rooms[target_id][ATTR_NAME])
+        desc = game.render_room_desc(target_id)
+        game.log('story', desc)
+        gravity = game.get_room_gravity(target_id)
+        if gravity <= CommonHandler.ZERO_G_EPSILON:
+            game.log('info', Texts.LOOK_ZERO_G)
+        elif abs(gravity - 1.0) > 1e-3:
+            game.log('info', Texts.LOOK_GRAVITY_INFO.format(gravity=gravity))
+
+        visible_exits = game.get_visible_exits(target_id)
+        exit_names = [Texts.direction_name(d) for d in visible_exits]
+        if exit_names:
+            game.log('info', Texts.LOOK_EXITS.format(', '.join(exit_names)))
+        elif game.is_room_dark(target_id):
+            game.log('info', Texts.LOOK_DARK_NO_EXITS)
+
+        MovementHandler._list_room_items(game, target_id)
+        game.tick(1)
+
+    @staticmethod
+    def retreat(game: GameState, args: list[str]) -> None:
+        if game.hidden_in:
+            return game.log('error', Texts.MOVE_STILL_HIDDEN)
+        prev = game.previous_location
+        if not prev:
+            return game.log('error', Texts.MOVE_CANNOT_RETREAT)
+        exits = game.rooms.get(game.location, {}).get('exits', {})
+        back_dir = next((d for d, dest in exits.items() if dest == prev), None)
+        if back_dir:
+            MovementHandler.handle(game, [back_dir])
+            return
+        portal_back = next(
+            (
+                conn
+                for conn in game.connections.get_connections_from(game.location)
+                if conn.kind == "portal" and conn.passable and conn.target_room == prev
+            ),
+            None,
+        )
+        if portal_back:
+            if portal_back.portal_obj is not None and not is_directly_reachable(
+                game, portal_back.portal_obj
+            ):
+                game.log('error', reach_error(game, portal_back.portal_obj))
+                return
+            MovementHandler._enter_room(game, prev)
+            return
+        closed_portal_back = next(
+            (
+                conn
+                for conn in game.connections.get_connections_from(game.location)
+                if conn.kind == "portal"
+                and conn.target_room == prev
+                and conn.portal_obj is not None
+                and conn.portal_obj.get("passable") in (True, "open")
+                and not conn.portal_obj.get("is_open", True)
+            ),
+            None,
+        )
+        if closed_portal_back and closed_portal_back.portal_obj is not None:
+            game.log(
+                'error',
+                Texts.MOVE_BLOCKED.format(blocker=closed_portal_back.portal_obj[ATTR_NAME]),
+            )
+            return
+        game.log('error', Texts.MOVE_CANNOT_RETREAT)
 
     @staticmethod
     def handle(game: GameState, args: list[str]) -> None:
@@ -102,6 +189,54 @@ class MovementHandler:
         filtered_args = [w.lower() for w in args if w.lower() not in filler_preps]
         candidate_words = filtered_args if filtered_args else [args[0].lower()]
 
+        if candidate_words in (["zurück"], ["zurueck"], ["back"], ["retreat"]):
+            MovementHandler.retreat(game, [])
+            return
+
+        if any(w.lower() in {"durch", "through"} for w in args):
+            portal_words = [
+                w for w in candidate_words if w.lower() not in {"durch", "through"}
+            ]
+            if portal_words:
+                try:
+                    portal = Resolver.resolve_target(
+                        game, portal_words, location_filter=FILTER_ROOM, verb="move"
+                    )
+                    if portal:
+                        if portal.get("linked_exit"):
+                            door_dir = get_door_direction(game, portal, game.location)
+                            if door_dir:
+                                MovementHandler.handle(game, [door_dir])
+                                return
+                        if portal.get("connects_to"):
+                            conn = game.connections.get_portal_connection(game.location, portal)
+                            if conn is not None:
+                                if not is_directly_reachable(game, portal):
+                                    game.log("error", reach_error(game, portal))
+                                    return
+                                if game.is_room_dark(game.location) and not (
+                                    conn.target_room == game.previous_location
+                                    or (
+                                        conn.light_mode in {"spill", "full"}
+                                        and not game.is_room_dark(conn.target_room)
+                                    )
+                                ):
+                                    game.log("error", Texts.MOVE_TOO_DARK)
+                                    return
+                                if conn.passable:
+                                    MovementHandler._enter_room(game, conn.target_room)
+                                    return
+                                if portal.get("passable") in (True, "open") and not portal.get("is_open", True):
+                                    game.log("error", Texts.MOVE_BLOCKED.format(blocker=portal[ATTR_NAME]))
+                                    return
+                                game.log("error", Texts.MOVE_PORTAL_IMPASSABLE.format(target=portal[ATTR_NAME]))
+                                return
+                        game.log("error", Texts.MOVE_PORTAL_IMPASSABLE.format(target=portal[ATTR_NAME]))
+                        return
+                except ResolutionError as exc:
+                    game.log("error", str(exc))
+                    return
+
         for word in candidate_words:
             for canonical, synonyms in vocab_dirs.items():
                 if word == canonical or word in synonyms:
@@ -118,6 +253,23 @@ class MovementHandler:
         exits = room.get('exits', {})
         
         if target_dir in exits:
+            if game.is_room_dark(game.location) and target_dir not in game.get_visible_exits(game.location):
+                visible_exits = game.get_visible_exits(game.location)
+                retreat_dir = next(
+                    (d for d in visible_exits if exits.get(d) == game.previous_location),
+                    None,
+                )
+                if retreat_dir:
+                    game.log(
+                        'error',
+                        Texts.MOVE_TOO_DARK_RETREAT.format(
+                            direction=Texts.direction_name(retreat_dir)
+                        ),
+                    )
+                else:
+                    game.log('error', Texts.MOVE_TOO_DARK)
+                return
+
             target_id = exits[target_dir]
             
             blocked = False
@@ -131,61 +283,67 @@ class MovementHandler:
             if blocked:
                 game.log('error', Texts.MOVE_BLOCKED.format(blocker=blocker_name))
             else:
-                game.location = target_id
-                game.elevation = 0 
-                game.visit_room(target_id)
-                
-                game.log('location', game.rooms[target_id][ATTR_NAME])
-                desc = game.render_room_desc(target_id)
-                game.log('story', desc)
-                gravity = game.get_room_gravity(target_id)
-                if gravity <= CommonHandler.ZERO_G_EPSILON:
-                    game.log('info', Texts.LOOK_ZERO_G)
-                elif abs(gravity - 1.0) > 1e-3:
-                    game.log('info', Texts.LOOK_GRAVITY_INFO.format(gravity=gravity))
-                
-                visible_exits = [k for k in game.rooms[target_id].get('exits', {}).keys()]
-                exit_names = [Texts.direction_name(d) for d in visible_exits]
-                if exit_names: game.log('info', Texts.LOOK_EXITS.format(', '.join(exit_names)))
-                
-                MovementHandler._list_room_items(game, target_id)
-                game.tick(1) 
-        elif target_dir == "down" and game.elevation > 0:
-            MovementHandler.climb(game, ["down"])
-        elif target_dir == "up":
-            climbables = MovementHandler._find_upward_climbables(game)
-            if climbables:
-                MovementHandler._climb_target(game, climbables[0])
-            elif CommonHandler.is_zero_gravity(game):
-                MovementHandler._float_vertical(game, direction="up")
-            elif game.elevation > 0:
-                game.log('error', Texts.MOVE_CLIMB_ALREADY_UP)
-            else:
-                game.log('error', Texts.MOVE_NO_WAY.format(target=target_dir))
+                MovementHandler._enter_room(game, target_id)
         else:
-            if is_known_direction:
-                game.log('error', Texts.MOVE_NO_WAY.format(target=Texts.direction_name(target_dir)))
-                return
-            try:
-                climb_candidate = Resolver.resolve_target(
-                    game, candidate_words, location_filter=FILTER_ROOM, verb="climb"
-                )
-            except ResolutionError:
-                climb_candidate = None
-            except AmbiguityError as err:
-                climbable_candidates = [
-                    c for c in err.candidates if c.get(ATTR_CLIMBABLE, False)
-                ]
-                if len(climbable_candidates) == 1:
-                    MovementHandler._climb_target(game, climbable_candidates[0])
+            directional_portal = game.connections.get_directional_portal(game.location, target_dir)
+            if directional_portal is not None:
+                portal_obj, conn = directional_portal
+                if not is_directly_reachable(game, portal_obj):
+                    game.log("error", reach_error(game, portal_obj))
                     return
-                if len(climbable_candidates) > 1:
-                    raise AmbiguityError(climbable_candidates, err.query_words)
-                climb_candidate = None
-            if climb_candidate and climb_candidate.get(ATTR_CLIMBABLE, False):
-                MovementHandler.climb(game, candidate_words)
+                if game.is_room_dark(game.location) and not (
+                    conn.target_room == game.previous_location
+                    or (
+                        conn.light_mode in {"spill", "full"}
+                        and not game.is_room_dark(conn.target_room)
+                    )
+                ):
+                    game.log("error", Texts.MOVE_TOO_DARK)
+                    return
+                if conn.passable:
+                    MovementHandler._enter_room(game, conn.target_room)
+                    return
+                if portal_obj.get("passable") in (True, "open") and not portal_obj.get("is_open", True):
+                    game.log("error", Texts.MOVE_BLOCKED.format(blocker=portal_obj[ATTR_NAME]))
+                    return
+                game.log("error", Texts.MOVE_PORTAL_IMPASSABLE.format(target=portal_obj[ATTR_NAME]))
+                return
+            if target_dir == "down" and game.elevation > 0:
+                MovementHandler.climb(game, ["down"])
+            elif target_dir == "up":
+                climbables = MovementHandler._find_upward_climbables(game)
+                if climbables:
+                    MovementHandler._climb_target(game, climbables[0])
+                elif CommonHandler.is_zero_gravity(game):
+                    MovementHandler._float_vertical(game, direction="up")
+                elif game.elevation > 0:
+                    game.log('error', Texts.MOVE_CLIMB_ALREADY_UP)
+                else:
+                    game.log('error', Texts.MOVE_NO_WAY.format(target=target_dir))
             else:
-                game.log('error', Texts.MOVE_NO_WAY.format(target=target_dir))
+                if is_known_direction:
+                    game.log('error', Texts.MOVE_NO_WAY.format(target=Texts.direction_name(target_dir)))
+                    return
+                try:
+                    climb_candidate = Resolver.resolve_target(
+                        game, candidate_words, location_filter=FILTER_ROOM, verb="climb"
+                    )
+                except ResolutionError:
+                    climb_candidate = None
+                except AmbiguityError as err:
+                    climbable_candidates = [
+                        c for c in err.candidates if c.get(ATTR_CLIMBABLE, False)
+                    ]
+                    if len(climbable_candidates) == 1:
+                        MovementHandler._climb_target(game, climbable_candidates[0])
+                        return
+                    if len(climbable_candidates) > 1:
+                        raise AmbiguityError(climbable_candidates, err.query_words)
+                    climb_candidate = None
+                if climb_candidate and climb_candidate.get(ATTR_CLIMBABLE, False):
+                    MovementHandler.climb(game, candidate_words)
+                else:
+                    game.log('error', Texts.MOVE_NO_WAY.format(target=target_dir))
 
     @staticmethod
     def _room_elevation_levels(game: GameState, room_id: str) -> list[int]:
@@ -226,8 +384,11 @@ class MovementHandler:
         current_room = game.rooms.get(game.location, {})
         climb_targets = current_room.get("climb_targets", {})
         candidates: list[ObjectData] = []
+        is_dark = game.is_room_dark(game.location)
         for obj in game.objects.values():
             if obj.get("location") != game.location or not obj.get(ATTR_CLIMBABLE, False):
+                continue
+            if is_dark and not obj.get("visible_in_dark"):
                 continue
             if obj.get("state") == STATE_BROKEN:
                 continue
@@ -280,15 +441,8 @@ class MovementHandler:
 
         if 'destination' in target:
             dest = target['destination']
-            game.location = dest
-            game.elevation = 0
-            game.visit_room(dest)
             game.log('success', Texts.MOVE_CLIMB_SUCCESS_DEST.format(target=target[ATTR_NAME]))
-            game.tick(1)
-
-            game.log('location', game.rooms[dest][ATTR_NAME])
-            game.log('story', game.render_room_desc(dest))
-            MovementHandler._list_room_items(game, dest)
+            MovementHandler._enter_room(game, dest)
             return
 
         current_room = game.rooms[game.location]
@@ -301,14 +455,7 @@ class MovementHandler:
                 'success',
                 Texts.MOVE_CLIMB_SUCCESS_PASSAGE.format(target=target[ATTR_NAME]),
             )
-            game.location = dest_room_id
-            game.elevation = 0
-            game.visit_room(dest_room_id)
-            game.tick(1)
-
-            game.log('location', game.rooms[dest_room_id][ATTR_NAME])
-            game.log('story', game.render_room_desc(dest_room_id))
-            MovementHandler._list_room_items(game, dest_room_id)
+            MovementHandler._enter_room(game, dest_room_id)
         else:
             game.log(
                 'success',
@@ -322,6 +469,10 @@ class MovementHandler:
 
         if not args:
             return game.log('error', Texts.MOVE_CLIMB_WHAT)
+
+        if any(w.lower() in {"durch", "through"} for w in args):
+            MovementHandler.handle(game, args)
+            return
 
         meaningful = [w for w in args if w.lower() not in _CLIMB_FILLERS]
         if not meaningful:

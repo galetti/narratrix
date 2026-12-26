@@ -4,7 +4,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Sequence
 
 from engine.access import _root_entity_and_location, is_directly_reachable, reach_error
-from engine.constants import ATTR_NAME, FILTER_RECURSIVE, LOC_INVENTORY, LOC_VOID
+from engine.constants import (
+    ATTR_NAME,
+    FILTER_RECURSIVE,
+    LOC_INVENTORY,
+    LOC_VOID,
+    STATE_BROKEN,
+    STATE_SABOTAGED,
+)
 from engine.resolver import AmbiguityError, ResolutionError, Resolver
 from engine.schema import EntityData, ObjectData, RecipeData
 from engine.strings import Texts
@@ -38,8 +45,12 @@ class CraftingSystem:
     def perform_combine(
         self, item1_name: str, item2_name: str, verb: str = "use"
     ) -> CraftResult:
-        item1 = self._find_obj_or_npc_by_name(item1_name)
-        item2 = self._find_obj_or_npc_by_name(item2_name)
+        item1, err1 = self._resolve_combine_entity(item1_name)
+        if err1:
+            return CraftResult(False, err1, "not_found")
+        item2, err2 = self._resolve_combine_entity(item2_name)
+        if err2:
+            return CraftResult(False, err2, "not_found")
         if not item1 or not item2:
             return CraftResult(False, Texts.CRAFT_NOT_FOUND, "not_found")
 
@@ -119,7 +130,7 @@ class CraftingSystem:
         ingredients = set(recipe.get("ingredients", {}))
         tools = set(recipe.get("tools", []))
         relevant = ingredients | tools | ({station} if station else set())
-        return any(identifier in relevant for values in identifiers for identifier in values)
+        return bool(relevant) and all(bool(values & relevant) for values in identifiers)
 
     def _try_craft(
         self, recipe: RecipeData, interacting_items: Sequence[EntityData]
@@ -142,14 +153,36 @@ class CraftingSystem:
                     Texts.CRAFT_STATION_UNREACHABLE.format(station=station_id),
                     "station",
                 )
+            if (
+                station.get("location") == self.game.location
+                and self.game.is_room_dark(self.game.location)
+                and not self.game.connections.is_object_visible_in_dark(
+                    station, self.game.location
+                )
+            ):
+                return CraftResult(False, Texts.ACTION_TOO_DARK, "station")
 
         blueprint = recipe.get("blueprint")
         if blueprint and blueprint not in self.game.knowledge:
             return CraftResult(False, Texts.CRAFT_MISSING_BLUEPRINT, "blueprint")
 
         for tool_id in recipe.get("tools", []):
-            tool = self._find_inventory_entity(tool_id)
-            if not tool:
+            tool_candidates = self._inventory_entities(tool_id)
+            working_tool = next(
+                (
+                    candidate
+                    for candidate in tool_candidates
+                    if candidate.get("state") not in {STATE_BROKEN, STATE_SABOTAGED}
+                ),
+                None,
+            )
+            if not working_tool:
+                if tool_candidates:
+                    return CraftResult(
+                        False,
+                        Texts.TOOL_BROKEN_ERROR.format(tool=tool_candidates[0][ATTR_NAME]),
+                        "tool",
+                    )
                 return CraftResult(
                     False,
                     Texts.CRAFT_MISSING_TOOL.format(tool=tool_id),
@@ -213,6 +246,8 @@ class CraftingSystem:
         for _, (required_count, stacks) in ingredient_plan.items():
             remaining = required_count
             for entity in stacks:
+                if entity.get("location") == LOC_VOID:
+                    continue
                 available = int(entity.get("count", 1)) if entity.get("is_resource") else 1
                 if available <= 0:
                     continue
@@ -221,6 +256,8 @@ class CraftingSystem:
                 if entity.get("is_resource") and consumed < available:
                     entity["count"] = available - consumed
                 else:
+                    if entity.get("is_resource"):
+                        entity["count"] = 0
                     entity["location"] = LOC_VOID
                 if remaining == 0:
                     break
@@ -262,14 +299,19 @@ class CraftingSystem:
                 return entity  # type: ignore[return-value]
         return None
 
-    def _find_obj_or_npc_by_name(self, name: str) -> dict[str, Any] | None:
+    def _resolve_combine_entity(
+        self, name: str
+    ) -> tuple[dict[str, Any] | None, str | None]:
         raw_words = name.split()
         words = Resolver.clean_args(raw_words) or raw_words
         if not words:
-            return None
+            return None, None
         try:
-            return Resolver.resolve_target(
-                self.game, words, location_filter=FILTER_RECURSIVE, verb="craft"
+            return (
+                Resolver.resolve_target(
+                    self.game, words, location_filter=FILTER_RECURSIVE, verb="craft"
+                ),
+                None,
             )
         except AmbiguityError as exc:
             resource_ids = {
@@ -283,8 +325,15 @@ class CraftingSystem:
                 for cand in exc.candidates:
                     _, root_loc, blocked = _root_entity_and_location(self.game, cand)
                     if root_loc == LOC_INVENTORY and not blocked:
-                        return cand
-                return exc.candidates[0]
+                        return cand, None
+                return exc.candidates[0], None
             raise
-        except ResolutionError:
-            return None
+        except ResolutionError as exc:
+            msg = str(exc)
+            if msg == Texts.ACTION_TOO_DARK:
+                return None, msg
+            return None, None
+
+    def _find_obj_or_npc_by_name(self, name: str) -> dict[str, Any] | None:
+        entity, _ = self._resolve_combine_entity(name)
+        return entity

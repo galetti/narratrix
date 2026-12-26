@@ -227,30 +227,48 @@ class SystemHandler:
             
             exits = room.get('exits', {})
             exit_strs: list[str] = []
+            short_dirs = {
+                "north": "N",
+                "south": "S",
+                "east": "E",
+                "west": "W",
+                "up": "U",
+                "down": "D",
+                "northeast": "NE",
+                "northwest": "NW",
+                "southeast": "SE",
+                "southwest": "SW",
+                "out": "OUT",
+            }
             for direction, target_id in exits.items():
                 target_name = "???"
                 if target_id in visited_ids:
                     target_room = game.rooms[target_id]
                     target_name = target_room.get(ATTR_NAME, Texts.MAP_UNKNOWN_ROOM)
-                
-                short_dirs = {
-                    "north": "N",
-                    "south": "S",
-                    "east": "E",
-                    "west": "W",
-                    "up": "U",
-                    "down": "D",
-                    "northeast": "NE",
-                    "northwest": "NW",
-                    "southeast": "SE",
-                    "southwest": "SW",
-                    "out": "OUT",
-                }
+
                 short_dir = short_dirs.get(
                     direction.lower(),
                     direction[0].upper() if len(direction) > 2 else direction.upper(),
                 )
                 exit_strs.append(f"{short_dir} -> {target_name}")
+
+            for conn in game.connections.get_connections_from(r_id):
+                if (
+                    conn.kind == "portal"
+                    and conn.direction
+                    and conn.direction not in exits
+                    and (conn.passable or conn.passable_if_unlocked)
+                ):
+                    target_id = conn.target_room
+                    target_name = "???"
+                    if target_id in visited_ids:
+                        target_room = game.rooms[target_id]
+                        target_name = target_room.get(ATTR_NAME, Texts.MAP_UNKNOWN_ROOM)
+                    short_dir = short_dirs.get(
+                        conn.direction.lower(),
+                        conn.direction[0].upper() if len(conn.direction) > 2 else conn.direction.upper(),
+                    )
+                    exit_strs.append(f"{short_dir} -> {target_name}")
             
             exits_display = ", ".join(exit_strs) if exit_strs else Texts.MAP_DEAD_END
             log_type = 'location' if r_id == game.location else 'info'

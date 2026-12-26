@@ -57,6 +57,8 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
     valid_placeholders = set(config["objects"]) | set(config["rooms"])
     for room_id, room in config["rooms"].items():
         texts_to_check = [room.get("desc", "")]
+        if isinstance(room.get("dark_desc"), str):
+            texts_to_check.append(room["dark_desc"])
         for key in ("desc_variants", "desc_addons"):
             for entry in room.get(key, []):
                 if isinstance(entry, dict) and isinstance(entry.get("text"), str):
@@ -69,20 +71,28 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
                     )
                     return 1
 
+    def _asset_exists(image_id: str) -> bool:
+        direct = asset_dir / image_id
+        if direct.suffix.lower() in {".png", ".jpg", ".jpeg"} and direct.exists():
+            return True
+        return any(
+            (asset_dir / f"{image_id}{extension}").exists()
+            for extension in (".png", ".jpg", ".jpeg")
+        )
+
     warnings: list[str] = []
     asset_dir = _resolve_asset_dir(config)
     for room_id, room in config["rooms"].items():
         room_images: list[str] = []
         if room.get("img"):
             room_images.append(str(room["img"]))
+        if room.get("dark_img"):
+            room_images.append(str(room["dark_img"]))
         for variant in room.get("img_variants", []):
             if isinstance(variant, dict) and variant.get("img"):
                 room_images.append(str(variant["img"]))
         for image_id in room_images:
-            if not any(
-                (asset_dir / f"{image_id}{extension}").exists()
-                for extension in (".png", ".jpg", ".jpeg")
-            ):
+            if not _asset_exists(image_id):
                 warnings.append(f"Raum '{room_id}': Bild '{image_id}' fehlt.")
     for npc in config["npcs"]:
         image_ids: list[str] = []
@@ -93,10 +103,7 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
             if image_id:
                 image_ids.append(image_id)
         for image_id in image_ids:
-            if not any(
-                (asset_dir / f"{image_id}{extension}").exists()
-                for extension in (".png", ".jpg", ".jpeg")
-            ):
+            if not _asset_exists(image_id):
                 warnings.append(f"NPC '{npc['id']}': Bild '{image_id}' fehlt.")
 
     meta = config["meta"]

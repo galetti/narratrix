@@ -35,6 +35,9 @@ class ActionDispatcher:
     COMMAND_MAP: dict[str, HandlerFunc] = {
         # Exploration
         'look': ExplorationHandler.look, 'l': ExplorationHandler.look, 'x': ExplorationHandler.look,
+        'peek': ExplorationHandler.peek, 'spähe': ExplorationHandler.peek, 'spaehe': ExplorationHandler.peek,
+        'spähen': ExplorationHandler.peek, 'spaehen': ExplorationHandler.peek,
+        'luge': ExplorationHandler.peek, 'lugen': ExplorationHandler.peek,
         'read': ExplorationHandler.read, 'lies': ExplorationHandler.read, 'lese': ExplorationHandler.read,
         'hide': ExplorationHandler.hide, 'verstecke': ExplorationHandler.hide,
         'listen': ExplorationHandler.listen, 'lausche': ExplorationHandler.listen, 'horche': ExplorationHandler.listen, 'hear': ExplorationHandler.listen,
@@ -48,17 +51,38 @@ class ActionDispatcher:
         
         # Mechanics
         'put': MechanicsHandler.put,
+        'throw': MechanicsHandler.pass_through, 'wirf': MechanicsHandler.pass_through,
+        'werfe': MechanicsHandler.pass_through, 'werfen': MechanicsHandler.pass_through,
+        'schiebe': MechanicsHandler.pass_through, 'schieben': MechanicsHandler.pass_through,
+        'push': MechanicsHandler.pass_through, 'pass': MechanicsHandler.pass_through,
         'weigh': MechanicsHandler.weigh, 'wiege': MechanicsHandler.weigh, 'wiegen': MechanicsHandler.weigh, 'abwägen': MechanicsHandler.weigh,
         'use': MechanicsHandler.use, 'combine': MechanicsHandler.use,
         'play': MechanicsHandler.play, 'spiel': MechanicsHandler.play, 'spiele': MechanicsHandler.play, 'spielen': MechanicsHandler.play,
         'open': MechanicsHandler.open,
         'close': MechanicsHandler.close,
+        'turn_on': MechanicsHandler.turn_on, 'einschalten': MechanicsHandler.turn_on,
+        'anschalten': MechanicsHandler.turn_on, 'anmachen': MechanicsHandler.turn_on,
+        'anzünden': MechanicsHandler.turn_on, 'entzünden': MechanicsHandler.turn_on,
+        'zünde': MechanicsHandler.turn_on, 'light': MechanicsHandler.turn_on,
+        'ignite': MechanicsHandler.turn_on, 'activate': MechanicsHandler.turn_on,
+        'aktiviere': MechanicsHandler.turn_on,
+        'turn_off': MechanicsHandler.turn_off, 'ausschalten': MechanicsHandler.turn_off,
+        'abschalten': MechanicsHandler.turn_off, 'ausmachen': MechanicsHandler.turn_off,
+        'lösche': MechanicsHandler.turn_off, 'löschen': MechanicsHandler.turn_off,
+        'puste': MechanicsHandler.turn_off, 'extinguish': MechanicsHandler.turn_off,
+        'douse': MechanicsHandler.turn_off, 'deactivate': MechanicsHandler.turn_off,
+        'deaktiviere': MechanicsHandler.turn_off,
+        'switch': MechanicsHandler.switch, 'schalte': MechanicsHandler.switch,
+        'schalten': MechanicsHandler.switch, 'knipse': MechanicsHandler.switch,
+        'toggle': MechanicsHandler.switch, 'turn': MechanicsHandler.switch,
         'break': MechanicsHandler.break_,
         'fix': MechanicsHandler.fix,
         'wait': MechanicsHandler.wait, 'warte': MechanicsHandler.wait,
 
         # Movement
         'move': MovementHandler.handle, 'gehe': MovementHandler.handle, 'lauf': MovementHandler.handle,
+        'back': MovementHandler.retreat, 'zurück': MovementHandler.retreat,
+        'zurueck': MovementHandler.retreat, 'retreat': MovementHandler.retreat,
         # NEU: Klettern
         'climb': MovementHandler.climb, 'klettere': MovementHandler.climb,
 
@@ -156,17 +180,44 @@ class ActionDispatcher:
             return
         original_verb = state['verb']
         item1_args = state['args']
-        
-        item2_name = f"{verb} {' '.join(args)}".strip()
+
+        raw_second = f"{verb} {' '.join(args)}".strip()
+        cancel_words_raw = (
+            game.config.get('vocabulary', {})
+            .get('system_commands', {})
+            .get('cancel', ["stop", "stopp", "abbrechen", "abbruch", "cancel"])
+        )
+        cancel_words = {
+            str(w).strip().lower()
+            for w in cancel_words_raw
+            if isinstance(w, str) and w.strip()
+        }
+        if raw_second.lower() in cancel_words:
+            game.pending_interaction = None
+            game.log('info', Texts.DISAMBIGUATION_CANCELLED)
+            return
+
+        item2_name = raw_second
         item1_name = " ".join(item1_args)
-        
+
         if original_verb == 'use':
-            result = game.perform_combine(item1_name, item2_name)
+            was_dark = game.is_room_dark(game.location)
+            try:
+                result = game.perform_combine(item1_name, item2_name)
+            except AmbiguityError as err:
+                game.pending_interaction = None
+                second_tokens = [verb, *args] if args else [verb]
+                ActionDispatcher._set_disambiguation(
+                    game, 'use', [*item1_args, 'mit', *second_tokens], err
+                )
+                return
             if not result.success:
                 game.log('error', result.message)
-            else: 
+            else:
                 game.log('success', result.message)
                 game.tick(2)
+                if was_dark and not game.is_room_dark(game.location):
+                    ExplorationHandler.look(game, [])
         game.pending_interaction = None
 
     @staticmethod

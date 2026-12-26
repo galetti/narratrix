@@ -270,14 +270,18 @@ class LLMBridge:
     def check_availability(
         api_url: str | None = None,
         *,
+        api_key: str | None = None,
         fallback_url: str | None = None,
+        fallback_api_key: str | None = None,
         providers: list[dict[str, Any]] | None = None,
     ) -> bool:
         if requests is None:
             return False
         chain = LLMBridge.resolve_providers(
             api_url=api_url,
+            api_key=api_key,
             fallback_url=fallback_url,
+            fallback_api_key=fallback_api_key,
             providers=providers,
         )
         for spec in chain:

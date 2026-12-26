@@ -103,6 +103,17 @@ def build_minimap_layout(minimap_data: dict[str, Any]) -> dict[str, Any]:
                 else:
                     unvisited_dirs.append(d_low)
 
+        visited_sight_edges: list[tuple[str | None, str]] = []
+        raw_sight_edges = info.get("sight_edges", [])
+        if isinstance(raw_sight_edges, list):
+            for entry in raw_sight_edges:
+                if isinstance(entry, (list, tuple)) and len(entry) == 2:
+                    s_dir, s_target = entry[0], entry[1]
+                    if s_target in coords:
+                        visited_sight_edges.append(
+                            (str(s_dir).lower() if isinstance(s_dir, str) else None, str(s_target))
+                        )
+
         nodes[rid] = {
             "x": x,
             "y": y,
@@ -111,8 +122,10 @@ def build_minimap_layout(minimap_data: dict[str, Any]) -> dict[str, Any]:
             "has_npc": bool(info.get("has_npc", False)),
             "has_noise": bool(info.get("has_noise", False)),
             "outdoor": bool(info.get("outdoor", False)),
+            "is_dark": bool(info.get("is_dark", False)),
             "elevations": elevs,
             "visited_edges": visited_edges,
+            "visited_sight_edges": visited_sight_edges,
             "unvisited_dirs": unvisited_dirs,
             "has_up": has_up,
             "has_down": has_down,
