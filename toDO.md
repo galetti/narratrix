@@ -57,3 +57,28 @@
   - Anti-Spoiler- & Guardrail-Red-Teaming (Suggestivfragen an Roy, Chris & Maguy vor Bedingungs-Freischaltung).
   - Latenz- und Fallback-Quote (`sanitize_reply` / `preserves_core_facts`).
 - [ ] **Autonomer LLM-Spieler & Skill-Anbindung (`--auto-player`):** Optionaler Modus `--auto-player --max-turns 80` in `tools/playtest_runner.py` (separates Spieler-LLM sieht nur die blinde Player-View, nutzt freie deutsche Befehle/`notizen`/`zeige`/`warte bis`/Schleich-Timing und meldet Stuck-Situationen) sowie Umstellung von `.agents/skills/narratrix-playtester/SKILL.md` auf `tools/playtest_runner.py`.
+
+---
+
+## Engine-Evolution: Sweet-Spot-Roadmap (inspiriert von Rez & Bardic)
+
+- **Referenz-Vorlagen:**
+  - **Rez** (`https://rez-lang.com`): Deklarative IF-Sprache & Engine mit First-Class-Weltprimitiven (`@actor`, `@faction`, `@relationship`/`@rel`, `@plot`, `@effect`, `@defaults`, `@elem`, `$template: true`, `@behavior`, `@system`, `@scene`/`@card`).
+  - **Bardic** (`https://github.com/katelouie/bardic`): Python-first `.bard`-DSL mit Ink-inspirierter Syntax (`:: Passage`, `+`/`*`, `@if`/`@for`, `@include`, `@render`, parametrisierte Passagen), JSON-Kompilat, Frontend-Templates (NiceGUI, Reflex, React + FastAPI) und VSCode-Extension mit `visjs`-Story-Graph.
+
+> **Leitprinzip (Scope-Guardrail):** Narratrix bleibt eine rein deklarative, deterministisch simulierte Parser-Welt. Bewusst **nicht übernommen** werden Bardics freie `@py: ... @endpy`-Codeblöcke in Kapiteln (zum Schutz von `validator.py`, Savegames und Episoden-Transfer) sowie Rez' `@scene`/`@card`- bzw. Bardics `:: Passage`-Struktur als primäre Choice-Book-Navigation.
+
+### 1. Systemische Narrative & Weltmodell (Rez-Vorlagen)
+- [ ] **First-Class-Beziehungsmodell (`relationships`):** *(Vorlage: Rez `@relationship` (`@rel`) & `@faction`)* — Schema-validierte Relationen (`trust`, `suspicion`, `attitude`, `tags`) zwischen Spieler↔NPC und NPC↔NPC mit Conditions/Effects (`rel_value`, `modify_rel`) sowie Anbindung an `AISystem`, `orders`, `check_observed_action` und `llm_grounding.py`.
+- [ ] **Plot-Clocks (`clocks`):** *(Vorlage: Rez `@plot`-Clocks nach „Blades in the Dark“)* — Benannte Eskalations- und Fortschrittsuhren (`current`/`max`, Schwellwert-Trigger/`on_threshold`, Tick-Kopplung an Zeit, Lärm oder Zeugen) als leichtgewichtige Ergänzung zu `narrative_trees`, inkl. Save/Load- & Episoden-Transfer.
+- [ ] **Deklarative Prototypen & Presets (`extends` / `ARCHETYPES`):** *(Vorlage: Rez `@defaults`, `@elem <alias> = item` & `$template: true`)* — Vererbbares Template-Merging beim Laden in `StoryLoader` (z. B. `"extends": "oil_lantern"` oder `"glass_window"`), um Dict-Boilerplate in Modulen zu reduzieren, ohne den Datenvertrag zu brechen.
+- [ ] **Passive Traits & Statuseffekte (`passive_effects`):** *(Vorlage: Rez `@effect`)* — Deklarative besitz-/zustandsgebundene Modifikatoren aktiver/getragener Items oder Zustände (z. B. Identitätsmaskierung, Geräuschmodifikator beim Schleichen, Kälteschutz, Licht/Geruch) direkt in Simulation & Grounding ausgewertet.
+
+### 2. Authoring-DX & Tooling (Bardic-Vorlagen)
+- [ ] **Optionale Dialog- & Tree-Teil-DSL:** *(Vorlage: Bardic `.bard`-Syntax — `:: Passage`, `+`/`*` sticky vs. one-time, `@include`, parametrisierte Bausteine)* — Kompaktes, prosa-freundliches Textformat für NPC-Dialoge und `narrative_trees`, das beim Laden strikt in exakt die bestehenden `schema.py`-Datenstrukturen kompiliert (volle `validator.py`-Kompatibilität bleibt erhalten).
+- [ ] **Kompakte Inline-Textlogik & parametrisierte Snippets:** *(Vorlage: Bardic `@if`/`@elif`/`@else`/`@endif`, `{expr}` & `<>` Glue)* — Leichtgewichtige Bedingungs-/Varianten-Syntax für Beschreibungen und wiederkehrende Dialogbausteine (beschränkt auf deklarative Conditions ohne `@py:`).
+- [ ] **Live-Welt- & Graph-Inspektor (`tools/world_inspector.py`):** *(Vorlage: Bardic VSCode-Extension mit Live-`visjs`-Story-Graph)* — Lokales Entwicklungs-Dashboard auf Basis von `engine/analysis.py` und `ConnectionSystem` mit Live-Reload für Raumnetz (inkl. Sicht-/Schall-/Portal-Kanäle), `narrative_trees`, `quests` und NPC-`schedule`-Timelines.
+
+### 3. UI-Komfort & Frontend-Entkopplung (Rez- & Bardic-Vorlagen)
+- [ ] **Klickbare Parser-Affordanzen:** *(Vorlage: Rez `@card`-Interaktionslinks & Bardic `@render`/Choice-Buttons)* — Interaktive Chips/Hotspots für sichtbare Ausgänge, Objekte, Portale und NPCs im UI, die reguläre deutsche Parser-Befehle erzeugen (Spieler *können* frei tippen oder klicken; der Parser bleibt die alleinige Semantikschicht).
+- [ ] **Headless-JSON-/WebSocket-Bridge & schlankes Web-Frontend:** *(Vorlage: Bardic Frontend-agnostisches JSON-Kompilat + FastAPI/React/NiceGUI-Templates & Rez Browser-Auslieferung)* — Dünne Transport-Schicht über `GameState.get_snapshot()` und `ActionDispatcher` als optionaler Browser-Client für schnelles Playtesting, Teilen ohne Python-Setup und moderne Typografie/Barrierefreiheit.
