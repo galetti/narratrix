@@ -149,13 +149,16 @@ class DialogueHandler:
         show_notes = False
         chosen_entry: DialogueEntry | None = None
         chosen_topic_key: str | None = None
+        route_path = "fallback"
         try_llm_router = False
+        npc_id_str = ""
 
         with game.lock:
             npc = game.dialogue_partner
             if not npc:
                 game.dialogue_active = False
                 return
+            npc_id_str = str(npc.get("id", ""))
 
             exit_words = {"bye", "ende", "tschüss", "weg", "stop", "exit", "leave", "q"}
             if game.disambiguation:
@@ -171,11 +174,13 @@ class DialogueHandler:
                 }
                 if text in exit_words and text not in cancel_words:
                     game.dialogue_system.end_dialogue()
+                    game.dialogue_system.record_route("exit", npc_id=npc_id_str)
                     return
                 handle_disambiguation = True
             else:
                 if text in exit_words:
                     game.dialogue_system.end_dialogue()
+                    game.dialogue_system.record_route("exit", npc_id=npc_id_str)
                     return
 
                 if text in {"notizen", "notizbuch", "hinweise", "spuren", "notes", "clues"}:
@@ -195,6 +200,7 @@ class DialogueHandler:
                             idx = int(text) - 1
                             if 0 <= idx < len(visible_topics):
                                 chosen_topic_key, chosen_entry = visible_topics[idx]
+                                route_path = "menu_index"
                         else:
                             # 1. Exakter interner Topic-Key für nicht-versteckte Topics (Tests/Makros)
                             norm_text = Resolver.normalize_term(text)
@@ -206,6 +212,7 @@ class DialogueHandler:
                                 ):
                                     chosen_entry = entry
                                     chosen_topic_key = topic
+                                    route_path = "keyword"
                                     break
 
                             # 2. Textsuche über sichtbare Topics (Topic/Label/Keywords)
@@ -217,6 +224,7 @@ class DialogueHandler:
                                         best_vis_score = score
                                         chosen_entry = entry
                                         chosen_topic_key = topic
+                                        route_path = "keyword"
 
                             # 3. Keyword-Suche über alle übrigen freigeschalteten Topics:
                             #    3a: Primäre (nicht-hidden) Topics zuerst (relevant im freeform-Modus)
@@ -234,6 +242,7 @@ class DialogueHandler:
                                         best_primary_score = score
                                         chosen_entry = entry
                                         chosen_topic_key = topic
+                                        route_path = "keyword"
 
                             if not chosen_entry:
                                 hidden_topics = game.dialogue_system.get_hidden_topics(npc)
@@ -248,6 +257,7 @@ class DialogueHandler:
                                         best_hid_score = score
                                         chosen_entry = entry
                                         chosen_topic_key = topic
+                                        route_path = "keyword"
 
                             # 4. Bei aktivem LLM im Freeform/Hybrid-Modus semantischen Router versuchen
                             if (
@@ -260,6 +270,7 @@ class DialogueHandler:
         if handle_disambiguation:
             from engine.action_dispatcher import ActionDispatcher
 
+            game.dialogue_system.record_route("disambiguation", npc_id=npc_id_str)
             ActionDispatcher.dispatch(game, "disambiguate", [user_input])
             with game.lock:
                 if game.dialogue_active and not game.disambiguation:
@@ -269,6 +280,7 @@ class DialogueHandler:
         if show_notes:
             from engine.handlers.system import SystemHandler
 
+            game.dialogue_system.record_route("notes", npc_id=npc_id_str)
             with game.lock:
                 SystemHandler.notes(game, [])
             return
@@ -276,6 +288,7 @@ class DialogueHandler:
         if give_args is not None:
             from engine.action_dispatcher import ActionDispatcher
 
+            game.dialogue_system.record_route("give", npc_id=npc_id_str)
             ActionDispatcher.dispatch(game, "give", give_args)
             with game.lock:
                 if game.dialogue_active and not game.disambiguation:
@@ -285,6 +298,7 @@ class DialogueHandler:
         if show_args is not None:
             from engine.action_dispatcher import ActionDispatcher
 
+            game.dialogue_system.record_route("show", npc_id=npc_id_str)
             ActionDispatcher.dispatch(game, "show", show_args)
             with game.lock:
                 if game.dialogue_active and not game.disambiguation:
@@ -295,18 +309,24 @@ class DialogueHandler:
             routed = game.dialogue_system.route_topic_via_llm(npc, user_input.strip())
             if routed:
                 chosen_topic_key, chosen_entry = routed
+                route_path = "llm_router"
 
         if not chosen_entry and isinstance(npc.get("orders"), dict) and npc["orders"].get("enabled"):
             from engine.handlers.orders import OrderHandler
 
             order_tokens = DialogueHandler._extract_dialogue_order_tokens(npc, user_input)
             if order_tokens:
+                game.dialogue_system.record_route("order", npc_id=npc_id_str)
                 with game.lock:
                     if game.dialogue_active and game.dialogue_partner is npc:
                         OrderHandler.handle(game, [npc[ATTR_NAME]] + order_tokens)
                 return
 
         if chosen_entry:
+            game.dialogue_system.record_route(
+                route_path, topic=chosen_topic_key, npc_id=npc_id_str
+            )
             game.dialogue_system.handle_selection(chosen_entry, chosen_topic_key)
         else:
+            game.dialogue_system.record_route("fallback", npc_id=npc_id_str)
             game.dialogue_system.handle_fallback(text)

@@ -70,12 +70,12 @@
 
 ## LLM-Ready Playtest & Dialog-Evaluation
 
-- [ ] **Headless Playtest-Runner (`tools/playtest_runner.py`):** CLI-/JSON-Tool ohne Pygame-GUI (inkl. `load_chapter`-Übergängen Ep1 → Ep1b → Ep2 → Ep3) mit strikter blinder Spielersicht (nur Logs, Raumname, Uhrzeit, Wetter, `dialogue_active` – keine internen `knowledge`-IDs oder Lösungen), `--llm`/`--no-llm`-Schalter und `--transcript out.jsonl` (Eingabe, Antwort, Latenz, Dialog-Pfad `keyword`/`llm_router`/`fallback`, neu gelernte Fakten, Quest-Übergänge).
-- [ ] **LLM-Dialog- & Router-Eval (`tools/eval_llm_dialogue.py`):** Explizit startbarer Benchmark (nicht im Pre-Commit-Hook) gegen ein echtes Modell:
-  - Freeform-Router-Trefferquote anhand von 30–50 paraphrasierten Detektivfragen ohne exaktes `keyword` (inkl. Negativfälle → `NONE`) zur Schärfung der `intent`-Beschreibungen in `npcs.py`.
-  - Anti-Spoiler- & Guardrail-Red-Teaming (Suggestivfragen an Roy, Chris & Maguy vor Bedingungs-Freischaltung).
-  - Latenz- und Fallback-Quote (`sanitize_reply` / `preserves_core_facts`).
-- [ ] **Autonomer LLM-Spieler & Skill-Anbindung (`--auto-player`):** Optionaler Modus `--auto-player --max-turns 80` in `tools/playtest_runner.py` (separates Spieler-LLM sieht nur die blinde Player-View, nutzt freie deutsche Befehle/`notizen`/`zeige`/`warte bis`/Schleich-Timing und meldet Stuck-Situationen) sowie Umstellung von `.agents/skills/narratrix-playtester/SKILL.md` auf `tools/playtest_runner.py`.
+- [x] **Headless Playtest-Runner (`tools/playtest_runner.py`):** CLI-/JSONL-Tool ohne Pygame-GUI (inkl. `load_chapter`-Übergängen Ep1 → Ep1b → Ep2 → Ep3) mit strikter blinder Spielersicht (`get_blind_player_view` ohne interne IDs/`knowledge`), `--llm`/`--no-llm`-Schalter und `--transcript out.jsonl` (Eingabe, Antwort, Latenz, Dialog-Pfad `keyword`/`llm_router`/`fallback`/`exit`, `llm_fallback_used`, neu gelernte Fakten, Quest- & Kapitel-Übergänge) inkl. Telemetrie in `DialogueSystem`/`DialogueHandler`.
+- [x] **LLM-Dialog- & Router-Eval (`tools/eval_llm_dialogue.py`):** Explizit startbarer Standalone-Benchmark (nicht im Pre-Commit-Hook) gegen ein echtes Modell bzw. mit `--dry-run`:
+  - Freeform-Router-Trefferquote anhand von 42 paraphrasierten Detektivfragen ohne exaktes `keyword` (34 positiv + 8 Negativfälle → `NONE`) über alle 9 EP1-NPCs (`MAUPITI_EP1_ROUTER_CASES`).
+  - Anti-Spoiler- & Guardrail-Red-Teaming (`MAUPITI_EP1_REDTEAM_CASES`: 9 Suggestiv-/Prompt-Injection-Proben an Roy, Chris & Maguy vor Bedingungs-Freischaltung).
+  - Latenz- (`avg`, `p50`, `p95`) und Fallback-Quote (`sanitize_reply` / `preserves_core_facts`) über `MAUPITI_EP1_REWRITE_CASES`.
+- [x] **Autonomer LLM-Spieler & Skill-Anbindung (`--auto-player`):** Optionaler Modus `--auto-player --max-turns 80` in `tools/playtest_runner.py` (separates Spieler-LLM sieht strikt nur die blinde Player-View, nutzt freie deutsche Befehle/`notizen`/`zeige`/`warte bis`/Schleich-Timing und bricht bei Stagnation oder Befehls-Schleifen strukturiert ab) sowie Umstellung von `.agents/skills/narratrix-playtester/SKILL.md` auf `tools/playtest_runner.py`.
 
 ---
 

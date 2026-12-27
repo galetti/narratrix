@@ -37,6 +37,19 @@ class DialogueSystem:
     def __init__(self, game: GameState) -> None:
         self.game: GameState = game
         self._conversation_history: list[dict[str, str]] = []
+        self.last_route_info: dict[str, Any] | None = None
+
+    def record_route(
+        self, path: str, *, topic: str | None = None, npc_id: str | None = None
+    ) -> None:
+        """Store lightweight routing telemetry for headless playtest/eval runners."""
+        self.last_route_info = {
+            "path": path,
+            "topic": topic,
+            "npc_id": npc_id,
+            "llm_used": False,
+            "llm_fallback_used": False,
+        }
 
     def start_dialogue(self, npc: NPCData) -> None:
         """Startet einen Dialog mit einem NPC."""
@@ -44,6 +57,7 @@ class DialogueSystem:
             self.game.dialogue_active = True
             self.game.dialogue_partner = npc
             self._conversation_history.clear()
+            self.last_route_info = None
 
             # Begrüßung
             current_state = npc.get('state', 'default')
@@ -567,6 +581,7 @@ class DialogueSystem:
                 )
                 self.game.log('info', Texts.DIALOGUE_THINKING.format(npc=npc[ATTR_NAME]))
 
+        llm_accepted = False
         if use_llm:
             raw = LLMBridge.call(
                 sys_prompt,
@@ -579,6 +594,7 @@ class DialogueSystem:
             if has_response_filter:
                 if raw:
                     final_text = raw
+                    llm_accepted = True
             else:
                 validated = self._validate_llm_reply(
                     raw,
@@ -588,8 +604,21 @@ class DialogueSystem:
                 )
                 if validated:
                     final_text = validated
+                    llm_accepted = True
 
         with self.game.lock:
+            if use_llm:
+                if self.last_route_info is None:
+                    self.last_route_info = {
+                        "path": "greeting",
+                        "topic": None,
+                        "npc_id": str(npc.get("id", "")),
+                        "llm_used": True,
+                        "llm_fallback_used": not llm_accepted,
+                    }
+                else:
+                    self.last_route_info["llm_used"] = True
+                    self.last_route_info["llm_fallback_used"] = not llm_accepted
             if is_auto_reply and not final_text:
                 current_state = npc.get('state', 'default')
                 dialogue_db = self._get_dialogue_db(npc, current_state)
