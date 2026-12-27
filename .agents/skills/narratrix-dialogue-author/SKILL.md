@@ -14,9 +14,11 @@ Mache Gespräche in Narratrix-Modulen mehrdimensional, indem du `npcs.py` (und g
 
 - Einträge mit `"hidden": True` erscheinen **nicht** in der nummerierten Auswahl-Liste (`[1]`, `[2]`, …). Im Modus `"settings": {"dialogue_mode": "freeform"}` bleiben überhaupt nur Themen mit `"always_visible": True` (z. B. strukturierte Schlussverhöre) im Menü sichtbar; alle übrigen freigeschalteten Themen werden per Freitext, `zeige <item>` oder LLM-Topic-Router ausgelöst.
 - Tippt der Spieler im Gespräch freien Text ein, prüft `DialogueHandler.step()` zuerst exakte nicht-versteckte Keys (`hidden: True` bleibt geschützt), danach sichtbare Topics und schließlich `get_hidden_topics()` **zweistufig** – erst nicht-`hidden` Primär-Topics (relevant im `freeform`-Modus), danach `hidden: True`-Flavor-Topics – jeweils ausschließlich gegen `entry["keywords"]` mittels **Umlaut-/ß-/Akzent-Normalisierung (`Resolver.normalize_term`) und längstem Keyword-Match (`DialogueSystem.match_score`)**. Trifft kein Keyword bei aktivem LLM in `"freeform"`/`"hybrid"`, ordnet `route_topic_via_llm()` freie Sätze anhand `intent`/`label`/`keywords` einem freigeschalteten Thema (ohne `transaction`) zu und führt dessen Effekte autoritativ aus.
-- **Spezial-Keys & `show_item`:**
+- **Spezial-Keys, `greetings` & `show_item`:**
+  - Zustandsabhängige Begrüßungen über `"greetings": [{"priority": 20, "condition": ..., "text": "..."}]` mit `"greeting"` als Default-Fallback.
   - `"show_item": "<obj_id>"` (oder Liste) verknüpft ein Thema mit `zeige <item> [npc]` (auch mitten im aktiven Dialog).
   - Reservierte Reaktions-Keys `"caught_stealing"` und `"caught_snooping"` erscheinen **nie** in Menüs oder im LLM-Router und werden automatisch von `CommonHandler.check_observed_action()` ausgelöst, wenn der NPC den Spieler beim Diebstahl/Schnüffeln in seinem Besitz erwischt (`{target}`/`{npc}`-Platzhalter).
+- **Optionale `.ndsl`-/Inline-Template-Syntax:** Prosa-reiche Dialoge können optional in `dialogue_dsl` bzw. `.ndsl`-Dateien (`engine/narrative_dsl.py`: `:: dialogue`, `:: state`, `+` sticky vs. `*` one-time, `:: macro`, `> ...`-Effekte) gepflegt sowie innerhalb von Antworttexten mit rein deklarativen Inline-Templates (`@if ... @elif ... @else ... @endif`, `{expr}`, `<>`, `@include <snippet>`, strikt ohne `@py:`) dynamisiert werden.
 - **Struktur & Einmal-Gating:**
   - Alle Dialog-Optionen stehen **direkt** als Keys unter `"dialogue": {"default": {...}}` — **niemals** in einem verschachtelten `"options": {...}`-Dict (sonst zeigt die Engine `[1] Options` als defektes Einzel-Topic).
   - Einmalige Story-/Briefing-Optionen müssen sich mit `{"type": "knowledge", "value": "<gesetzter_fact>", "not": True}` selbst ausblenden, damit sie nach Auswahl nicht erneut in der Liste bleiben.
@@ -53,7 +55,8 @@ Mache Gespräche in Narratrix-Modulen mehrdimensional, indem du `npcs.py` (und g
    - Halte Tonfall, Anrede (Sie/Du) und Charakterstimme strikt konsistent zu den vorhandenen Dialogen und `personality`-Vorgaben des NPCs.
    - Beachte das Schema (`DialogueOptionData`): `label` (sauber formuliert für das User-Echo `> ...` im Log), `text`, `keywords`, `"hidden": True`, optional `condition` und `effect`/`effects`.
 
-5. **Validierung & Stichproben-Test**
+5. **Validierung, LLM-Router-Check & Stichproben-Test**
    - Führe `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all` aus.
+   - Prüfe `intent`-Qualität bei Freeform-/Hybrid-Dialogen mit `tools.eval_llm_dialogue --dry-run` (oder Live-Benchmark gemäß `narratrix-llm-eval`).
    - Führe `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests` aus.
    - Prüfe stichprobenartig über `DialogueHandler.step`, dass die neuen `keywords` auslösen und keine ungewollten Substring-Kollisionen auftreten.

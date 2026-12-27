@@ -29,8 +29,11 @@ Auf den bereinigten `npcs.py` / `rooms.py` / `items.py` / `events.py` nacheinand
 6. **`narratrix-text-polish`** (nach `narratrix-dialogue-author`: Du-Form/Präsens, Pacing, Spieler-Agentur und Wissensstand-Konsistenz / Premature-Knowledge-Check über alle Bestands- und neuen Texte).
 
 ### Phase 3: End-to-End-Abnahme & Quality Gate
-7. **`narratrix-playtester`** (spielt das Kapitel live und blind über `python -m tools.cli_debug` ohne `--cheats` ab Start-Raum durch, bevor Quelldateien gelesen werden; prüft Rätselketten gegen Blaupause/`.xlsx`, Softlocks und Wissensstand-Verletzungen).
-8. **Automatische Gates ausführen:**
+7. **`narratrix-playtester`** (spielt das Kapitel live und blind über `python -m tools.playtest_runner --module <id> ...` inkl. `--transcript` und optional `--llm`/`--auto-player` durch, bevor Quelldateien oder `tools.cli_debug` geöffnet werden; prüft Rätselketten gegen Blaupause/`.xlsx`, Softlocks und Wissensstand-Verletzungen).
+8. **Optional bei Freeform-/LLM-Kapiteln (`narratrix-llm-eval`) & Struktur-Check:**
+   - `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.eval_llm_dialogue --dry-run` (oder Live-Eval gegen lokales Modell)
+   - `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.world_inspector --module <id> --export-json <pfad>` (Raumkanäle, Trees, Quests & NPC-Timelines)
+9. **Automatische Gates ausführen:**
    - `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all`
    - `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests`
 
