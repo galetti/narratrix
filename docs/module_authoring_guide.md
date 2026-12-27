@@ -537,6 +537,7 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"npc_with_player"` | `npc: str` | NPC is in the same room as the player. |
 | `"npcs_together"` | `npcs: list[str]` | All listed NPCs are currently in the same valid room. |
 | `"rel_value"` | `source` (or `npc`), optional `target` (default `"player"`), and any of `metric` (`"trust"`/`"suspicion"`) + `value`/`op`, `attitude`, `attitudes: list[str]`, `tag: str` | Evaluates the `RelationshipManager` record between `source` and `target`. |
+| `"clock_state"` | `clock` (or `id`), and at least one of `value` + `op`, `ratio` (`0.0..1.0`) + `op`, `completed: bool`, `active: bool` | Evaluates the progression clock state (`current`, normalized `ratio`, `completed`, `active`). |
 | `"all"` / `"any"` | `conditions: list[ConditionSpec]` | Recursive `AND` / `OR` tree. |
 | `"complex"` | `conditions: list[ConditionSpec]`, `operator: "AND" \| "OR"` | Recursive boolean group. |
 
@@ -565,6 +566,9 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"quest_update"` | `id`/`quest` + `stage: int` (or `quest_update: {id, stage}`) | Advances quest stage. |
 | `"quest_complete"` / `"quest_fail"` | `id` (or `quest`), optional `outcome: str` | Completes or fails quest. |
 | `"modify_rel"` | `source` (or `npc`, defaults to `context_npc` in NPC hooks), optional `target` (default `"player"`), plus `trust_delta`/`trust_set`, `suspicion_delta`/`suspicion_set`, `attitude`, `add_tags`, `remove_tags`, `symmetric: bool` | Updates the relationship between two actors (`trust` clamped to `-100..100`, `suspicion` to `0..100`), derives `attitude` automatically when omitted, and supports symmetric updates. |
+| `"clock_tick"` | `clock` (or `id`), optional `delta: int` (default `1`), optional `activate: bool` | Advances or rewinds a plot clock and fires crossed thresholds / `on_complete`. |
+| `"clock_set"` | `clock` (or `id`), `value: int >= 0`, optional `active: bool`, optional `reset_thresholds: bool` | Sets a plot clock directly (clamped to `[0, max]`), optionally resetting crossed threshold flags. |
+| `"clock_start"` / `"clock_stop"` | `clock` (or `id`) | Enables or pauses automatic ticks (`tick_on_time`, `tick_on_noise`, `tick_on_witness`) for that clock. |
 | `"load_chapter"` | `chapter` (or `target`) | Queues transition to the next chapter module path. |
 
 ### First-Class Relationships (`relationships`)
@@ -591,6 +595,32 @@ RELATIONSHIPS = [
   - `guard` NPCs become more alert to faint noises when `suspicion >= 60` or `attitude == "hostile"` (threshold `0.12` instead of `0.20`).
   - `llm_grounding.build_world_context()` injects active non-neutral relationships under `"Relationships:"` in English.
   - Saved atomically in Save/Load v2 (backward compatible with older saves without `"relationships"`) and transferred across episodes when `carry_over: True`.
+
+### Plot Clocks (`clocks`)
+Chapters and common modules can define top-level `clocks` (`dict[clock_id, ClockDefinitionData]`) for escalation, countdown, or investigation progress meters:
+
+```python
+CLOCKS = {
+    "island_suspicion": {
+        "title": "Misstrauen auf Maupiti",
+        "max": 6,
+        "initial": 0,
+        "active": True,
+        "carry_over": True,         # Preserve clock progress across load_chapter
+        "tick_on_witness": 1,       # Auto-tick whenever caught by an owner/witness
+        # Optional: "tick_on_time": 10, "tick_on_noise": 1, "noise_min_volume": 0.4, "noise_rooms": [...]
+        # Optional: "condition": {...}
+        "on_threshold": [
+            {"at": 3, "message": "Rumors start spreading.", "once": True},
+        ],
+        "complete_message": "Everyone suspects you.",
+        "on_complete": [{"type": "modify_rel", "npc": "bruce", "suspicion_delta": 15}],
+    }
+}
+```
+
+- **Automatic Coupling:** `tick_on_time` accumulates elapsed minutes cleanly across `GameState.tick()`, `tick_on_noise` listens to `AISystem.notify_noise()`, and `tick_on_witness` triggers via `CommonHandler.check_observed_action()` (opt out per object/room via `"clock_impact": False`).
+- **Persistence:** Clock states (`current`, `active`, `completed`, `fired_thresholds`, `time_acc`) are saved atomically in Save/Load v2 (backward compatible with saves lacking `"clocks"`) and transferred across `load_chapter` when `carry_over: True`.
 
 ---
 

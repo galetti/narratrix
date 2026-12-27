@@ -43,6 +43,7 @@ from engine.schema import (
 )
 from engine.systems.acoustics import AcousticsSystem
 from engine.systems.ai import AISystem
+from engine.systems.clocks import ClockManager
 from engine.systems.connections import ConnectionSystem
 from engine.systems.crafting import CraftResult, CraftingSystem
 from engine.systems.dialogue_system import DialogueSystem
@@ -140,6 +141,11 @@ class GameState:
             config.get("narrative_trees", {}),
             transfer_trees=transfer_state.get("trees") if transfer_state else None,
         )
+        self.clocks: ClockManager = ClockManager(self)
+        self.clocks.load_definitions(
+            config.get("clocks", {}),
+            transfer_clocks=transfer_state.get("clocks") if transfer_state else None,
+        )
 
         if not self.silent:
             intro = config.get("meta", {}).get("intro")
@@ -206,6 +212,7 @@ class GameState:
                 "persisted_objects": persisted_objects,
                 "room_states": room_states,
                 "relationships": self.relationships.export_transfer_data(),
+                "clocks": self.clocks.export_transfer_clocks(),
                 "trees": self.trees.export_transfer_trees(),
                 "recent_logs": list(self.logs[-5:]),
             }
@@ -1667,6 +1674,7 @@ class GameState:
                                     self.log("alarm", Texts.LIGHT_FUEL_DEPLETED.format(name=obj[ATTR_NAME]))
 
             try:
+                self.clocks.on_time_elapsed(minutes)
                 self.events.update()
                 self.trees.update()
                 self.object_behavior.update(minutes)
@@ -1730,6 +1738,7 @@ class GameState:
                 "npcs": [self._clean_npc_for_save(npc) for npc in self.npcs],
                 "quests": copy.deepcopy(self.quests.get_save_data()),
                 "relationships": copy.deepcopy(self.relationships.get_save_data()),
+                "clocks": copy.deepcopy(self.clocks.serialize()),
                 "trees": copy.deepcopy(self.trees.serialize()),
                 "events": copy.deepcopy(self.events.events),
                 "combinations": copy.deepcopy(self.combinations),
@@ -1743,6 +1752,7 @@ class GameState:
             old_quest_states = copy.deepcopy(self.quests.states)
             old_tree_states = copy.deepcopy(self.trees.states)
             old_relationships = copy.deepcopy(self.relationships.relations)
+            old_clock_states = copy.deepcopy(self.clocks.states)
             try:
                 if not isinstance(data, dict):
                     raise ValueError("Spielstand muss ein JSON-Objekt sein.")
@@ -1841,6 +1851,9 @@ class GameState:
                 self.quests.load_save_data(raw_quests)
                 if "relationships" in data and data.get("relationships") is not None:
                     self.relationships.load_save_data(data["relationships"])
+                if "clocks" in data and data.get("clocks") is not None:
+                    validated_clocks = self.clocks.validate_serialized(data["clocks"])
+                    self.clocks.load_save_data(validated_clocks)
                 validated_trees = self.trees.validate_serialized(data.get("trees", {}))
                 self.trees.load_save_data(validated_trees)
 
@@ -1888,5 +1901,6 @@ class GameState:
                 self.quests.states = old_quest_states
                 self.trees.states = old_tree_states
                 self.relationships.relations = old_relationships
+                self.clocks.states = old_clock_states
                 logger.error("Laden fehlgeschlagen: %s", exc)
                 return False

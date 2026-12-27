@@ -44,6 +44,10 @@ class ConditionDict(TypedDict, total=False):
     visited_node: str
     visited_branch: str
     phase: str
+    clock: str
+    completed: bool
+    active: bool
+    ratio: float
     source: str
     metric: str
     attitude: str
@@ -87,6 +91,11 @@ class EffectData(TypedDict, total=False):
     add_tags: list[str]
     remove_tags: list[str]
     symmetric: bool
+    clock: str
+    delta: int
+    activate: bool
+    active: bool
+    reset_thresholds: bool
 
 
 class AcousticConnectionData(TypedDict, total=False):
@@ -317,6 +326,42 @@ class RelationshipData(TypedDict, total=False):
     tags: list[str]
     symmetric: bool
     carry_over: bool
+
+
+class ClockThresholdData(TypedDict, total=False):
+    at: int
+    message: str
+    log_type: str
+    effects: EffectData | list[EffectData]
+    effect: EffectData | list[EffectData]
+    once: bool
+
+
+class ClockDefinitionData(TypedDict, total=False):
+    title: str
+    desc: str
+    max: int
+    initial: int
+    active: bool
+    carry_over: bool
+    visible: bool
+    tick_on_time: int
+    tick_on_noise: int
+    noise_min_volume: float
+    noise_rooms: list[str]
+    tick_on_witness: int
+    condition: ConditionSpec
+    on_threshold: list[ClockThresholdData]
+    on_complete: EffectData | list[EffectData]
+    complete_message: str
+
+
+class ClockStateData(TypedDict, total=False):
+    current: int
+    active: bool
+    completed: bool
+    fired_thresholds: list[int]
+    time_acc: int
 
 
 class NPCActiveOrderData(TypedDict, total=False):
@@ -637,6 +682,7 @@ class GameConfigData(TypedDict, total=False):
     objects: dict[str, ObjectData]
     npcs: list[NPCData]
     relationships: list[RelationshipData]
+    clocks: dict[str, ClockDefinitionData]
     exclude_npcs: list[str]
     combinations: list[RecipeData]
     narrative_matrix: list[EventData]
@@ -686,6 +732,7 @@ SUPPORTED_CONDITIONS: set[str] = {
     "npc_with_player",
     "npcs_together",
     "rel_value",
+    "clock_state",
     "all",
     "any",
     "complex",
@@ -714,6 +761,10 @@ SUPPORTED_EFFECTS: set[str] = {
     "receive_item",
     "update_object",
     "modify_rel",
+    "clock_tick",
+    "clock_set",
+    "clock_start",
+    "clock_stop",
     "damage_stability",
     "set_gravity",
     "game_over",
@@ -1256,6 +1307,48 @@ def _validate_condition(
                 isinstance(tag, str) and bool(tag.strip()),
                 f"{context}: Bedingung 'rel_value.tag' muss ein nicht-leerer String sein.",
             )
+    elif condition_type == "clock_state":
+        clock_id = condition.get("clock") or condition.get("id")
+        _require(
+            isinstance(clock_id, str) and bool(clock_id.strip()),
+            f"{context}: Bedingung 'clock_state' benötigt 'clock'.",
+        )
+        if refs is not None and "clock_ids" in refs:
+            _require(
+                clock_id in refs["clock_ids"],
+                f"{context}: Bedingung 'clock_state' verweist auf unbekannte Clock '{clock_id}'.",
+            )
+        has_check = any(
+            k in condition and condition.get(k) is not None
+            for k in ("value", "completed", "active", "ratio")
+        )
+        _require(
+            has_check,
+            f"{context}: Bedingung 'clock_state' benötigt 'value', 'ratio', 'completed' oder 'active'.",
+        )
+        if "value" in condition and condition.get("value") is not None:
+            val = condition.get("value")
+            _require(
+                isinstance(val, (int, float)) and not isinstance(val, bool) and float(val) >= 0.0,
+                f"{context}: Bedingung 'clock_state.value' muss >= 0 sein.",
+            )
+        if "ratio" in condition and condition.get("ratio") is not None:
+            ratio = condition.get("ratio")
+            _require(
+                isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and 0.0 <= float(ratio) <= 1.0,
+                f"{context}: Bedingung 'clock_state.ratio' muss zwischen 0.0 und 1.0 liegen.",
+            )
+        if "op" in condition:
+            _require(
+                condition.get("op") in VALID_SCALE_WEIGHT_OPS,
+                f"{context}: Bedingung 'clock_state' hat ungültigen Operator '{condition.get('op')}'.",
+            )
+        for bool_k in ("completed", "active"):
+            if bool_k in condition and condition.get(bool_k) is not None:
+                _require(
+                    isinstance(condition.get(bool_k), bool),
+                    f"{context}: Bedingung 'clock_state.{bool_k}' muss ein Boolean sein.",
+                )
 
 
 def _validate_effect(
@@ -1401,6 +1494,40 @@ def _validate_effect(
             isinstance(fact_val, str) and bool(fact_val),
             f"{context}: Effekt 'forget' benötigt 'fact' oder 'value'.",
         )
+    elif effect_type in {"clock_tick", "clock_set", "clock_start", "clock_stop"}:
+        clock_id = effect.get("clock") or effect.get("id")
+        _require(
+            isinstance(clock_id, str) and bool(clock_id.strip()),
+            f"{context}: Effekt '{effect_type}' benötigt 'clock'.",
+        )
+        if effect_type == "clock_tick":
+            if "delta" in effect and effect.get("delta") is not None:
+                d_val = effect.get("delta")
+                _require(
+                    isinstance(d_val, int) and not isinstance(d_val, bool),
+                    f"{context}: Effekt 'clock_tick.delta' muss eine Ganzzahl sein.",
+                )
+            if "activate" in effect:
+                _require(
+                    isinstance(effect.get("activate"), bool),
+                    f"{context}: Effekt 'clock_tick.activate' muss ein Boolean sein.",
+                )
+        elif effect_type == "clock_set":
+            v_val = effect.get("value")
+            _require(
+                isinstance(v_val, int) and not isinstance(v_val, bool) and v_val >= 0,
+                f"{context}: Effekt 'clock_set.value' muss eine Ganzzahl >= 0 sein.",
+            )
+            if "active" in effect and effect.get("active") is not None:
+                _require(
+                    isinstance(effect.get("active"), bool),
+                    f"{context}: Effekt 'clock_set.active' muss ein Boolean sein.",
+                )
+            if "reset_thresholds" in effect:
+                _require(
+                    isinstance(effect.get("reset_thresholds"), bool),
+                    f"{context}: Effekt 'clock_set.reset_thresholds' muss ein Boolean sein.",
+                )
 
 
 def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
@@ -1886,6 +2013,56 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 f"Ereignisbaum '{tree_id}': Ungültige exclusive_with-Referenz '{excl_id}'.",
             )
 
+    raw_clocks = config.get("clocks", {})
+    _require(isinstance(raw_clocks, dict), "'clocks' muss ein Dict sein.")
+    clock_ids: set[str] = set()
+    for clock_id, clock_def in raw_clocks.items():
+        _require(isinstance(clock_id, str) and bool(clock_id.strip()), "Clock ohne gültige ID.")
+        _require(isinstance(clock_def, dict), f"Clock '{clock_id}' muss ein Dict sein.")
+        c_max = clock_def.get("max")
+        _require(
+            isinstance(c_max, int) and not isinstance(c_max, bool) and c_max >= 1,
+            f"Clock '{clock_id}': 'max' muss eine Ganzzahl >= 1 sein.",
+        )
+        if "initial" in clock_def:
+            c_init = clock_def.get("initial")
+            _require(
+                isinstance(c_init, int)
+                and not isinstance(c_init, bool)
+                and 0 <= c_init <= c_max,
+                f"Clock '{clock_id}': 'initial' muss zwischen 0 und {c_max} liegen.",
+            )
+        for bool_ck in ("active", "carry_over", "visible"):
+            if bool_ck in clock_def:
+                _require(
+                    isinstance(clock_def.get(bool_ck), bool),
+                    f"Clock '{clock_id}': '{bool_ck}' muss ein Boolean sein.",
+                )
+        for tick_ck in ("tick_on_time", "tick_on_noise", "tick_on_witness"):
+            if tick_ck in clock_def and clock_def.get(tick_ck) is not None:
+                t_val = clock_def.get(tick_ck)
+                _require(
+                    isinstance(t_val, int) and not isinstance(t_val, bool) and t_val >= 1,
+                    f"Clock '{clock_id}': '{tick_ck}' muss eine Ganzzahl >= 1 sein.",
+                )
+        if "noise_min_volume" in clock_def and clock_def.get("noise_min_volume") is not None:
+            nmv = clock_def.get("noise_min_volume")
+            _require(
+                isinstance(nmv, (int, float))
+                and not isinstance(nmv, bool)
+                and 0.0 <= float(nmv) <= 1.0,
+                f"Clock '{clock_id}': 'noise_min_volume' muss zwischen 0.0 und 1.0 liegen.",
+            )
+        if "noise_rooms" in clock_def and clock_def.get("noise_rooms") is not None:
+            n_rooms = clock_def.get("noise_rooms")
+            _require(
+                isinstance(n_rooms, list)
+                and bool(n_rooms)
+                and all(isinstance(r, str) and r in room_ids for r in n_rooms),
+                f"Clock '{clock_id}': 'noise_rooms' enthält unbekannte Räume.",
+            )
+        clock_ids.add(clock_id)
+
     raw_matrix = config.get("narrative_matrix", [])
     raw_events = config.get("events", [])
     _require(isinstance(raw_matrix, list), "'narrative_matrix' muss eine Liste sein.")
@@ -1901,6 +2078,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         "npc_ids": npc_ids,
         "quests": quests,
         "event_ids": event_ids,
+        "clock_ids": clock_ids,
     }
 
     for event in events:
@@ -2128,6 +2306,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     src_actor != tgt_actor,
                     f"{context}: 'modify_rel': 'source' und 'target' dürfen nicht identisch sein.",
                 )
+        elif effect_type in {"clock_tick", "clock_set", "clock_start", "clock_stop"}:
+            c_ref = effect.get("clock") or effect.get("id")
+            _require(
+                isinstance(c_ref, str) and c_ref in clock_ids,
+                f"{context}: '{effect_type}' verweist auf unbekannte Clock '{c_ref}'.",
+            )
         elif effect_type == "message":
             msg_val = effect.get("message") or effect.get("text")
             _require(
@@ -2489,5 +2673,47 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     isinstance(rel[bool_rel_key], bool),
                     f"{r_ctx}: '{bool_rel_key}' muss ein Boolean sein.",
                 )
+
+    for clock_id, clock_def in raw_clocks.items():
+        c_ctx = f"Clock '{clock_id}'"
+        c_max = int(clock_def["max"])
+        if "condition" in clock_def:
+            _validate_condition(clock_def["condition"], c_ctx, refs=cond_refs)
+        if "on_threshold" in clock_def and clock_def["on_threshold"] is not None:
+            thresholds = clock_def["on_threshold"]
+            _require(isinstance(thresholds, list), f"{c_ctx}.on_threshold muss eine Liste sein.")
+            for t_idx, t_entry in enumerate(thresholds):
+                t_ctx = f"{c_ctx}.on_threshold[{t_idx}]"
+                _require(isinstance(t_entry, dict), f"{t_ctx}: Eintrag muss ein Dict sein.")
+                at_val = t_entry.get("at")
+                _require(
+                    isinstance(at_val, int) and not isinstance(at_val, bool) and 1 <= at_val <= c_max,
+                    f"{t_ctx}: 'at' muss eine Ganzzahl zwischen 1 und {c_max} sein.",
+                )
+                if "once" in t_entry:
+                    _require(
+                        isinstance(t_entry["once"], bool),
+                        f"{t_ctx}: 'once' muss ein Boolean sein.",
+                    )
+                if "message" in t_entry and t_entry["message"] is not None:
+                    _require(
+                        isinstance(t_entry["message"], str),
+                        f"{t_ctx}: 'message' muss ein String sein.",
+                    )
+                for eff_key in ("effects", "effect"):
+                    if eff_key in t_entry and t_entry[eff_key] is not None:
+                        eff_list = t_entry[eff_key]
+                        if not isinstance(eff_list, list):
+                            eff_list = [eff_list]
+                        for e_idx, eff in enumerate(eff_list):
+                            _validate_effect(eff, f"{t_ctx} #{e_idx}", room_ids=room_ids)
+                            validate_effect_references(eff, f"{t_ctx} #{e_idx}", has_context_npc=False)
+        if "on_complete" in clock_def and clock_def["on_complete"] is not None:
+            comp_list = clock_def["on_complete"]
+            if not isinstance(comp_list, list):
+                comp_list = [comp_list]
+            for e_idx, eff in enumerate(comp_list):
+                _validate_effect(eff, f"{c_ctx}.on_complete #{e_idx}", room_ids=room_ids)
+                validate_effect_references(eff, f"{c_ctx}.on_complete #{e_idx}", has_context_npc=False)
 
     return config

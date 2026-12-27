@@ -428,6 +428,8 @@ class EventManager:
             result = len(locations) == len(npc_list) and len(set(locations)) == 1
         elif condition_type == "rel_value":
             result = self.game.relationships.evaluate_condition(condition)
+        elif condition_type == "clock_state":
+            result = self.game.clocks.evaluate_condition(condition)
         else:
             return False
 

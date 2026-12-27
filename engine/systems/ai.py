@@ -630,6 +630,8 @@ class AISystem:
     
     def notify_noise(self, origin_id: str, volume: float) -> None:
         source_volume = max(0.0, float(volume))
+        if hasattr(self.game, "clocks"):
+            self.game.clocks.on_noise(origin_id, source_volume)
         for npc in self.game.npcs:
             if not CommonHandler.is_npc_active(npc) or npc.get('location') == LOC_VOID:
                 continue

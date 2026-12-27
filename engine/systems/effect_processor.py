@@ -404,6 +404,34 @@ class EffectProcessor:
             )
             return
 
+        if effect_type in {"clock_tick", "clock_set", "clock_start", "clock_stop"}:
+            clock_id = effect.get("clock") or effect.get("id")
+            if not isinstance(clock_id, str) or clock_id not in self.game.clocks.definitions:
+                raise EffectProcessingError(f"{effect_type}: Clock '{clock_id}' fehlt.")
+            if effect_type == "clock_tick":
+                delta = int(effect.get("delta", 1))
+                activate = bool(effect.get("activate", False))
+                self.game.clocks.tick(clock_id, delta=delta, activate=activate)
+            elif effect_type == "clock_set":
+                val = int(effect.get("value", 0))
+                active_opt = (
+                    bool(effect["active"])
+                    if "active" in effect and effect.get("active") is not None
+                    else None
+                )
+                reset_thr = bool(effect.get("reset_thresholds", False))
+                self.game.clocks.set_value(
+                    clock_id,
+                    val,
+                    active=active_opt,
+                    reset_thresholds=reset_thr,
+                )
+            elif effect_type == "clock_start":
+                self.game.clocks.set_active(clock_id, True)
+            elif effect_type == "clock_stop":
+                self.game.clocks.set_active(clock_id, False)
+            return
+
     def _find_object(self, identifier: str | None) -> ObjectData | None:
         if not identifier:
             return None

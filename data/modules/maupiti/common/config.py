@@ -193,4 +193,35 @@ COMMON_CONFIG: GameConfigData = {
             "carry_over": True,
         },
     ],
+    "clocks": {
+        "island_suspicion": {
+            "title": "Misstrauen auf Maupiti",
+            "desc": "Zeichnet auf, wie sehr sich das Gerede über dein heimliches Herumschnüffeln auf der Insel verbreitet.",
+            "max": 6,
+            "initial": 0,
+            "active": True,
+            "carry_over": True,
+            "visible": False,
+            "tick_on_witness": 1,
+            "on_threshold": [
+                {
+                    "at": 3,
+                    "message": "Die Inselbewohner tauschen zunehmend misstrauische Blicke aus, sobald du an ihnen vorbeigehst.",
+                    "once": True,
+                },
+                {
+                    "at": 6,
+                    "message": (
+                        "Dein wiederholtes Herumschnüffeln hat sich auf der ganzen Insel herumgesprochen – "
+                        "die Stimmung gegen dich ist merklich abgekühlt."
+                    ),
+                    "once": True,
+                    "effects": [
+                        {"type": "modify_rel", "npc": "bruce", "suspicion_delta": 15},
+                        {"type": "modify_rel", "npc": "roy", "suspicion_delta": 15},
+                    ],
+                },
+            ],
+        },
+    },
 }

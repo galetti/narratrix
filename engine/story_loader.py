@@ -30,6 +30,7 @@ def _empty_common_config() -> dict[str, Any]:
         "events": [],
         "combinations": [],
         "relationships": [],
+        "clocks": {},
         "quests": {},
         "narrative_trees": {},
     }
@@ -240,6 +241,9 @@ class StoryLoader:
             quests = copy.deepcopy(common_data.get("quests", {}))
             quests.update(copy.deepcopy(chapter_data.get("quests", {})))
 
+            clocks = copy.deepcopy(common_data.get("clocks", {}))
+            clocks.update(copy.deepcopy(chapter_data.get("clocks", {})))
+
             narrative_trees = copy.deepcopy(common_data.get("narrative_trees", {}))
             narrative_trees.update(copy.deepcopy(chapter_data.get("narrative_trees", {})))
 
@@ -331,6 +335,7 @@ class StoryLoader:
                 "common_event_ids": common_event_ids,
                 "npcs": npcs,
                 "relationships": relationships,
+                "clocks": clocks,
                 "quests": quests,
                 "narrative_trees": narrative_trees,
             }

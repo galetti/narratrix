@@ -544,6 +544,11 @@ class CommonHandler:
                             add_tags=["caught_snooping"],
                         )
 
+            if _pick_field("clock_impact") is not False and hasattr(game, "clocks"):
+                owner_id = str(owner_npc.get(ATTR_ID, ""))
+                if owner_id:
+                    game.clocks.on_witness(owner_id, action, is_owner=True)
+
             on_owner_caught = _pick_field("on_owner_caught")
             if on_owner_caught:
                 game.effects.process(on_owner_caught, context_npc=owner_npc)
@@ -574,6 +579,10 @@ class CommonHandler:
                     suspicion_delta=10,
                     add_tags=["witnessed_snooping"],
                 )
+        if _pick_field("clock_impact") is not False and hasattr(game, "clocks"):
+            witness_id = str(witness.get(ATTR_ID, ""))
+            if witness_id:
+                game.clocks.on_witness(witness_id, action, is_owner=False)
         on_witness_caught = _pick_field("on_witness_caught")
         if on_witness_caught:
             game.effects.process(on_witness_caught, context_npc=witness)
