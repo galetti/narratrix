@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Narratrix 6.0 — Live-Welt- &amp; Graph-Inspektor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="inspector-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-badge">N6</span>
+        <div>
+          <div class="brand-title">World &amp; Graph Inspector</div>
+          <div class="brand-sub" id="chapter-meta">Lade Kapitel ...</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <label class="control-group">
+          <span>Kapitel</span>
+          <select id="chapter-select"></select>
+        </label>
+
+        <label class="control-group">
+          <span>Vorausschau</span>
+          <select id="sim-select">
+            <option value="0">Statisch (0 min)</option>
+            <option value="60">Sim 60 min</option>
+            <option value="120">Sim 120 min</option>
+          </select>
+        </label>
+
+        <button id="reload-btn" class="btn btn-primary" type="button">Neu laden</button>
+
+        <label class="toggle-pill">
+          <input id="live-reload-chk" type="checkbox" checked>
+          <span>Live-Reload</span>
+        </label>
+
+        <span id="status-badge" class="badge badge-ok">Bereit</span>
+      </div>
+    </header>
+
+    <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+    <section class="summary-strip" id="summary-strip"></section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="rooms" type="button">Raumnetz &amp; Kanäle</button>
+      <button class="tab-btn" data-tab="trees" type="button">Narrative Trees</button>
+      <button class="tab-btn" data-tab="quests" type="button">Quests</button>
+      <button class="tab-btn" data-tab="timelines" type="button">NPC-Timelines</button>
+      <button class="tab-btn" data-tab="systemics" type="button">Systemik &amp; Diagnose</button>
+    </nav>
+
+    <main class="workspace">
+      <section class="tab-panel active" id="panel-rooms">
+        <div class="panel-toolbar">
+          <div class="channel-filters">
+            <label><input type="checkbox" id="ch-exit" checked> <span class="swatch exit"></span>Ausgänge</label>
+            <label><input type="checkbox" id="ch-portal" checked> <span class="swatch portal"></span>Portale</label>
+            <label><input type="checkbox" id="ch-sight" checked> <span class="swatch sight"></span>Sicht/Spähen</label>
+            <label><input type="checkbox" id="ch-acoustic" checked> <span class="swatch acoustic"></span>Schall</label>
+            <label><input type="checkbox" id="ch-light" checked> <span class="swatch light"></span>Licht</label>
+          </div>
+          <label class="control-group">
+            <span>Ebene (Z)</span>
+            <select id="z-filter"></select>
+          </label>
+        </div>
+        <div class="split-view">
+          <div class="svg-stage" id="room-svg-wrap">
+            <svg id="room-svg" viewBox="-40 -40 800 540" aria-label="Raumnetz-Graph"></svg>
+          </div>
+          <aside class="detail-pane" id="room-detail">
+            <h3>Raum / Kanal wählen</h3>
+            <p class="muted">Klicke auf einen Raumknoten oder eine Verbindungslinie im Graphen, um Objekte, NPCs, Türen und Schall-/Sichtkanäle zu prüfen.</p>
+          </aside>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-trees">
+        <div class="panel-toolbar">
+          <label class="control-group">
+            <span>Narrative Tree</span>
+            <select id="tree-select"></select>
+          </label>
+          <button id="copy-mermaid-btn" class="btn" type="button">Mermaid kopieren</button>
+        </div>
+        <div class="split-view">
+          <div class="svg-stage">
+            <svg id="tree-svg" viewBox="0 0 900 520" aria-label="Narrative Tree DAG"></svg>
+          </div>
+          <aside class="detail-pane" id="tree-detail"></aside>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-quests">
+        <div class="panel-toolbar">
+          <label class="control-group">
+            <span>Quest</span>
+            <select id="quest-select"></select>
+          </label>
+        </div>
+        <div class="split-view">
+          <div class="svg-stage">
+            <svg id="quest-svg" viewBox="0 0 860 440" aria-label="Quest-Stage-Graph"></svg>
+          </div>
+          <aside class="detail-pane" id="quest-detail"></aside>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-timelines">
+        <div id="timelines-container" class="scroll-pane"></div>
+      </section>
+
+      <section class="tab-panel" id="panel-systemics">
+        <div id="systemics-container" class="scroll-pane"></div>
+      </section>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

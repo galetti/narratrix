@@ -823,6 +823,7 @@ For prose-heavy NPC dialogues and multi-stage `narrative_trees`, authors can opt
    ```
 2. **Visual, debug & simulation tools**:
    - `python -m tools.world_editor` — Edit JSON chapters (edits core fields and preserves existing v6+ fields on roundtrip).
+   - `python -m tools.world_inspector` — Launch the local Live-World & Graph Inspector (`http://127.0.0.1:8780/`) with live file-change reload across `ConnectionSystem` room channels (exits, portals, sight, acoustics, light), `narrative_trees`, `quests`, NPC `schedule`/future timelines, `relationships`, and `clocks` (or use `--export-json <path>` headless).
    - `python -m tools.sim_viewer` — Inspect simulation state.
    - `python -m tools.web_bridge` (or `python main_gui.py --web`) — Launch the headless JSON/WebSocket bridge (`engine/bridge.py`) with its lightweight browser client (`tools/web_static/`), automatically surfacing module themes, scene/portrait assets, SVG minimap, tabular inventory, and clickable parser affordances.
    - In-game debug command `oracle` (aliases: `orakel`, `hack`) — Displays current time, stability, active quests, pending timed events, NPC states/locations, and sabotage warnings.
