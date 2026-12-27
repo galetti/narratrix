@@ -378,6 +378,7 @@ COMBINATIONS: list[RecipeData] = [
         "effects": [
             {"type": "learn", "fact": "ep1_bribed_bob"},
             {"type": "learn", "fact": "ep1_bribed_bob_beach_hint"},
+            {"type": "modify_rel", "npc": "bob", "trust_delta": 15, "suspicion_delta": -10, "add_tags": ["bribed"]},
         ],
     },
     {
@@ -397,6 +398,7 @@ COMBINATIONS: list[RecipeData] = [
         "effects": [
             {"type": "learn", "fact": "ep1_bribed_anita"},
             {"type": "learn", "fact": "ep1_bribed_anita_vargas_hint"},
+            {"type": "modify_rel", "npc": "anita", "trust_delta": 15, "suspicion_delta": -10, "add_tags": ["bribed"]},
         ],
     },
     {
@@ -416,6 +418,7 @@ COMBINATIONS: list[RecipeData] = [
         "effects": [
             {"type": "learn", "fact": "ep1_bribed_sue"},
             {"type": "learn", "fact": "ep1_bribed_sue_juste_hint"},
+            {"type": "modify_rel", "npc": "sue", "trust_delta": 15, "suspicion_delta": -10, "add_tags": ["bribed"]},
         ],
     },
     {
@@ -435,6 +438,7 @@ COMBINATIONS: list[RecipeData] = [
         "effects": [
             {"type": "learn", "fact": "ep1_bribed_anton"},
             {"type": "learn", "fact": "ep1_bribed_anton_watch_hint"},
+            {"type": "modify_rel", "npc": "anton", "trust_delta": 15, "suspicion_delta": -10, "add_tags": ["bribed"]},
         ],
     },
     {
@@ -454,6 +458,7 @@ COMBINATIONS: list[RecipeData] = [
         "effects": [
             {"type": "learn", "fact": "ep1_bribed_juste"},
             {"type": "learn", "fact": "ep1_bribed_juste_wig_hint"},
+            {"type": "modify_rel", "npc": "juste", "trust_delta": 15, "suspicion_delta": -10, "add_tags": ["bribed"]},
         ],
     },
 ]

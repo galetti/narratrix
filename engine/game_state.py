@@ -52,6 +52,7 @@ from engine.systems.event_manager import EventManager
 from engine.systems.object_behavior import ObjectBehaviorSystem
 from engine.systems.pathfinder import Pathfinder
 from engine.systems.quest_manager import QuestManager
+from engine.systems.relationships import RelationshipManager
 from engine.strings import Texts
 
 
@@ -102,6 +103,7 @@ class GameState:
         self.location: str = start_room if start_room in self.rooms else LOC_VOID
         self.previous_location: str | None = None
         self.visit_room(self.location)
+        self.relationships: RelationshipManager = RelationshipManager(self)
 
         if transfer_state:
             self.apply_transfer_state(transfer_state)
@@ -203,6 +205,7 @@ class GameState:
                 "fired_common_event_ids": fired_ids,
                 "persisted_objects": persisted_objects,
                 "room_states": room_states,
+                "relationships": self.relationships.export_transfer_data(),
                 "trees": self.trees.export_transfer_trees(),
                 "recent_logs": list(self.logs[-5:]),
             }
@@ -278,6 +281,9 @@ class GameState:
                 for item_id, meta_entry in transferred_meta.items():
                     if isinstance(item_id, str) and isinstance(meta_entry, dict):
                         self.item_meta[item_id] = copy.deepcopy(meta_entry)  # type: ignore[assignment]
+
+            if hasattr(self, "relationships") and "relationships" in transfer_state:
+                self.relationships.apply_transfer_data(transfer_state.get("relationships"))
 
     def _is_object_held_at_init(self, obj: ObjectData) -> bool:
         loc = obj.get("location")
@@ -1723,6 +1729,7 @@ class GameState:
                 "objects": copy.deepcopy(self.objects),
                 "npcs": [self._clean_npc_for_save(npc) for npc in self.npcs],
                 "quests": copy.deepcopy(self.quests.get_save_data()),
+                "relationships": copy.deepcopy(self.relationships.get_save_data()),
                 "trees": copy.deepcopy(self.trees.serialize()),
                 "events": copy.deepcopy(self.events.events),
                 "combinations": copy.deepcopy(self.combinations),
@@ -1735,6 +1742,7 @@ class GameState:
         with self.lock:
             old_quest_states = copy.deepcopy(self.quests.states)
             old_tree_states = copy.deepcopy(self.trees.states)
+            old_relationships = copy.deepcopy(self.relationships.relations)
             try:
                 if not isinstance(data, dict):
                     raise ValueError("Spielstand muss ein JSON-Objekt sein.")
@@ -1831,6 +1839,8 @@ class GameState:
                     obj.setdefault(ATTR_MATTER, MATTER_SOLID)
 
                 self.quests.load_save_data(raw_quests)
+                if "relationships" in data and data.get("relationships") is not None:
+                    self.relationships.load_save_data(data["relationships"])
                 validated_trees = self.trees.validate_serialized(data.get("trees", {}))
                 self.trees.load_save_data(validated_trees)
 
@@ -1877,5 +1887,6 @@ class GameState:
             except (KeyError, ValueError, TypeError, AttributeError) as exc:
                 self.quests.states = old_quest_states
                 self.trees.states = old_tree_states
+                self.relationships.relations = old_relationships
                 logger.error("Laden fehlgeschlagen: %s", exc)
                 return False

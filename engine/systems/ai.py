@@ -638,7 +638,12 @@ class AISystem:
             propagated, _ = self.game.acoustics.get_audibility_info(
                 origin_id, npc['location'], use_player_tools=False
             )
-            if propagated * source_volume > 0.2:
+            threshold = 0.2
+            if hasattr(self.game, "relationships"):
+                rel = self.game.relationships.get(str(npc.get("id", "")))
+                if float(rel.get("suspicion", 0)) >= 60.0 or rel.get("attitude") == "hostile":
+                    threshold = 0.12
+            if propagated * source_volume > threshold:
                 if 'memory' not in npc:
                     npc['memory'] = {}
                 npc['memory']['last_noise_loc'] = origin_id

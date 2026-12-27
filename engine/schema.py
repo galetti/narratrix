@@ -44,6 +44,11 @@ class ConditionDict(TypedDict, total=False):
     visited_node: str
     visited_branch: str
     phase: str
+    source: str
+    metric: str
+    attitude: str
+    attitudes: list[str]
+    tag: str
     conditions: list[Any]
     operator: str
     # "not" and "from" are reserved keywords in class syntax, accessed via dict syntax at runtime
@@ -55,6 +60,7 @@ ConditionSpec = str | dict[str, Any]
 class EffectData(TypedDict, total=False):
     type: str
     npc: str
+    source: str
     room: str
     target: str
     value: Any
@@ -73,6 +79,14 @@ class EffectData(TypedDict, total=False):
     chapter: str
     lit: bool
     fuel: int | float
+    trust_delta: int | float
+    trust_set: int | float
+    suspicion_delta: int | float
+    suspicion_set: int | float
+    attitude: str
+    add_tags: list[str]
+    remove_tags: list[str]
+    symmetric: bool
 
 
 class AcousticConnectionData(TypedDict, total=False):
@@ -288,7 +302,21 @@ class NPCOrderConfigData(TypedDict, total=False):
     accept_msg: str
     refuse_msg: str
     blocked_msg: str
+    min_trust: int | float
+    max_suspicion: int | float
+    forbid_attitudes: list[str]
     custom_orders: dict[str, NPCCustomOrderData]
+
+
+class RelationshipData(TypedDict, total=False):
+    source: str
+    target: str
+    trust: int | float
+    suspicion: int | float
+    attitude: str
+    tags: list[str]
+    symmetric: bool
+    carry_over: bool
 
 
 class NPCActiveOrderData(TypedDict, total=False):
@@ -608,6 +636,7 @@ class GameConfigData(TypedDict, total=False):
     rooms: dict[str, RoomData]
     objects: dict[str, ObjectData]
     npcs: list[NPCData]
+    relationships: list[RelationshipData]
     exclude_npcs: list[str]
     combinations: list[RecipeData]
     narrative_matrix: list[EventData]
@@ -656,10 +685,14 @@ SUPPORTED_CONDITIONS: set[str] = {
     "time_in_node",
     "npc_with_player",
     "npcs_together",
+    "rel_value",
     "all",
     "any",
     "complex",
 }
+ACTOR_PLAYER: str = "player"
+VALID_ATTITUDES: set[str] = {"hostile", "wary", "neutral", "friendly", "allied"}
+VALID_REL_METRICS: set[str] = {"trust", "suspicion"}
 VALID_SCALE_WEIGHT_OPS: set[str] = {"==", ">=", "<=", ">", "<"}
 VALID_TIME_PHASES: set[str] = {"morning", "afternoon", "evening", "night", "day", "dark"}
 VALID_RESTRICTED_ACTIONS: set[str] = {"take", "open", "break", "use"}
@@ -680,6 +713,7 @@ SUPPORTED_EFFECTS: set[str] = {
     "spawn_item",
     "receive_item",
     "update_object",
+    "modify_rel",
     "damage_stability",
     "set_gravity",
     "game_over",
@@ -1155,6 +1189,73 @@ def _validate_condition(
                 condition.get("room") in room_ids,
                 f"{context}: Bedingung 'gravity' verweist auf unbekannten Raum '{condition.get('room')}'.",
             )
+    elif condition_type == "rel_value":
+        src_actor = condition.get("source") or condition.get("npc")
+        tgt_actor = condition.get("target") or ACTOR_PLAYER
+        _require(
+            isinstance(src_actor, str) and bool(src_actor),
+            f"{context}: Bedingung 'rel_value' benötigt 'source' oder 'npc'.",
+        )
+        _require(
+            isinstance(tgt_actor, str) and bool(tgt_actor),
+            f"{context}: Bedingung 'rel_value' benötigt gültiges 'target'.",
+        )
+        _require(
+            src_actor != tgt_actor,
+            f"{context}: Bedingung 'rel_value': 'source' und 'target' dürfen nicht identisch sein.",
+        )
+        if refs is not None:
+            valid_actors = refs["npc_ids"] | {ACTOR_PLAYER}
+            _require(
+                src_actor in valid_actors,
+                f"{context}: Bedingung 'rel_value' verweist auf unbekannten Akteur '{src_actor}'.",
+            )
+            _require(
+                tgt_actor in valid_actors,
+                f"{context}: Bedingung 'rel_value' verweist auf unbekannten Ziel-Akteur '{tgt_actor}'.",
+            )
+        has_metric = "metric" in condition and condition.get("metric") is not None
+        has_att = "attitude" in condition and condition.get("attitude") is not None
+        has_atts = "attitudes" in condition and condition.get("attitudes") is not None
+        has_tag = "tag" in condition and condition.get("tag") is not None
+        _require(
+            has_metric or has_att or has_atts or has_tag,
+            f"{context}: Bedingung 'rel_value' benötigt mindestens 'metric', 'attitude', 'attitudes' oder 'tag'.",
+        )
+        if has_metric:
+            _require(
+                condition.get("metric") in VALID_REL_METRICS,
+                f"{context}: Bedingung 'rel_value' hat ungültige Metrik '{condition.get('metric')}'.",
+            )
+            val = condition.get("value")
+            _require(
+                isinstance(val, (int, float)) and not isinstance(val, bool),
+                f"{context}: Bedingung 'rel_value' benötigt numerischen Wert 'value'.",
+            )
+            if "op" in condition:
+                _require(
+                    condition.get("op") in VALID_SCALE_WEIGHT_OPS,
+                    f"{context}: Bedingung 'rel_value' hat ungültigen Operator '{condition.get('op')}'.",
+                )
+        if has_att:
+            _require(
+                condition.get("attitude") in VALID_ATTITUDES,
+                f"{context}: Bedingung 'rel_value' hat ungültige Attitude '{condition.get('attitude')}'.",
+            )
+        if has_atts:
+            atts = condition.get("attitudes")
+            _require(
+                isinstance(atts, list)
+                and bool(atts)
+                and all(isinstance(a, str) and a in VALID_ATTITUDES for a in atts),
+                f"{context}: Bedingung 'rel_value.attitudes' enthält ungültige Einträge.",
+            )
+        if has_tag:
+            tag = condition.get("tag")
+            _require(
+                isinstance(tag, str) and bool(tag.strip()),
+                f"{context}: Bedingung 'rel_value.tag' muss ein nicht-leerer String sein.",
+            )
 
 
 def _validate_effect(
@@ -1211,6 +1312,58 @@ def _validate_effect(
             isinstance(state_val, str) and bool(state_val),
             f"{context}: Effekt 'set_room_state' benötigt nicht-leeres 'value'.",
         )
+    elif effect_type == "modify_rel":
+        has_change = any(
+            field in effect and effect.get(field) is not None
+            for field in (
+                "trust_delta",
+                "trust_set",
+                "suspicion_delta",
+                "suspicion_set",
+                "attitude",
+                "add_tags",
+                "remove_tags",
+            )
+        )
+        _require(
+            has_change,
+            f"{context}: Effekt 'modify_rel' benötigt mindestens ein Änderungsfeld.",
+        )
+        for num_key in ("trust_delta", "trust_set", "suspicion_delta", "suspicion_set"):
+            if num_key in effect and effect.get(num_key) is not None:
+                n_val = effect.get(num_key)
+                _require(
+                    isinstance(n_val, (int, float)) and not isinstance(n_val, bool),
+                    f"{context}: Effekt 'modify_rel.{num_key}' muss numerisch sein.",
+                )
+        if "trust_set" in effect and effect.get("trust_set") is not None:
+            _require(
+                -100.0 <= float(effect["trust_set"]) <= 100.0,
+                f"{context}: Effekt 'modify_rel.trust_set' muss zwischen -100 und 100 liegen.",
+            )
+        if "suspicion_set" in effect and effect.get("suspicion_set") is not None:
+            _require(
+                0.0 <= float(effect["suspicion_set"]) <= 100.0,
+                f"{context}: Effekt 'modify_rel.suspicion_set' muss zwischen 0 und 100 liegen.",
+            )
+        if "attitude" in effect and effect.get("attitude") is not None:
+            _require(
+                effect.get("attitude") in VALID_ATTITUDES,
+                f"{context}: Effekt 'modify_rel' hat ungültige Attitude '{effect.get('attitude')}'.",
+            )
+        for tag_key in ("add_tags", "remove_tags"):
+            if tag_key in effect and effect.get(tag_key) is not None:
+                t_list = effect.get(tag_key)
+                _require(
+                    isinstance(t_list, list)
+                    and all(isinstance(t, str) and bool(t.strip()) for t in t_list),
+                    f"{context}: Effekt 'modify_rel.{tag_key}' muss eine Liste nicht-leerer Strings sein.",
+                )
+        if "symmetric" in effect:
+            _require(
+                isinstance(effect.get("symmetric"), bool),
+                f"{context}: Effekt 'modify_rel.symmetric' muss ein Boolean sein.",
+            )
     elif effect_type == "set_weather":
         weather_val = effect.get("value", effect.get("weather"))
         _require(
@@ -1952,6 +2105,29 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 isinstance(effect.get("updates"), dict),
                 f"{context}: 'update_object' benötigt 'updates'-Dict.",
             )
+        elif effect_type == "modify_rel":
+            valid_actors = npc_ids | {ACTOR_PLAYER}
+            src_actor = effect.get("source") or effect.get("npc")
+            if src_actor is not None:
+                _require(
+                    isinstance(src_actor, str) and src_actor in valid_actors,
+                    f"{context}: 'modify_rel' verweist auf unbekannten Akteur '{src_actor}'.",
+                )
+            else:
+                _require(
+                    has_context_npc,
+                    f"{context}: 'modify_rel' benötigt 'source' oder 'npc' außerhalb von NPC-Kontexten.",
+                )
+            tgt_actor = effect.get("target") or ACTOR_PLAYER
+            _require(
+                isinstance(tgt_actor, str) and tgt_actor in valid_actors,
+                f"{context}: 'modify_rel' verweist auf unbekannten Ziel-Akteur '{tgt_actor}'.",
+            )
+            if src_actor is not None:
+                _require(
+                    src_actor != tgt_actor,
+                    f"{context}: 'modify_rel': 'source' und 'target' dürfen nicht identisch sein.",
+                )
         elif effect_type == "message":
             msg_val = effect.get("message") or effect.get("text")
             _require(
@@ -2247,6 +2423,71 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     isinstance(allowed, list) and all(isinstance(a, str) for a in allowed),
                     f"NPC '{npc['id']}'.orders.allowed muss eine Liste von Strings sein.",
                 )
+            if "min_trust" in orders_cfg and orders_cfg["min_trust"] is not None:
+                mt = orders_cfg["min_trust"]
+                _require(
+                    isinstance(mt, (int, float)) and not isinstance(mt, bool) and -100 <= float(mt) <= 100,
+                    f"NPC '{npc['id']}'.orders.min_trust muss zwischen -100 und 100 liegen.",
+                )
+            if "max_suspicion" in orders_cfg and orders_cfg["max_suspicion"] is not None:
+                ms = orders_cfg["max_suspicion"]
+                _require(
+                    isinstance(ms, (int, float)) and not isinstance(ms, bool) and 0 <= float(ms) <= 100,
+                    f"NPC '{npc['id']}'.orders.max_suspicion muss zwischen 0 und 100 liegen.",
+                )
+            if "forbid_attitudes" in orders_cfg and orders_cfg["forbid_attitudes"] is not None:
+                fa = orders_cfg["forbid_attitudes"]
+                _require(
+                    isinstance(fa, list) and all(isinstance(a, str) and a in VALID_ATTITUDES for a in fa),
+                    f"NPC '{npc['id']}'.orders.forbid_attitudes enthält ungültige Einträge.",
+                )
             walk_content(orders_cfg, f"NPC '{npc['id']}'.orders", has_context_npc=True)
+
+    raw_rels = config.get("relationships", [])
+    _require(isinstance(raw_rels, list), "'relationships' muss eine Liste sein.")
+    valid_rel_actors = npc_ids | {ACTOR_PLAYER}
+    for r_idx, rel in enumerate(raw_rels):
+        r_ctx = f"relationships[{r_idx}]"
+        _require(isinstance(rel, dict), f"{r_ctx}: Eintrag muss ein Dict sein.")
+        src = rel.get("source")
+        tgt = rel.get("target", ACTOR_PLAYER)
+        _require(
+            isinstance(src, str) and src in valid_rel_actors,
+            f"{r_ctx}: Unbekannter Akteur 'source' ('{src}').",
+        )
+        _require(
+            isinstance(tgt, str) and tgt in valid_rel_actors,
+            f"{r_ctx}: Unbekannter Ziel-Akteur 'target' ('{tgt}').",
+        )
+        _require(src != tgt, f"{r_ctx}: 'source' und 'target' dürfen nicht identisch sein ('{src}').")
+        if "trust" in rel and rel["trust"] is not None:
+            tr = rel["trust"]
+            _require(
+                isinstance(tr, (int, float)) and not isinstance(tr, bool) and -100 <= float(tr) <= 100,
+                f"{r_ctx}: 'trust' muss zwischen -100 und 100 liegen.",
+            )
+        if "suspicion" in rel and rel["suspicion"] is not None:
+            sp = rel["suspicion"]
+            _require(
+                isinstance(sp, (int, float)) and not isinstance(sp, bool) and 0 <= float(sp) <= 100,
+                f"{r_ctx}: 'suspicion' muss zwischen 0 und 100 liegen.",
+            )
+        if "attitude" in rel and rel["attitude"] is not None:
+            _require(
+                rel["attitude"] in VALID_ATTITUDES,
+                f"{r_ctx}: Ungültige Attitude '{rel['attitude']}'.",
+            )
+        if "tags" in rel and rel["tags"] is not None:
+            tags = rel["tags"]
+            _require(
+                isinstance(tags, list) and all(isinstance(t, str) and bool(t.strip()) for t in tags),
+                f"{r_ctx}: 'tags' muss eine Liste nicht-leerer Strings sein.",
+            )
+        for bool_rel_key in ("symmetric", "carry_over"):
+            if bool_rel_key in rel:
+                _require(
+                    isinstance(rel[bool_rel_key], bool),
+                    f"{r_ctx}: '{bool_rel_key}' muss ein Boolean sein.",
+                )
 
     return config

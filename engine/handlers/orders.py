@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 from engine.constants import ATTR_ALIASES, ATTR_NAME
 from engine.handlers.common import CommonHandler
 from engine.resolver import Resolver
-from engine.schema import NPCCustomOrderData, NPCData
+from engine.schema import ACTOR_PLAYER, NPCCustomOrderData, NPCData
 from engine.strings import Texts
 
 if TYPE_CHECKING:
@@ -226,6 +226,26 @@ class OrderHandler:
             if order_type not in allowed:
                 template = orders_cfg.get("refuse_msg") or Texts.ORDER_REFUSED_SPECIFIC
                 return False, _format_msg(template, npc=npc_name)
+
+        if hasattr(game, "relationships"):
+            rel = game.relationships.get(str(npc.get("id", "")), ACTOR_PLAYER)
+            forbid_raw = orders_cfg.get("forbid_attitudes")
+            forbidden = (
+                {str(a) for a in forbid_raw}
+                if isinstance(forbid_raw, list)
+                else {"hostile"}
+            )
+            if rel.get("attitude") in forbidden:
+                template = orders_cfg.get("refuse_msg") or Texts.ORDER_REFUSED
+                return False, _format_msg(template, npc=npc_name)
+            if "min_trust" in orders_cfg and orders_cfg["min_trust"] is not None:
+                if float(rel.get("trust", 0)) < float(orders_cfg["min_trust"]):
+                    template = orders_cfg.get("refuse_msg") or Texts.ORDER_REFUSED
+                    return False, _format_msg(template, npc=npc_name)
+            if "max_suspicion" in orders_cfg and orders_cfg["max_suspicion"] is not None:
+                if float(rel.get("suspicion", 0)) > float(orders_cfg["max_suspicion"]):
+                    template = orders_cfg.get("refuse_msg") or Texts.ORDER_REFUSED
+                    return False, _format_msg(template, npc=npc_name)
 
         return True, None
 

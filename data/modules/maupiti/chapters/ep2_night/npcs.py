@@ -894,6 +894,7 @@ NPCS: list[NPCData] = [
                 ],
             },
             "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "max_suspicion": 65,
             "accept_msg": "{npc} mustert kurz die Dunkelheit und nickt: 'Gut, Monsieur Lange. Ich komme mit.'",
             "refuse_msg": "{npc} schüttelt ruhig den Kopf: 'Ich mische mich heute Nacht nicht ohne Grund ein.'",
         },
@@ -1543,6 +1544,7 @@ NPCS: list[NPCData] = [
         "orders": {
             "enabled": True,
             "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "max_suspicion": 65,
             "accept_msg": "{npc} nickt entschlossen: 'In dieser Nacht lasse ich Sie nicht allein, Jérôme.'",
         },
         "schedule": [

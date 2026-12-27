@@ -382,6 +382,13 @@ def build_world_context(
             )
     if share_quests:
         lines.extend(_quest_context_lines(game))
+    if npc_id and hasattr(game, "relationships"):
+        rel_lines = game.relationships.format_for_llm(
+            str(npc_id), [str(o.get("id", "")) for o in local_npcs]
+        )
+        if rel_lines:
+            lines.append("Relationships:")
+            lines.extend(f"- {entry}" for entry in rel_lines[:MAX_LIST_ENTRIES])
     base_facts = [
         _clip(str(fact), MAX_FACT_CHARS)
         for fact in (npc.get("knowledge") or [])

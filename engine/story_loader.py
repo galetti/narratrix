@@ -29,6 +29,7 @@ def _empty_common_config() -> dict[str, Any]:
         "matrix": [],
         "events": [],
         "combinations": [],
+        "relationships": [],
         "quests": {},
         "narrative_trees": {},
     }
@@ -155,6 +156,28 @@ class StoryLoader:
         return merged
 
     @staticmethod
+    def _merge_relationships(
+        base: list[dict[str, Any]], overlay: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Merge relationship declarations by (source, target); chapter replaces common."""
+        merged: list[dict[str, Any]] = []
+        positions: dict[tuple[str, str], int] = {}
+        for entry in copy.deepcopy(base) + copy.deepcopy(overlay):
+            if not isinstance(entry, dict):
+                merged.append(entry)
+                continue
+            src = entry.get("source")
+            tgt = entry.get("target", "player")
+            key = (str(src), str(tgt)) if isinstance(src, str) and isinstance(tgt, str) else None
+            if key and key in positions:
+                merged[positions[key]] = entry
+            else:
+                if key:
+                    positions[key] = len(merged)
+                merged.append(entry)
+        return merged
+
+    @staticmethod
     def load_chapter(
         chapter_source: str, raise_on_error: bool = False
     ) -> dict[str, Any] | None:
@@ -200,6 +223,10 @@ class StoryLoader:
             matrix = [ev for ev in matrix if ev.get("id") not in event_ids_in_events]
             npcs = StoryLoader._merge_by_id(
                 common_data.get("npcs", []), chapter_data.get("npcs", [])
+            )
+            relationships = StoryLoader._merge_relationships(
+                common_data.get("relationships", []),
+                chapter_data.get("relationships", []),
             )
             excluded_npc_ids = {
                 str(nid)
@@ -303,6 +330,7 @@ class StoryLoader:
                 "events": events,
                 "common_event_ids": common_event_ids,
                 "npcs": npcs,
+                "relationships": relationships,
                 "quests": quests,
                 "narrative_trees": narrative_trees,
             }

@@ -426,6 +426,8 @@ class EventManager:
                     break
                 locations.append(loc)
             result = len(locations) == len(npc_list) and len(set(locations)) == 1
+        elif condition_type == "rel_value":
+            result = self.game.relationships.evaluate_condition(condition)
         else:
             return False
 

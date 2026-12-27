@@ -534,6 +534,9 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"quest_state"` | `quest: str` (alias: `id`), optional `status`, `stage`, `outcome`, `visited_stage` | Matches quest state/history. |
 | `"stability"` | `value: float`, `op: "<" \| "<=" \| ">" \| ">=" \| "=="` | Compares `game.stability`. |
 | `"event_triggered"` | `id: str` (alias: `event`) | Event has already triggered. |
+| `"npc_with_player"` | `npc: str` | NPC is in the same room as the player. |
+| `"npcs_together"` | `npcs: list[str]` | All listed NPCs are currently in the same valid room. |
+| `"rel_value"` | `source` (or `npc`), optional `target` (default `"player"`), and any of `metric` (`"trust"`/`"suspicion"`) + `value`/`op`, `attitude`, `attitudes: list[str]`, `tag: str` | Evaluates the `RelationshipManager` record between `source` and `target`. |
 | `"all"` / `"any"` | `conditions: list[ConditionSpec]` | Recursive `AND` / `OR` tree. |
 | `"complex"` | `conditions: list[ConditionSpec]`, `operator: "AND" \| "OR"` | Recursive boolean group. |
 
@@ -561,7 +564,33 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"quest_start"` | `id` (or `quest`) | Starts quest at `start_stage`. |
 | `"quest_update"` | `id`/`quest` + `stage: int` (or `quest_update: {id, stage}`) | Advances quest stage. |
 | `"quest_complete"` / `"quest_fail"` | `id` (or `quest`), optional `outcome: str` | Completes or fails quest. |
+| `"modify_rel"` | `source` (or `npc`, defaults to `context_npc` in NPC hooks), optional `target` (default `"player"`), plus `trust_delta`/`trust_set`, `suspicion_delta`/`suspicion_set`, `attitude`, `add_tags`, `remove_tags`, `symmetric: bool` | Updates the relationship between two actors (`trust` clamped to `-100..100`, `suspicion` to `0..100`), derives `attitude` automatically when omitted, and supports symmetric updates. |
 | `"load_chapter"` | `chapter` (or `target`) | Queues transition to the next chapter module path. |
+
+### First-Class Relationships (`relationships`)
+Modules/chapters can declare top-level `"relationships"` (merged by `(source, target)` across `common` and chapter layers):
+
+```python
+RELATIONSHIPS = [
+    {
+        "source": "maguy",
+        "target": "player",          # optional; defaults to "player"
+        "trust": 25,                 # -100..100 (default 0)
+        "suspicion": 0,              # 0..100 (default 0)
+        "attitude": "friendly",      # hostile | wary | neutral | friendly | allied
+        "tags": ["client"],
+        "symmetric": False,          # True mirrors the record onto (target, source)
+        "carry_over": True,          # Transfers across load_chapter (default True)
+    }
+]
+```
+
+- **Systemic Coupling:**
+  - `CommonHandler.check_observed_action()` automatically reduces trust and raises suspicion when an owner (`caught_stealing` / `caught_snooping` / `caught_vandalism`) or witness (`witnessed_snooping`) catches the player (opt out per object/room with `"rel_impact": False`).
+  - `NPCData["orders"]` supports `"min_trust"`, `"max_suspicion"`, and `"forbid_attitudes"` (defaults to forbidding `"hostile"`); `AISystem` automatically cancels an `active_order` if obedience fails.
+  - `guard` NPCs become more alert to faint noises when `suspicion >= 60` or `attitude == "hostile"` (threshold `0.12` instead of `0.20`).
+  - `llm_grounding.build_world_context()` injects active non-neutral relationships under `"Relationships:"` in English.
+  - Saved atomically in Save/Load v2 (backward compatible with older saves without `"relationships"`) and transferred across episodes when `carry_over: True`.
 
 ---
 

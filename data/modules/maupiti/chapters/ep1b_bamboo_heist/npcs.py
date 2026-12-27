@@ -22,6 +22,7 @@ NPCS: list[NPCData] = [
             "enabled": True,
             "condition": {"type": "knowledge", "value": "ep1b_chris_helped"},
             "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "max_suspicion": 65,
             "accept_msg": "{npc} drückt seine Zigarette aus und nickt knapp: 'In Ordnung, Monsieur Lange – aber seien Sie diskret.'",
             "refuse_msg": "{npc} zuckt die Schultern: 'Ich kenne Sie kaum, Monsieur. Lassen Sie mich da raus.'",
         },
@@ -533,6 +534,7 @@ NPCS: list[NPCData] = [
         "orders": {
             "enabled": True,
             "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "max_suspicion": 65,
             "accept_msg": "{npc} nickt grimmig: 'Ich halte Ihnen den Rücken frei, Jérôme.'",
         },
         "schedule": [

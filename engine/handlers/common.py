@@ -519,6 +519,31 @@ class CommonHandler:
                 log_type = "alarm" if action == "break" else "character"
                 game.log(log_type, _format_msg(template, owner_name))
 
+            if _pick_field("rel_impact") is not False and hasattr(game, "relationships"):
+                owner_id = str(owner_npc.get(ATTR_ID, ""))
+                if owner_id:
+                    if action == "take":
+                        game.relationships.modify(
+                            owner_id,
+                            trust_delta=-15,
+                            suspicion_delta=25,
+                            add_tags=["caught_stealing"],
+                        )
+                    elif action == "break":
+                        game.relationships.modify(
+                            owner_id,
+                            trust_delta=-20,
+                            suspicion_delta=30,
+                            add_tags=["caught_vandalism"],
+                        )
+                    else:
+                        game.relationships.modify(
+                            owner_id,
+                            trust_delta=-10,
+                            suspicion_delta=15,
+                            add_tags=["caught_snooping"],
+                        )
+
             on_owner_caught = _pick_field("on_owner_caught")
             if on_owner_caught:
                 game.effects.process(on_owner_caught, context_npc=owner_npc)
@@ -540,6 +565,15 @@ class CommonHandler:
             else default_witness_map.get(action, Texts.WITNESS_BLOCK_GENERIC)
         )
         game.log("info", _format_msg(w_template, witness_name))
+        if _pick_field("rel_impact") is not False and hasattr(game, "relationships"):
+            witness_id = str(witness.get(ATTR_ID, ""))
+            if witness_id:
+                game.relationships.modify(
+                    witness_id,
+                    trust_delta=-5,
+                    suspicion_delta=10,
+                    add_tags=["witnessed_snooping"],
+                )
         on_witness_caught = _pick_field("on_witness_caught")
         if on_witness_caught:
             game.effects.process(on_witness_caught, context_npc=witness)

@@ -854,6 +854,7 @@ NPCS: list[NPCData] = [
             "enabled": True,
             "condition": {"type": "knowledge", "value": "ep1_bob_contradicted"},
             "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "max_suspicion": 65,
             "accept_msg": "{npc} nickt entschlossen: 'Ich bleibe an Ihrer Seite, Jérôme.'",
             "refuse_msg": "{npc} winkt ab: 'Ich habe jetzt keine Zeit für Befehle.'",
         },

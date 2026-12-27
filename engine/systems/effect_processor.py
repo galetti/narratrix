@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from engine.constants import ATTR_NAME, LOC_INVENTORY, STATE_BROKEN, STATE_SABOTAGED
 from engine.handlers.common import CommonHandler
-from engine.schema import SUPPORTED_EFFECTS, EffectData, NPCData, ObjectData
+from engine.schema import ACTOR_PLAYER, SUPPORTED_EFFECTS, EffectData, NPCData, ObjectData
 from engine.strings import Texts
 
 if TYPE_CHECKING:
@@ -365,6 +365,44 @@ class EffectProcessor:
             self.game.pending_chapter_load = target
             if self.game.dialogue_active:
                 self.game.dialogue_system.end_dialogue()
+            return
+
+        if effect_type == "modify_rel":
+            src = (
+                effect.get("source")
+                or effect.get("npc")
+                or (context_npc.get("id") if context_npc else None)
+            )
+            tgt = effect.get("target") or ACTOR_PLAYER
+            if not isinstance(src, str) or not src or not isinstance(tgt, str) or not tgt:
+                raise EffectProcessingError("modify_rel benötigt gültige Akteurs-IDs.")
+            if src == tgt:
+                raise EffectProcessingError("modify_rel: 'source' und 'target' dürfen nicht identisch sein.")
+            self.game.relationships.modify(
+                src,
+                tgt,
+                trust_delta=float(effect.get("trust_delta") or 0.0),
+                trust_set=(
+                    float(effect["trust_set"])
+                    if "trust_set" in effect and effect.get("trust_set") is not None
+                    else None
+                ),
+                suspicion_delta=float(effect.get("suspicion_delta") or 0.0),
+                suspicion_set=(
+                    float(effect["suspicion_set"])
+                    if "suspicion_set" in effect and effect.get("suspicion_set") is not None
+                    else None
+                ),
+                attitude=(
+                    str(effect["attitude"])
+                    if "attitude" in effect and effect.get("attitude") is not None
+                    else None
+                ),
+                add_tags=list(effect.get("add_tags") or []) or None,
+                remove_tags=list(effect.get("remove_tags") or []) or None,
+                symmetric=bool(effect.get("symmetric", False)),
+            )
+            return
 
     def _find_object(self, identifier: str | None) -> ObjectData | None:
         if not identifier:
