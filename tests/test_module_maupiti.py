@@ -2297,6 +2297,7 @@ class MaupitiModuleTests(unittest.TestCase):
         ActionDispatcher.dialogue_step(g, "tschüss")
 
         # Bob yesterday alibi fallback
+        bob["location"] = "bob_cabin"
         g.location = "bob_cabin"
         p.parse("rede mit bob")
         g.logs.clear()

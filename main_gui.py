@@ -23,6 +23,11 @@ if __name__ == "__main__":
 
         forwarded = [arg for arg in sys.argv[1:] if arg not in ("--cli", "--debug-cli")]
         raise SystemExit(cli_debug_main(forwarded))
+    if "--web" in sys.argv[1:]:
+        from tools.web_bridge import main as web_bridge_main
+
+        forwarded = [arg for arg in sys.argv[1:] if arg != "--web"]
+        raise SystemExit(web_bridge_main(forwarded))
 
 import pygame
 import pygame.scrap
@@ -2675,6 +2680,12 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Startet den headless Terminal-Debug-Modus (tools.cli_debug) ohne Pygame",
     )
+    parser.add_argument(
+        "--web",
+        dest="web",
+        action="store_true",
+        help="Startet die Headless-JSON/WebSocket-Bridge inkl. Web-Frontend (tools.web_bridge)",
+    )
     reserved_flags = {
         "--module",
         "--chapter",
@@ -2684,6 +2695,7 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--no-venv",
         "--cli",
         "--debug-cli",
+        "--web",
         "--help",
         "-h",
     }

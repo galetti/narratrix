@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="de" data-ui-mode="classic" data-reading-mode="theme">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Narratrix 6.0 — Web-Client</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#commandInput">Zum Eingabefeld springen</a>
+
+  <header class="topbar" role="banner">
+    <div class="brand">
+      <span class="brand-badge">NARRATRIX 6.0</span>
+      <span id="chapterTitle" class="chapter-title">Verbinde …</span>
+    </div>
+
+    <div class="topbar-controls">
+      <label class="control-group" for="moduleSelect">
+        <span class="sr-only">Modul wählen</span>
+        <select id="moduleSelect" title="Spielmodul wechseln"></select>
+      </label>
+
+      <button type="button" id="restartBtn" class="btn" title="Kapitel neu starten">
+        Neustart
+      </button>
+      <button type="button" id="saveLoadBtn" class="btn" title="Speichern oder Laden">
+        Speichern / Laden
+      </button>
+      <button type="button" id="inventoryBtn" class="btn" aria-expanded="false" aria-controls="inventoryDrawer">
+        Inventar <span id="invBadge" class="badge">0</span>
+      </button>
+      <button type="button" id="layoutBtn" class="btn" title="Zwischen Classic und Cinematic umschalten">
+        Layout: Classic
+      </button>
+      <button type="button" id="affordancesBtn" class="btn" aria-pressed="true" title="Klickbare Parser-Affordanzen ein-/ausblenden">
+        Affordanzen
+      </button>
+      <button type="button" id="readingModeBtn" class="btn" title="Kontrast- & Lesemodus wechseln">
+        Ansicht: Theme
+      </button>
+      <div class="font-controls" role="group" aria-label="Schriftgröße">
+        <button type="button" id="fontDecBtn" class="btn btn-compact" title="Schrift verkleinern" aria-label="Schrift verkleinern">A-</button>
+        <button type="button" id="fontIncBtn" class="btn btn-compact" title="Schrift vergrößern" aria-label="Schrift vergrößern">A+</button>
+      </div>
+      <span id="connStatus" class="status-pill status-connecting" role="status" aria-live="polite">
+        Verbinde …
+      </span>
+    </div>
+  </header>
+
+  <section id="statusHud" class="hud-bar" aria-label="Aktueller Raum- und Spielstatus">
+    <div class="hud-primary">
+      <span id="hudRoom" class="hud-room">—</span>
+      <span id="hudTime" class="hud-chip">T+0m</span>
+      <span id="hudWeather" class="hud-chip">—</span>
+      <span id="hudElevation" class="hud-chip" hidden>Ebene 0</span>
+      <span id="hudStability" class="hud-chip" hidden>Stabilität 100%</span>
+      <span id="hudQuest" class="hud-quest" hidden></span>
+    </div>
+    <div class="hud-secondary">
+      <span id="hudNpcs" class="hud-meta"></span>
+      <span id="hudExits" class="hud-meta"></span>
+    </div>
+  </section>
+
+  <main id="workspace" class="workspace">
+    <aside id="mediaDeck" class="media-deck" aria-label="Szene und Karte">
+      <div id="sceneCard" class="panel scene-card" hidden>
+        <div id="dialogueBanner" class="dialogue-banner" hidden></div>
+        <div id="sceneViewport" class="scene-viewport">
+          <img id="roomImage" class="room-image" alt="Aktuelle Raumszene" hidden>
+          <div id="darknessVeil" class="darkness-veil" hidden>
+            <span>Dunkelheit</span>
+          </div>
+          <div id="npcOverlay" class="npc-overlay" aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <div id="minimapCard" class="panel minimap-card" hidden>
+        <div class="minimap-header">
+          <span class="minimap-title">KARTE</span>
+          <div id="minimapLevels" class="minimap-levels" role="group" aria-label="Kartenebenen"></div>
+        </div>
+        <svg id="minimapSvg" class="minimap-svg" viewBox="0 0 360 220" role="img" aria-label="Besuchte Räume auf der Minimap"></svg>
+        <div id="minimapLegend" class="minimap-legend"></div>
+      </div>
+    </aside>
+
+    <section id="storyPane" class="panel story-pane" aria-label="Spielverlauf und Eingabe">
+      <div id="gameOverBanner" class="game-over-banner" hidden>
+        <strong>SPIELENDE</strong>
+        <button type="button" id="gameOverRestartBtn" class="btn btn-accent">Neu starten</button>
+      </div>
+
+      <div class="story-toolbar">
+        <span id="parserMeta" class="story-meta">Parser bereit</span>
+        <div class="story-actions">
+          <button type="button" id="questToggleBtn" class="btn btn-compact" aria-pressed="false" title="Quest-Ziel im HUD ein-/ausblenden">
+            Quest-HUD
+          </button>
+          <button type="button" id="copyLogBtn" class="btn btn-compact" title="Spielverlauf in Zwischenablage kopieren">
+            Kopieren
+          </button>
+        </div>
+      </div>
+
+      <div id="storyLog" class="story-log" role="log" aria-live="polite" aria-relevant="additions" tabindex="0"></div>
+
+      <div id="affordancesBar" class="affordances-bar" role="region" aria-label="Klickbare Aktionen" hidden></div>
+
+      <form id="commandForm" class="command-form" autocomplete="off">
+        <span class="prompt-glyph" aria-hidden="true">&gt;</span>
+        <label class="sr-only" for="commandInput">Befehl eingeben</label>
+        <input
+          id="commandInput"
+          type="text"
+          maxlength="1000"
+          placeholder="Befehl eingeben … (Taste / für Fokus, Pfeiltasten für Verlauf)"
+          autofocus
+        >
+        <span id="busyBadge" class="busy-badge" hidden>Verarbeite …</span>
+        <button type="submit" id="sendBtn" class="btn btn-accent">Senden</button>
+      </form>
+    </section>
+  </main>
+
+  <aside id="inventoryDrawer" class="drawer" aria-label="Tabellarisches Inventar" hidden>
+    <div class="drawer-header">
+      <h2 id="inventoryTitle">Inventar</h2>
+      <button type="button" id="closeInventoryBtn" class="btn btn-compact" aria-label="Inventar schließen">✕</button>
+    </div>
+    <p class="drawer-hint">Linksklick auf eine Zeile untersucht den Gegenstand; Rechtsklick übernimmt den Namen ins Eingabefeld.</p>
+    <div class="table-wrap">
+      <table id="inventoryTable" class="inv-table">
+        <thead id="inventoryHead"></thead>
+        <tbody id="inventoryBody"></tbody>
+      </table>
+      <p id="inventoryEmpty" class="empty-msg" hidden>Du trägst derzeit nichts bei dir.</p>
+    </div>
+  </aside>
+
+  <dialog id="saveModal" class="modal" aria-labelledby="saveModalTitle">
+    <div class="modal-header">
+      <h2 id="saveModalTitle">Speichern &amp; Laden</h2>
+      <button type="button" id="closeSaveModalBtn" class="btn btn-compact" aria-label="Dialog schließen">✕</button>
+    </div>
+    <form id="saveForm" class="save-form">
+      <label for="saveSlotInput">Slot-Name:</label>
+      <input id="saveSlotInput" type="text" value="savegame" pattern="[A-Za-z0-9_-]{1,64}" maxlength="64" required>
+      <button type="submit" class="btn btn-accent">Speichern</button>
+    </form>
+    <h3 class="modal-subtitle">Vorhandene Spielstände</h3>
+    <ul id="saveList" class="save-list"></ul>
+  </dialog>
+
+  <div id="toastRegion" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

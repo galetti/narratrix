@@ -43,6 +43,22 @@ Read-only-Inspektionsbefehle wie `:state`, `:room`, `:npcs`, `:topics`, `:quests
 `:events`, `:knowledge` und `:diff` sind immer aktiv; zustandsändernde Cheat-Befehle
 (`:tp`, `:give`, `:learn`, `:time`, `:npc`, `:chapter`) erfordern explizit `--cheats`.
 
+### Web-Frontend & Headless JSON-/WebSocket-Bridge
+
+Über `tools/web_bridge.py` (oder `python main_gui.py --web`) lässt sich Narratrix 6.0
+ohne zusätzliche Drittanbieter-Abhängigkeiten als lokaler HTTP- + RFC-6455-WebSocket-Server
+im Browser spielen:
+
+```bash
+python -m tools.web_bridge --module maupiti --open
+python main_gui.py --web --deep-zero --port 8765
+```
+
+Das Web-Frontend (`tools/web_static/`) übernimmt automatisch Modul-Themes, Raumbilder
+und transparente NPC-Porträts, die SVG-Minimap, das tabellarische Inventar sowie
+klickbare Parser-Affordanzen (inkl. Classic/Cinematic-Layout, Kontrast-/Sepia-Lesemodus
+und Save/Load).
+
 ## Architektur
 
 - `engine/game_state.py`: autoritativer, speicherbarer Weltzustand.

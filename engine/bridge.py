@@ -1,0 +1,532 @@
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import threading
+import time
+from typing import Any, Callable
+from urllib.parse import quote
+import uuid
+
+from engine.action_dispatcher import ActionDispatcher
+from engine.game_state import GameState
+from engine.handlers.system import SystemHandler
+from engine.parser.rule_based import RuleBasedParser
+from engine.parser.spacy_parser import SpacyParser
+from engine.schema import GameSnapshot
+from engine.story_loader import StoryLoader
+import engine.theme as theme
+from engine.ui.assets import AssetLoader
+from engine.ui.config import PROJECT_ROOT, load_system_config
+from engine.ui.minimap import build_minimap_layout
+
+logger = logging.getLogger(__name__)
+
+_SAFE_ASSET_RE: re.Pattern[str] = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_ALLOWED_ASSET_EXTS: frozenset[str] = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+ListenerCallback = Callable[[dict[str, Any]], None]
+
+
+class NarratrixSession:
+    """Transport-agnostic headless session wrapping one Narratrix GameState."""
+
+    def __init__(
+        self,
+        session_id: str,
+        target: str,
+        *,
+        parser_mode: str = "AUTO",
+        llm_enabled: bool | None = None,
+        llm_model: str | None = None,
+        ui_mode: str | None = None,
+        show_affordances: bool | None = None,
+        show_quest_hud: bool | None = None,
+        sys_config: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
+        self.session_id: str = session_id
+        self.initial_target: str = target
+        self.sys_config: dict[str, dict[str, Any]] = (
+            copy.deepcopy(sys_config) if sys_config is not None else load_system_config()
+        )
+        self.requested_parser_mode: str = str(parser_mode or "AUTO").upper()
+        self.llm_enabled_override: bool | None = llm_enabled
+        self.llm_model_override: str | None = llm_model
+        self._explicit_ui_mode: str | None = (
+            "cinematic" if str(ui_mode).lower() == "cinematic" else (
+                "classic" if ui_mode is not None else None
+            )
+        )
+        self.ui_mode: str = self._explicit_ui_mode or str(
+            self.sys_config.get("system", {}).get("ui_mode", "classic")
+        ).lower()
+        self.show_affordances: bool = (
+            bool(show_affordances)
+            if show_affordances is not None
+            else bool(self.sys_config.get("system", {}).get("show_affordances", True))
+        )
+        self.show_quest_hud: bool = (
+            bool(show_quest_hud)
+            if show_quest_hud is not None
+            else bool(self.sys_config.get("system", {}).get("show_quest_hud", False))
+        )
+
+        self.module_id: str | None = None
+        self.chapter_source: str = StoryLoader.resolve_start_chapter(target)
+        self.asset_loader: AssetLoader = AssetLoader(
+            base_dir=None,
+            fallback_dir=PROJECT_ROOT / "data" / "assets" / "images",
+        )
+        self.theme_palette: dict[str, Any] = theme.theme_to_web_palette("default")
+        self.busy: bool = False
+        self.version: int = 0
+        self.created_at: float = time.monotonic()
+        self.last_activity: float = self.created_at
+        self._cmd_lock: threading.Lock = threading.Lock()
+        self._listeners_lock: threading.Lock = threading.Lock()
+        self._listeners: dict[str, ListenerCallback] = {}
+
+        self.game: GameState
+        self.parser: RuleBasedParser | SpacyParser
+        self._load_chapter_unlocked(self.chapter_source, run_initial_look=True)
+
+    def _build_parser(self, game: GameState) -> RuleBasedParser | SpacyParser:
+        mode = self.requested_parser_mode
+        if mode == "AUTO":
+            mode = str(self.sys_config.get("system", {}).get("parser_mode", "SPACY")).upper()
+        if mode == "SPACY":
+            spacy_parser = SpacyParser(game)
+            if spacy_parser.available:
+                return spacy_parser
+        return RuleBasedParser(game)
+
+    def _load_chapter_unlocked(
+        self,
+        chapter_source: str,
+        transfer_state: dict[str, Any] | None = None,
+        *,
+        run_initial_look: bool = True,
+    ) -> dict[str, Any]:
+        new_config = StoryLoader.load_chapter(chapter_source, raise_on_error=True)
+        if not new_config:
+            raise ValueError(f"Kapitel '{chapter_source}' konnte nicht geladen werden.")
+
+        sys_sec = self.sys_config.get("system", {})
+        game_sec = self.sys_config.get("game", {})
+
+        use_llm = (
+            self.llm_enabled_override
+            if self.llm_enabled_override is not None
+            else bool(sys_sec.get("llm_enabled", False))
+        )
+        new_config["use_llm_dialogue"] = use_llm
+        new_config["language"] = str(game_sec.get("language", new_config.get("language", "de")))
+        new_config["show_knowledge_notifications"] = bool(
+            sys_sec.get(
+                "show_knowledge_notifications",
+                game_sec.get("show_knowledge_notifications", False),
+            )
+        )
+        default_ui = str(sys_sec.get("ui_mode", "classic")).lower()
+        if not new_config.get("ui_mode"):
+            new_config["ui_mode"] = default_ui
+        new_config["llm_url"] = sys_sec.get("llm_url")
+        new_config["llm_model"] = (
+            self.llm_model_override if self.llm_model_override else sys_sec.get("llm_model")
+        )
+        new_config["llm_api_key"] = sys_sec.get("llm_api_key")
+        new_config["llm_fallback_url"] = sys_sec.get("llm_fallback_url")
+        new_config["llm_fallback_model"] = sys_sec.get("llm_fallback_model")
+        new_config["llm_fallback_api_key"] = sys_sec.get("llm_fallback_api_key")
+        new_config["llm_providers"] = sys_sec.get("llm_providers")
+
+        self.game = GameState(new_config, transfer_state=transfer_state)
+        self.chapter_source = chapter_source
+        self.module_id = (
+            str(new_config["module_id"]) if new_config.get("module_id") else None
+        )
+        if self._explicit_ui_mode is not None:
+            self.ui_mode = self._explicit_ui_mode
+        else:
+            raw_mode = str(new_config.get("ui_mode") or default_ui).lower()
+            self.ui_mode = "cinematic" if raw_mode == "cinematic" else "classic"
+
+        self.asset_loader.set_base_dir(new_config.get("asset_dir"))
+        self.theme_palette = theme.theme_to_web_palette(new_config.get("theme") or "default")
+        self.parser = self._build_parser(self.game)
+
+        if run_initial_look:
+            ActionDispatcher.dispatch(self.game, "look", [])
+
+        self.last_activity = time.monotonic()
+        self.version += 1
+        return self.get_payload()
+
+    def load_chapter(
+        self,
+        chapter_source: str,
+        transfer_state: dict[str, Any] | None = None,
+        *,
+        run_initial_look: bool = True,
+    ) -> dict[str, Any]:
+        """Load a chapter into this session and broadcast the updated snapshot."""
+        with self._cmd_lock:
+            payload = self._load_chapter_unlocked(
+                chapter_source,
+                transfer_state=transfer_state,
+                run_initial_look=run_initial_look,
+            )
+        self._broadcast({"type": "snapshot", "session_id": self.session_id, "data": payload})
+        return payload
+
+    def execute_command(self, text: str, *, echo: bool = True) -> dict[str, Any]:
+        """Execute one player input line thread-safely and return the new payload."""
+        cleaned = str(text or "").strip()
+        if not cleaned:
+            return self.get_payload()
+
+        with self._cmd_lock:
+            self.busy = True
+            self._broadcast(
+                {
+                    "type": "busy",
+                    "session_id": self.session_id,
+                    "busy": True,
+                    "command": cleaned,
+                }
+            )
+            try:
+                if echo:
+                    self.game.log("user", f"> {cleaned}")
+
+                with self.game.lock:
+                    in_dialogue = self.game.dialogue_active
+                    in_disambiguation = bool(self.game.disambiguation)
+
+                if in_dialogue:
+                    ActionDispatcher.dialogue_step(self.game, cleaned)
+                elif in_disambiguation:
+                    ActionDispatcher.dispatch(self.game, "disambiguate", [cleaned])
+                else:
+                    self.parser.parse(cleaned)
+
+                with self.game.lock:
+                    pending = self.game.pending_chapter_load
+
+                if pending:
+                    transfer_state = self.game.export_transfer_state()
+                    self._load_chapter_unlocked(
+                        pending,
+                        transfer_state=transfer_state,
+                        run_initial_look=True,
+                    )
+            finally:
+                self.busy = False
+                self.last_activity = time.monotonic()
+                self.version += 1
+                payload = self.get_payload()
+
+            self._broadcast({"type": "snapshot", "session_id": self.session_id, "data": payload})
+            return payload
+
+    def update_settings(
+        self,
+        *,
+        ui_mode: str | None = None,
+        show_affordances: bool | None = None,
+        show_quest_hud: bool | None = None,
+    ) -> dict[str, Any]:
+        """Update session presentation preferences and broadcast the new snapshot."""
+        with self._cmd_lock:
+            if ui_mode is not None:
+                normalized = "cinematic" if str(ui_mode).lower() == "cinematic" else "classic"
+                self._explicit_ui_mode = normalized
+                self.ui_mode = normalized
+            if show_affordances is not None:
+                self.show_affordances = bool(show_affordances)
+            if show_quest_hud is not None:
+                self.show_quest_hud = bool(show_quest_hud)
+            self.last_activity = time.monotonic()
+            self.version += 1
+            payload = self.get_payload()
+
+        self._broadcast({"type": "snapshot", "session_id": self.session_id, "data": payload})
+        return payload
+
+    def save_game(self, slot: str = "savegame") -> dict[str, Any]:
+        """Save the current session state into the named slot."""
+        with self._cmd_lock:
+            with self.game.lock:
+                SystemHandler.save(self.game, [slot] if slot else [])
+            self.last_activity = time.monotonic()
+            self.version += 1
+            payload = self.get_payload()
+
+        self._broadcast({"type": "snapshot", "session_id": self.session_id, "data": payload})
+        return payload
+
+    def load_game(self, slot: str = "savegame") -> dict[str, Any]:
+        """Load a savegame slot, switching chapters automatically if required."""
+        with self._cmd_lock:
+            try:
+                filename = SystemHandler._save_filename([slot] if slot else [])
+            except ValueError:
+                filename = ""
+
+            if filename:
+                filepath = os.path.join(SystemHandler.get_save_dir(), filename)
+                if os.path.isfile(filepath):
+                    try:
+                        with open(filepath, "r", encoding="utf-8") as handle:
+                            raw_data = json.load(handle)
+                        if isinstance(raw_data, dict):
+                            meta = raw_data.get("meta")
+                            saved_chapter = (
+                                meta.get("chapter") if isinstance(meta, dict) else None
+                            )
+                            if (
+                                isinstance(saved_chapter, str)
+                                and saved_chapter
+                                and saved_chapter != self.chapter_source
+                            ):
+                                self._load_chapter_unlocked(
+                                    saved_chapter, run_initial_look=False
+                                )
+                    except (OSError, json.JSONDecodeError, ValueError, TypeError):
+                        pass
+
+            with self.game.lock:
+                SystemHandler.load(self.game, [slot] if slot else [])
+
+            self.last_activity = time.monotonic()
+            self.version += 1
+            payload = self.get_payload()
+
+        self._broadcast({"type": "snapshot", "session_id": self.session_id, "data": payload})
+        return payload
+
+    def restart(self) -> dict[str, Any]:
+        """Restart the session cleanly from its initial module/chapter target."""
+        start_chapter = StoryLoader.resolve_start_chapter(self.initial_target)
+        return self.load_chapter(start_chapter, transfer_state=None, run_initial_look=True)
+
+    def resolve_asset_file(self, img_id: str) -> Path | None:
+        """Resolve a validated image asset path strictly inside configured asset roots."""
+        if not img_id or not isinstance(img_id, str):
+            return None
+        cleaned = img_id.strip()
+        if (
+            not _SAFE_ASSET_RE.fullmatch(cleaned)
+            or ".." in cleaned
+            or cleaned.startswith(".")
+        ):
+            return None
+
+        candidate = self.asset_loader._find_image_path(cleaned)
+        if candidate is None:
+            return None
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            return None
+        if not resolved.is_file() or resolved.suffix.lower() not in _ALLOWED_ASSET_EXTS:
+            return None
+
+        allowed_roots = [self.asset_loader.base_path]
+        if self.asset_loader.fallback_path is not None:
+            allowed_roots.append(self.asset_loader.fallback_path)
+        for root in allowed_roots:
+            try:
+                if resolved.is_relative_to(root.resolve()):
+                    return resolved
+            except OSError:
+                continue
+        return None
+
+    def _asset_url_if_available(self, img_id: Any) -> str | None:
+        if not isinstance(img_id, str) or not img_id or img_id == "???":
+            return None
+        if self.resolve_asset_file(img_id) is None:
+            return None
+        return f"/api/sessions/{quote(self.session_id, safe='')}/assets/{quote(img_id, safe='')}"
+
+    def get_payload(self, *, since_log_index: int | None = None) -> dict[str, Any]:
+        """Build a complete JSON-serializable state payload for HTTP/WebSocket clients."""
+        snap: GameSnapshot = self.game.get_snapshot()
+        snap_dict: dict[str, Any] = copy.deepcopy(dict(snap))
+
+        if not self.show_affordances:
+            snap_dict["affordances"] = {"enabled": False, "mode": "explore", "chips": []}
+
+        all_logs = snap_dict.get("logs", [])
+        log_total = len(all_logs)
+        log_offset = 0
+        if since_log_index is not None:
+            clamped = max(0, min(log_total, int(since_log_index)))
+            snap_dict["logs"] = all_logs[clamped:]
+            log_offset = clamped
+
+        minimap_layout: dict[str, Any] | None = None
+        if snap_dict.get("minimap_enabled"):
+            minimap_layout = build_minimap_layout(snap_dict.get("minimap_data", {}))
+
+        room_img_url = self._asset_url_if_available(snap_dict.get("room_img"))
+        room_img_fallback_url = self._asset_url_if_available(
+            snap_dict.get("room_img_fallback")
+        )
+        dialogue_img_url = self._asset_url_if_available(snap_dict.get("dialogue_img"))
+        npc_urls: list[str] = []
+        for npc_img in snap_dict.get("present_npc_imgs", []) or []:
+            resolved_url = self._asset_url_if_available(npc_img)
+            if resolved_url is not None:
+                npc_urls.append(resolved_url)
+
+        meta = self.game.config.get("meta", {})
+        chapter_title = str(meta.get("title") or self.module_id or self.chapter_source)
+        return {
+            "session_id": self.session_id,
+            "version": self.version,
+            "busy": self.busy,
+            "module_id": self.module_id,
+            "chapter": self.chapter_source,
+            "chapter_title": chapter_title,
+            "ui_mode": self.ui_mode,
+            "show_affordances": self.show_affordances,
+            "show_quest_hud": self.show_quest_hud,
+            "theme": copy.deepcopy(self.theme_palette),
+            "snapshot": snap_dict,
+            "minimap_layout": minimap_layout,
+            "media": {
+                "room_img_url": room_img_url,
+                "room_img_fallback_url": room_img_fallback_url,
+                "dialogue_img_url": dialogue_img_url,
+                "present_npc_img_urls": npc_urls,
+            },
+            "capabilities": {
+                "llm_enabled": bool(self.game.config.get("use_llm_dialogue", False)),
+                "parser": type(self.parser).__name__,
+                "language": str(self.game.config.get("language", "de")),
+            },
+            "log_total": log_total,
+            "log_offset": log_offset,
+        }
+
+    def subscribe(self, listener_id: str, callback: ListenerCallback) -> None:
+        with self._listeners_lock:
+            self._listeners[listener_id] = callback
+
+    def unsubscribe(self, listener_id: str) -> None:
+        with self._listeners_lock:
+            self._listeners.pop(listener_id, None)
+
+    def _broadcast(self, event: dict[str, Any]) -> None:
+        with self._listeners_lock:
+            callbacks = list(self._listeners.values())
+        for callback in callbacks:
+            try:
+                callback(event)
+            except Exception as exc:  # noqa: BLE001 - isolate failing subscriber
+                logger.debug("Bridge subscriber error: %s", exc)
+
+
+class SessionManager:
+    """Thread-safe registry for active headless NarratrixSession instances."""
+
+    def __init__(
+        self,
+        *,
+        max_sessions: int = 32,
+        sys_config: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
+        self.max_sessions: int = max(1, int(max_sessions))
+        self.sys_config: dict[str, dict[str, Any]] = (
+            copy.deepcopy(sys_config) if sys_config is not None else load_system_config()
+        )
+        self._lock: threading.Lock = threading.Lock()
+        self._sessions: dict[str, NarratrixSession] = {}
+
+    def list_modules(self) -> dict[str, Any]:
+        """Return discovered Narratrix modules plus the configured default module."""
+        modules = StoryLoader.discover_modules()
+        items: list[dict[str, Any]] = []
+        for mod_id, cfg in modules.items():
+            items.append(
+                {
+                    "id": mod_id,
+                    "title": str(cfg.get("title") or mod_id),
+                    "description": str(cfg.get("description") or ""),
+                    "start_chapter": str(cfg.get("start_chapter") or ""),
+                    "ui_mode": str(cfg.get("ui_mode") or "classic"),
+                }
+            )
+        default_module = str(
+            self.sys_config.get("game", {}).get("default_module") or "deep_zero"
+        )
+        return {"default_module": default_module, "modules": items}
+
+    def list_saves(self) -> list[dict[str, Any]]:
+        """List available JSON savegames from disk."""
+        return SystemHandler.list_saves()
+
+    def create_session(
+        self,
+        target: str | None = None,
+        *,
+        parser_mode: str = "AUTO",
+        llm_enabled: bool | None = None,
+        llm_model: str | None = None,
+        ui_mode: str | None = None,
+        show_affordances: bool | None = None,
+        show_quest_hud: bool | None = None,
+    ) -> NarratrixSession:
+        """Create and register a new session, evicting the oldest idle session if full."""
+        chosen_target = target or str(
+            self.sys_config.get("game", {}).get("start_chapter")
+            or self.sys_config.get("game", {}).get("default_module")
+            or "deep_zero"
+        )
+        session_id = uuid.uuid4().hex[:12]
+        session = NarratrixSession(
+            session_id=session_id,
+            target=chosen_target,
+            parser_mode=parser_mode,
+            llm_enabled=llm_enabled,
+            llm_model=llm_model,
+            ui_mode=ui_mode,
+            show_affordances=show_affordances,
+            show_quest_hud=show_quest_hud,
+            sys_config=self.sys_config,
+        )
+        with self._lock:
+            while len(self._sessions) >= self.max_sessions:
+                oldest_id = min(
+                    self._sessions,
+                    key=lambda sid: self._sessions[sid].last_activity,
+                )
+                self._sessions.pop(oldest_id, None)
+            self._sessions[session_id] = session
+        return session
+
+    def get_session(self, session_id: str) -> NarratrixSession | None:
+        with self._lock:
+            return self._sessions.get(session_id)
+
+    def delete_session(self, session_id: str) -> bool:
+        with self._lock:
+            return self._sessions.pop(session_id, None) is not None
+
+    def list_sessions(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [
+                {
+                    "session_id": sid,
+                    "module_id": sess.module_id,
+                    "chapter": sess.chapter_source,
+                    "version": sess.version,
+                    "busy": sess.busy,
+                }
+                for sid, sess in self._sessions.items()
+            ]

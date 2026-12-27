@@ -185,16 +185,8 @@ def _parse_color(val: Any, default: ColorTuple) -> ColorTuple:
     return default
 
 
-def set_active_theme(custom: dict[str, Any] | str | None = None) -> dict[str, Any]:
-    """Lädt und aktiviert ein Theme (Preset-Name oder Custom-Dictionary)."""
-    global COLOR_BG, COLOR_PANEL_BG, COLOR_UI_BORDER, COLOR_TEXT, COLOR_TEXT_DIM
-    global COLOR_ACCENT, COLOR_ACCENT_DIM, COLOR_ALERT, COLOR_INPUT, COLOR_LOADING
-    global COLOR_USER_ECHO, COLOR_DIALOGUE_BORDER, COLOR_INFO, COLOR_SELECTION
-    global COLOR_GAME_OVER_BG, COLOR_GAME_OVER_TEXT
-    global FONT_SIZE_LOG, FONT_SIZE_HEADER, FONT_SIZE_GAME_OVER
-    global SCENE_HEIGHT_RATIO, INPUT_HEIGHT, PADDING, CURSOR_BLINK_SPEED
-    global SCROLL_SPEED_MOUSE, SCROLL_SPEED_KEY, ACTIVE_THEME
-
+def resolve_theme(custom: dict[str, Any] | str | None = None) -> dict[str, Any]:
+    """Resolve a theme preset name or override mapping without mutating module state."""
     base: dict[str, Any]
     if isinstance(custom, str):
         base = copy.deepcopy(THEME_PRESETS.get(custom, DEFAULT_THEME))
@@ -217,6 +209,43 @@ def set_active_theme(custom: dict[str, Any] | str | None = None) -> dict[str, An
     else:
         base = copy.deepcopy(DEFAULT_THEME)
 
+    return base
+
+
+def rgb_to_hex(color: ColorTuple) -> str:
+    """Convert an RGB tuple to a lowercase #rrggbb hex color string."""
+    r = _clamp_channel(int(color[0]))
+    g = _clamp_channel(int(color[1]))
+    b = _clamp_channel(int(color[2]))
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def theme_to_web_palette(custom: dict[str, Any] | str | None = None) -> dict[str, Any]:
+    """Return a JSON-serializable web palette dictionary without global side effects."""
+    resolved = resolve_theme(custom)
+    palette: dict[str, Any] = {
+        "name": str(resolved.get("name", "default")),
+        "font_size_log": int(resolved.get("font_size_log", DEFAULT_THEME["font_size_log"])),
+        "font_size_header": int(resolved.get("font_size_header", DEFAULT_THEME["font_size_header"])),
+        "font_size_game_over": int(resolved.get("font_size_game_over", DEFAULT_THEME["font_size_game_over"])),
+    }
+    for key, val in resolved.items():
+        if key.startswith("color_") and isinstance(val, (tuple, list)) and len(val) >= 3:
+            palette[key] = rgb_to_hex((int(val[0]), int(val[1]), int(val[2])))
+    return palette
+
+
+def set_active_theme(custom: dict[str, Any] | str | None = None) -> dict[str, Any]:
+    """Lädt und aktiviert ein Theme (Preset-Name oder Custom-Dictionary)."""
+    global COLOR_BG, COLOR_PANEL_BG, COLOR_UI_BORDER, COLOR_TEXT, COLOR_TEXT_DIM
+    global COLOR_ACCENT, COLOR_ACCENT_DIM, COLOR_ALERT, COLOR_INPUT, COLOR_LOADING
+    global COLOR_USER_ECHO, COLOR_DIALOGUE_BORDER, COLOR_INFO, COLOR_SELECTION
+    global COLOR_GAME_OVER_BG, COLOR_GAME_OVER_TEXT
+    global FONT_SIZE_LOG, FONT_SIZE_HEADER, FONT_SIZE_GAME_OVER
+    global SCENE_HEIGHT_RATIO, INPUT_HEIGHT, PADDING, CURSOR_BLINK_SPEED
+    global SCROLL_SPEED_MOUSE, SCROLL_SPEED_KEY, ACTIVE_THEME
+
+    base = resolve_theme(custom)
     ACTIVE_THEME = base
 
     COLOR_BG = base["color_bg"]
