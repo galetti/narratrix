@@ -756,6 +756,29 @@ python -m tools.validator --module deep_zero --export-chapters
 > [!WARNING]
 > Prefix episode-specific knowledge flags (e.g. `ep1_quest_started`, `ep2_quest_started`) so flags from Episode 1 do not accidentally satisfy conditions in Episode 2.
 
+### Inline Text Logic & Parameterized Snippets (`text_template` / `snippets`)
+Narratrix supports lightweight declarative inline templates across room descriptions (`desc`, `dark_desc`, `desc_variants`, `desc_addons`), object descriptions, NPC dialogue prose (`greeting`, `greetings`, `default`, topics), events/`narrative_trees` (`description`, `message`, `sound_msg`, `muffled_msg`), `message`/`game_over` effects, and clock threshold/completion messages.
+
+> [!IMPORTANT]
+> Templates are strictly declarative (`engine/text_template.py`). Arbitrary Python directives such as `@py:`, `@endpy`, `@python`, `@exec`, or `@eval` are rejected at load/validation time.
+
+- **Conditional blocks (`@if` / `@elif` / `@else` / `@endif`):**
+  - Inline: `"@if weather:rain: Es regnet.@elif dark: Stockdunkel.@else: Alles ruhig.@endif"`
+  - Multi-line (standalone directive lines consume their own trailing newline):
+    ```text
+    Vorwort.
+    @if knows:seen_ledger and not dark:
+    Du erkennst die Handschrift sofort.
+    @else:
+    Ohne Hinweise sagt dir der Raum wenig.
+    @endif
+    ```
+  - **Supported declarative predicates** (combinable via `and`, `or`, `not` / `!`, parentheses `(...)`):
+    `knows:<fact>`, `has:<item>`, `trait:<trait>`, `dark` / `dark:<room>`, `weather:<val>`, `location:<room>` (`in:<room>`), `room_state:<state>` / `room_state:<room>.<state>`, `item_at:<item>@<loc>`, `obj:<id>.<is_open|is_locked|lit|state> [==|!= val]`, `npc_state:<npc>.<state>`, `npc_at:<npc>@<room>`, `npc_here:<npc>`, `quest:<id>.<status|stage>`, `tree:<id>.<node>` / `tree:<id>.status == <val>`, `event:<id>`, `phase:<morning|afternoon|evening|night|day|dark>`, `hidden`, `stability <op> <num>`, `gravity[:room] <op> <num>`, `resource:<item> [<op> <num>]`, `rel:<src>[->tgt].<trust|suspicion|attitude|tag:<tag>> ...`, `clock:<id> <op> <num>` / `clock:<id>.<active|completed|ratio>`, `param:<name> [==|!= val]`.
+- **Expressions (`{expr}`):** `{time}`, `{turn}`, `{weather}`, `{room}`, `{room_name}`, `{stability}`, `{npc}`, `{npc_name:<id>}`, `{obj:<id>}`, `{obj_name:<id>}`, `{item:<id>}`, `{room:<id>}`, `{resource:<id>}`, `{rel:<src>[->tgt].<trust|suspicion|attitude>}`, `{clock:<id>[.max|.ratio]}`, `{snippet:<name>(k="v")}` (plus bare `{object_id}`/`{room_id}` placeholders in room texts).
+- **Glue (`<>`):** Joins adjacent lines across whitespace/newlines while keeping a single space when written next to `<>` on the non-newline side (e.g., `"Satz 1. <>\nSatz 2."` -> `"Satz 1. Satz 2."`, `"Wort<>\nende"` -> `"Wortende"`).
+- **Reusable `snippets` (Common + Chapter merge):** Define `snippets` in `common/config.py` or chapter configs as plain strings or `{"text": "...", "defaults": {"tone": "neutral"}}`, invoke with `@include name(tone="ruhig")` or `{snippet:name(tone="ruhig")}`, and let `validate_game_config()` catch syntax errors, unknown predicates, missing snippets, or include cycles automatically.
+
 ---
 
 ## 9. Validation, Tools & Testing Checklist

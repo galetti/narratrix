@@ -609,6 +609,11 @@ class InventoryTableData(TypedDict):
     text: str
 
 
+class SnippetData(TypedDict, total=False):
+    text: str
+    defaults: dict[str, str]
+
+
 class _LogEntryBase(TypedDict):
     type: str
     text: str
@@ -717,6 +722,7 @@ class GameConfigData(TypedDict, total=False):
     common_event_ids: list[str]
     quests: dict[str, QuestDefinitionData]
     narrative_trees: dict[str, NarrativeTreeData]
+    snippets: dict[str, str | SnippetData]
     links: list[dict[str, str]]
     language: str
     show_knowledge_notifications: bool
@@ -2832,5 +2838,144 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             "passive_effects",
             require_id=True,
         )
+
+    from engine.text_template import (
+        TemplateSyntaxError,
+        validate_snippet_registry,
+        validate_text_template,
+    )
+
+    raw_snippets = config.get("snippets")
+    snippets_map: dict[str, Any] = {}
+    if raw_snippets is not None:
+        _require(isinstance(raw_snippets, dict), "'snippets' muss ein Dict sein.")
+        snippets_map = raw_snippets
+        try:
+            validate_snippet_registry(
+                snippets_map,
+                condition_validator=lambda cond, c_ctx: _validate_condition(
+                    cond, c_ctx, refs=cond_refs
+                ),
+            )
+        except TemplateSyntaxError as exc:
+            raise ConfigurationError(str(exc)) from exc
+
+    def _check_template(text_val: Any, tmpl_ctx: str) -> None:
+        if not isinstance(text_val, str) or (
+            "@" not in text_val and "{" not in text_val and "<>" not in text_val
+        ):
+            return
+        try:
+            validate_text_template(
+                text_val,
+                snippets=snippets_map,
+                context=tmpl_ctx,
+                condition_validator=lambda cond, c_ctx: _validate_condition(
+                    cond, c_ctx, refs=cond_refs
+                ),
+            )
+        except TemplateSyntaxError as exc:
+            raise ConfigurationError(f"{tmpl_ctx}: {exc}") from exc
+
+    def _check_effect_templates(eff_data: Any, eff_ctx: str) -> None:
+        if not eff_data:
+            return
+        eff_list = eff_data if isinstance(eff_data, list) else [eff_data]
+        for e_idx, eff in enumerate(eff_list):
+            if not isinstance(eff, dict):
+                continue
+            if eff.get("type") == "message":
+                _check_template(
+                    eff.get("message") or eff.get("text"),
+                    f"{eff_ctx}.effect[{e_idx}].message",
+                )
+            elif eff.get("type") == "game_over":
+                _check_template(
+                    eff.get("reason"),
+                    f"{eff_ctx}.effect[{e_idx}].reason",
+                )
+
+    for room_id, room in rooms.items():
+        _check_template(room.get("desc"), f"Raum '{room_id}'.desc")
+        _check_template(room.get("dark_desc"), f"Raum '{room_id}'.dark_desc")
+        for field_name in ("desc_variants", "desc_addons"):
+            for idx, entry in enumerate(room.get(field_name, [])):
+                if isinstance(entry, dict):
+                    _check_template(
+                        entry.get("text"), f"Raum '{room_id}'.{field_name}[{idx}]"
+                    )
+
+    for object_id, obj in objects.items():
+        _check_template(obj.get("desc"), f"Objekt '{object_id}'.desc")
+        _check_template(obj.get("open_desc"), f"Objekt '{object_id}'.open_desc")
+        for field_name in ("desc_variants", "desc_addons"):
+            for idx, entry in enumerate(obj.get(field_name, [])):
+                if isinstance(entry, dict):
+                    _check_template(
+                        entry.get("text"), f"Objekt '{object_id}'.{field_name}[{idx}]"
+                    )
+
+    for npc in npcs:
+        npc_dlg_dbs: list[tuple[str, dict[str, Any]]] = []
+        raw_dlg = npc.get("dialogue")
+        if isinstance(raw_dlg, dict):
+            for st_name, st_db in raw_dlg.items():
+                if isinstance(st_db, dict):
+                    npc_dlg_dbs.append((f"NPC '{npc['id']}'.dialogue['{st_name}']", st_db))
+        states_map = npc.get("states")
+        if isinstance(states_map, dict):
+            for st_name, st_def in states_map.items():
+                if isinstance(st_def, dict) and isinstance(st_def.get("dialogue"), dict):
+                    npc_dlg_dbs.append(
+                        (f"NPC '{npc['id']}'.states['{st_name}'].dialogue", st_def["dialogue"])
+                    )
+        for d_ctx, d_db in npc_dlg_dbs:
+            for key, entry in d_db.items():
+                if key == "greetings" and isinstance(entry, list):
+                    for g_idx, g_entry in enumerate(entry):
+                        if isinstance(g_entry, dict):
+                            _check_template(
+                                g_entry.get("text"), f"{d_ctx}.greetings[{g_idx}]"
+                            )
+                elif isinstance(entry, str):
+                    _check_template(entry, f"{d_ctx}.{key}")
+                elif isinstance(entry, dict):
+                    _check_template(entry.get("text"), f"{d_ctx}.{key}.text")
+                    _check_effect_templates(
+                        entry.get("effects", entry.get("effect")), f"{d_ctx}.{key}"
+                    )
+
+    for ev in events:
+        ev_ctx = f"Event '{ev.get('id', '?')}'"
+        for msg_k in ("description", "message", "sound_msg", "muffled_msg"):
+            _check_template(ev.get(msg_k), f"{ev_ctx}.{msg_k}")
+        _check_effect_templates(ev.get("effects"), ev_ctx)
+        _check_effect_templates(ev.get("listen_effects"), f"{ev_ctx}.listen_effects")
+
+    for tree_id, tree_def in raw_trees.items():
+        for node_id, node_def in tree_def.get("nodes", {}).items():
+            on_enter = node_def.get("on_enter")
+            if isinstance(on_enter, dict):
+                n_ctx = f"Tree '{tree_id}.{node_id}'.on_enter"
+                for msg_k in ("description", "message", "sound_msg", "muffled_msg"):
+                    _check_template(on_enter.get(msg_k), f"{n_ctx}.{msg_k}")
+                _check_effect_templates(on_enter.get("effects"), n_ctx)
+            for b_idx, branch in enumerate(node_def.get("branches", [])):
+                b_ctx = f"Tree '{tree_id}.{node_id}' Branch #{b_idx}"
+                for msg_k in ("description", "message", "sound_msg", "muffled_msg"):
+                    _check_template(branch.get(msg_k), f"{b_ctx}.{msg_k}")
+                _check_effect_templates(branch.get("effects"), b_ctx)
+
+    for clock_id, clock_def in raw_clocks.items():
+        c_ctx = f"Clock '{clock_id}'"
+        _check_template(clock_def.get("complete_message"), f"{c_ctx}.complete_message")
+        for t_idx, t_entry in enumerate(clock_def.get("on_threshold") or []):
+            if isinstance(t_entry, dict):
+                _check_template(t_entry.get("message"), f"{c_ctx}.on_threshold[{t_idx}].message")
+                _check_effect_templates(
+                    t_entry.get("effects", t_entry.get("effect")),
+                    f"{c_ctx}.on_threshold[{t_idx}]",
+                )
+        _check_effect_templates(clock_def.get("on_complete"), f"{c_ctx}.on_complete")
 
     return config

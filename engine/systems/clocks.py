@@ -100,7 +100,7 @@ class ClockManager:
                 msg = entry.get("message")
                 if isinstance(msg, str) and msg:
                     log_type = str(entry.get("log_type", "event"))
-                    self.game.log(log_type, msg)
+                    self.game.log(log_type, self.game.render_text(msg))
                 effects = entry.get("effects", entry.get("effect"))
                 if effects:
                     self.game.effects.process(effects)
@@ -110,7 +110,7 @@ class ClockManager:
                 state["completed"] = True
                 comp_msg = clock_def.get("complete_message")
                 if isinstance(comp_msg, str) and comp_msg:
-                    self.game.log("alarm", comp_msg)
+                    self.game.log("alarm", self.game.render_text(comp_msg))
                 on_complete = clock_def.get("on_complete")
                 if on_complete:
                     self.game.effects.process(on_complete)

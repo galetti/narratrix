@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import re
 import sys
 from typing import Any
 
@@ -19,6 +18,7 @@ from engine.analysis import (
 )
 from engine.schema import ConfigurationError, validate_game_config
 from engine.story_loader import StoryLoader
+from engine.text_template import extract_bare_room_placeholders
 
 DEFAULT_CHAPTER: str = "data.modules.deep_zero.chapters.ep1_deep_zero.config"
 
@@ -64,7 +64,7 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
                 if isinstance(entry, dict) and isinstance(entry.get("text"), str):
                     texts_to_check.append(entry["text"])
         for text_block in texts_to_check:
-            for placeholder in re.findall(r"\{(\w+)\}", text_block):
+            for placeholder in extract_bare_room_placeholders(text_block):
                 if placeholder not in valid_placeholders:
                     print(
                         f"❌ DATENFEHLER: Raum '{room_id}': Unbekannter Platzhalter '{{{placeholder}}}'."

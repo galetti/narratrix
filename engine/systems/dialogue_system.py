@@ -341,10 +341,12 @@ class DialogueSystem:
                 or self._entry_has_untriggered_effects(entry)
             ):
                 continue
-            txt = entry_text(entry)
+            txt = self.game.render_text(entry_text(entry), context_npc=npc)
             if txt and txt not in facts:
                 facts.append(txt)
-        default_fact = entry_text(dialogue_db.get("default"))
+        default_fact = self.game.render_text(
+            entry_text(dialogue_db.get("default")), context_npc=npc
+        )
         if default_fact:
             facts.append(default_fact)
         return facts
@@ -505,7 +507,12 @@ class DialogueSystem:
     ) -> None:
         with self.game.lock:
             is_auto_reply = response_entry == "LLM_AUTO_REPLY"
-            core_text: Any = "" if is_auto_reply else entry_text(response_entry)
+            raw_core: Any = "" if is_auto_reply else entry_text(response_entry)
+            core_text: Any = (
+                ""
+                if is_auto_reply
+                else self.game.render_text(str(raw_core), context_npc=npc)
+            )
             final_text = str(core_text)
             npc_name = str(npc.get(ATTR_NAME, ""))
             use_llm = (
@@ -588,7 +595,9 @@ class DialogueSystem:
                 dialogue_db = self._get_dialogue_db(npc, current_state)
                 default_reply = dialogue_db.get('default')
                 if default_reply:
-                    final_text = entry_text(default_reply)
+                    final_text = self.game.render_text(
+                        entry_text(default_reply), context_npc=npc
+                    )
                 else:
                     self.game.log('character', Texts.DIALOGUE_CONFUSED.format(npc=npc[ATTR_NAME]))
                     return

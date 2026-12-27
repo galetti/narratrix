@@ -288,7 +288,10 @@ class EffectProcessor:
             return
 
         if effect_type == "game_over":
-            reason = effect.get("reason", Texts.GAME_OVER_DEFAULT)
+            reason = self.game.render_text(
+                str(effect.get("reason", Texts.GAME_OVER_DEFAULT)),
+                context_npc=context_npc,
+            )
             self.game.log("alarm", reason)
             self.game.game_over = True
             if self.game.dialogue_active:
@@ -307,7 +310,10 @@ class EffectProcessor:
             message = effect.get("message") or effect.get("text")
             if not message:
                 raise EffectProcessingError("message benötigt Text.")
-            self.game.log(effect.get("log_type", "info"), message)
+            self.game.log(
+                effect.get("log_type", "info"),
+                self.game.render_text(str(message), context_npc=context_npc),
+            )
             return
 
         if effect_type == "quest_start":

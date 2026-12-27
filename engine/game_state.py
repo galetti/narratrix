@@ -56,6 +56,7 @@ from engine.systems.pathfinder import Pathfinder
 from engine.systems.quest_manager import QuestManager
 from engine.systems.relationships import RelationshipManager
 from engine.strings import Texts
+from engine.text_template import render_text_template
 
 
 logger = logging.getLogger(__name__)
@@ -699,30 +700,24 @@ class GameState:
             if room_id in self.rooms:
                 self.rooms[room_id]["visited"] = True
 
-    def _substitute_room_placeholders(self, text: str) -> str:
-        def replace_match(match: re.Match[str]) -> str:
-            key = match.group(1)
-            obj = self.objects.get(key)
-            if obj:
-                display = obj[ATTR_NAME]
-                if obj.get("state") == STATE_SABOTAGED:
-                    display += Texts.STATE_TAG_SABOTAGED
-                elif obj.get("state") == STATE_BROKEN:
-                    display += Texts.STATE_TAG_BROKEN
-                elif obj.get("type") == "container" and not obj.get("hide_container_tag"):
-                    if obj.get("is_open"):
-                        display += Texts.STATE_TAG_OPEN
-                    else:
-                        display += (
-                            Texts.STATE_TAG_LOCKED
-                            if obj.get("is_locked")
-                            else Texts.STATE_TAG_CLOSED
-                        )
-                return display
-            target_room = self.rooms.get(key)
-            return target_room[ATTR_NAME] if target_room else f"ERROR:{key}"
+    def render_text(
+        self,
+        text: str,
+        *,
+        context_npc: NPCData | None = None,
+        allow_room_placeholders: bool = False,
+    ) -> str:
+        """Render declarative inline directives, {expr} interpolations, snippets, and <> glue."""
+        with self.lock:
+            return render_text_template(
+                self,
+                text,
+                context_npc=context_npc,
+                allow_room_placeholders=allow_room_placeholders,
+            )
 
-        return re.sub(r"\{(\w+)\}", replace_match, text)
+    def _substitute_room_placeholders(self, text: str) -> str:
+        return self.render_text(text, allow_room_placeholders=True)
 
     def _select_variant_text(
         self, variants: Any, default_text: str
@@ -988,14 +983,15 @@ class GameState:
                 and obj.get("is_open")
                 and obj.get("open_desc")
             ):
-                base_desc = str(obj["open_desc"])
+                base_raw = str(obj["open_desc"])
             else:
-                base_desc = self._select_variant_text(
+                base_raw = self._select_variant_text(
                     obj.get("desc_variants"), str(obj.get(ATTR_DESC, Texts.LOOK_DEFAULT))
                 )
+            base_desc = self.render_text(base_raw)
             addons = self._collect_addon_texts(obj.get("desc_addons"))
             if addons:
-                addon_block = " ".join(addons)
+                addon_block = " ".join(self.render_text(a) for a in addons)
                 return f"{base_desc} {addon_block}".strip() if base_desc else addon_block
             return base_desc
 

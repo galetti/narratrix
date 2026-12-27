@@ -443,7 +443,7 @@ class EventManager:
         if "description" in payload and (not origin or origin == self.game.location):
             if payload.get("title"):
                 self.game.log("event", payload["title"])
-            self.game.log("story", payload["description"])
+            self.game.log("story", self.game.render_text(str(payload["description"])))
 
         if "sound_msg" in payload:
             source_volume = max(0.0, float(payload.get("volume", 1.0)))
@@ -468,10 +468,12 @@ class EventManager:
                         heard_volume < 0.3
                         or (bool(payload.get("listen_effects")) and origin != self.game.location)
                     )
-                    msg = (
-                        payload["muffled_msg"]
-                        if use_muffled
-                        else payload["sound_msg"]
+                    msg = self.game.render_text(
+                        str(
+                            payload["muffled_msg"]
+                            if use_muffled
+                            else payload["sound_msg"]
+                        )
                     )
                     self.game.log(
                         "event",
@@ -480,10 +482,10 @@ class EventManager:
                         ),
                     )
             elif origin == self.game.location and "description" not in payload:
-                self.game.log("event", payload["sound_msg"])
+                self.game.log("event", self.game.render_text(str(payload["sound_msg"])))
 
         if "message" in payload:
-            self.game.log("info", payload["message"])
+            self.game.log("info", self.game.render_text(str(payload["message"])))
         if "quest_start" in payload:
             self.game.quests.start_quest(payload["quest_start"])
         if "quest_update" in payload:
