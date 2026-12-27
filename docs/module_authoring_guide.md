@@ -538,6 +538,7 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"npcs_together"` | `npcs: list[str]` | All listed NPCs are currently in the same valid room. |
 | `"rel_value"` | `source` (or `npc`), optional `target` (default `"player"`), and any of `metric` (`"trust"`/`"suspicion"`) + `value`/`op`, `attitude`, `attitudes: list[str]`, `tag: str` | Evaluates the `RelationshipManager` record between `source` and `target`. |
 | `"clock_state"` | `clock` (or `id`), and at least one of `value` + `op`, `ratio` (`0.0..1.0`) + `op`, `completed: bool`, `active: bool` | Evaluates the progression clock state (`current`, normalized `ratio`, `completed`, `active`). |
+| `"has_trait"` | `trait: str` (or `value: str`) | True if any carried intact item's or active global `passive_effects` entry exposes `trait`. |
 | `"all"` / `"any"` | `conditions: list[ConditionSpec]` | Recursive `AND` / `OR` tree. |
 | `"complex"` | `conditions: list[ConditionSpec]`, `operator: "AND" \| "OR"` | Recursive boolean group. |
 
@@ -628,6 +629,26 @@ Rooms, objects, and NPCs can inherit defaults from built-in presets or module/ch
 - **Built-in Object Archetypes:** `oil_lantern`, `flashlight`, `glass_window`, `wooden_door`, `heavy_door`, `porthole`, `locked_cabinet`, `open_surface`, `hiding_spot`, `listening_tool`, `scale`, `readable_note`.
 - **Built-in Room & NPC Archetypes:** `outdoor_room`, `dark_interior`, `zero_g_room`, `routine_npc`, `guard_npc`, `remote_ai`.
 - **Custom Presets & Templates:** Define `"archetypes": {"objects": {...}, "rooms": {...}, "npcs": {...}}` in `COMMON_CONFIG` or `CHAPTER_CONFIG` (chapter overrides common), or mark any local entry with `"template": True` to use it as a reusable prototype without spawning it at runtime. Nested dicts (e.g. `orders`) merge recursively; `"extends"` and `"template"` are stripped after expansion.
+
+### Passive Traits & Status Effects (`passive_effects`)
+Carried non-broken/non-sabotaged items and top-level `config["passive_effects"]` (merged by `id` across common/chapter layers) can declare continuous passive modifiers evaluated live by `PassiveEffectSystem`:
+
+```python
+"passive_effects": [
+    {
+        "trait": "smells_of_kerosene",          # checkable via {"type": "has_trait", "trait": "..."}
+        "condition": {"type": "room_dark", "not": True},  # optional gate
+        "require_lit": False,                   # True requires item to be actively lit
+        "noise_multiplier": 0.5,                # scales player-room AISystem.notify_noise volume (0..3)
+        "acoustic_boost": 0.45,                 # passive AcousticsSystem listening boost (0..1)
+        "stability_damage_multiplier": 0.5,     # scales positive damage_stability amounts (0..3)
+        "provides_light": False,                # illuminates current room without regular fuel drain
+        "disguise_as": "a harbor sailor",       # exposed to local NPCs in LLM grounding
+        "scent": "sharp lamp kerosene",         # exposed in LLM grounding
+        "llm_note": "Scent clings to coat.",    # custom English note for LLM grounding
+    }
+]
+```
 
 ---
 

@@ -430,6 +430,9 @@ class EventManager:
             result = self.game.relationships.evaluate_condition(condition)
         elif condition_type == "clock_state":
             result = self.game.clocks.evaluate_condition(condition)
+        elif condition_type == "has_trait":
+            trait_val = condition.get("trait") or condition.get("value")
+            result = isinstance(trait_val, str) and self.game.passive_effects.has_trait(trait_val)
         else:
             return False
 

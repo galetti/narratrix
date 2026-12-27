@@ -49,6 +49,7 @@ class ConditionDict(TypedDict, total=False):
     completed: bool
     active: bool
     ratio: float
+    trait: str
     source: str
     metric: str
     attitude: str
@@ -155,6 +156,7 @@ class RoomData(TypedDict, total=False):
     on_owner_caught: EffectData | list[EffectData]
     on_witness_caught: EffectData | list[EffectData]
     allow_when_observed_if: ConditionSpec
+    passive_effects: list[PassiveEffectData]
     extends: str | list[str]
     template: bool
     _editor: EditorPositionData
@@ -163,6 +165,20 @@ class RoomData(TypedDict, total=False):
 class ObjectBehaviorData(TypedDict, total=False):
     type: str
     chance: float
+
+
+class PassiveEffectData(TypedDict, total=False):
+    id: str
+    trait: str
+    condition: ConditionSpec
+    require_lit: bool
+    noise_multiplier: float
+    acoustic_boost: float
+    stability_damage_multiplier: float
+    disguise_as: str
+    scent: str
+    llm_note: str
+    provides_light: bool
 
 
 class ObjectData(TypedDict, total=False):
@@ -260,6 +276,7 @@ class ObjectData(TypedDict, total=False):
     on_owner_caught: EffectData | list[EffectData]
     on_witness_caught: EffectData | list[EffectData]
     allow_when_observed_if: ConditionSpec
+    passive_effects: list[PassiveEffectData]
     extends: str | list[str]
     template: bool
     _orig_desc: str
@@ -691,6 +708,7 @@ class GameConfigData(TypedDict, total=False):
     npcs: list[NPCData]
     relationships: list[RelationshipData]
     clocks: dict[str, ClockDefinitionData]
+    passive_effects: list[PassiveEffectData]
     exclude_npcs: list[str]
     combinations: list[RecipeData]
     narrative_matrix: list[EventData]
@@ -741,6 +759,7 @@ SUPPORTED_CONDITIONS: set[str] = {
     "npcs_together",
     "rel_value",
     "clock_state",
+    "has_trait",
     "all",
     "any",
     "complex",
@@ -1357,6 +1376,12 @@ def _validate_condition(
                     isinstance(condition.get(bool_k), bool),
                     f"{context}: Bedingung 'clock_state.{bool_k}' muss ein Boolean sein.",
                 )
+    elif condition_type == "has_trait":
+        trait_val = condition.get("trait") or condition.get("value")
+        _require(
+            isinstance(trait_val, str) and bool(trait_val.strip()),
+            f"{context}: Bedingung 'has_trait' benötigt nicht-leeres 'trait' oder 'value'.",
+        )
 
 
 def _validate_effect(
@@ -2728,5 +2753,84 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             for e_idx, eff in enumerate(comp_list):
                 _validate_effect(eff, f"{c_ctx}.on_complete #{e_idx}", room_ids=room_ids)
                 validate_effect_references(eff, f"{c_ctx}.on_complete #{e_idx}", has_context_npc=False)
+
+    def _validate_passive_effect_list(
+        entries: Any, ctx: str, *, require_id: bool
+    ) -> None:
+        _require(isinstance(entries, list), f"{ctx}: passive_effects muss eine Liste sein.")
+        seen_ids: set[str] = set()
+        modifier_keys = (
+            "trait",
+            "noise_multiplier",
+            "acoustic_boost",
+            "stability_damage_multiplier",
+            "disguise_as",
+            "scent",
+            "llm_note",
+            "provides_light",
+        )
+        for p_idx, p_entry in enumerate(entries):
+            p_ctx = f"{ctx}[{p_idx}]"
+            _require(isinstance(p_entry, dict), f"{p_ctx}: Eintrag muss ein Dict sein.")
+            pe_id = p_entry.get("id")
+            if require_id or ("id" in p_entry and pe_id is not None):
+                _require(
+                    isinstance(pe_id, str) and bool(pe_id.strip()),
+                    f"{p_ctx}: 'id' muss ein nicht-leerer String sein.",
+                )
+                if require_id:
+                    _require(pe_id not in seen_ids, f"{p_ctx}: Doppelte PassiveEffect-ID '{pe_id}'.")
+                    seen_ids.add(pe_id)
+            _require(
+                any(k in p_entry and p_entry.get(k) is not None for k in modifier_keys),
+                f"{p_ctx}: Benötigt mindestens ein Trait- oder Modifikator-Feld.",
+            )
+            for str_k in ("trait", "disguise_as", "scent", "llm_note"):
+                if str_k in p_entry and p_entry.get(str_k) is not None:
+                    val_s = p_entry.get(str_k)
+                    _require(
+                        isinstance(val_s, str) and bool(val_s.strip()),
+                        f"{p_ctx}: '{str_k}' muss ein nicht-leerer String sein.",
+                    )
+            for bool_k in ("require_lit", "provides_light"):
+                if bool_k in p_entry:
+                    _require(
+                        isinstance(p_entry.get(bool_k), bool),
+                        f"{p_ctx}: '{bool_k}' muss ein Boolean sein.",
+                    )
+            for nonneg_k in ("noise_multiplier", "stability_damage_multiplier"):
+                if nonneg_k in p_entry and p_entry.get(nonneg_k) is not None:
+                    num_v = p_entry.get(nonneg_k)
+                    _require(
+                        isinstance(num_v, (int, float))
+                        and not isinstance(num_v, bool)
+                        and float(num_v) >= 0.0,
+                        f"{p_ctx}: '{nonneg_k}' muss eine Zahl >= 0 sein.",
+                    )
+            if "acoustic_boost" in p_entry and p_entry.get("acoustic_boost") is not None:
+                ab = p_entry.get("acoustic_boost")
+                _require(
+                    isinstance(ab, (int, float))
+                    and not isinstance(ab, bool)
+                    and 0.0 <= float(ab) <= 1.0,
+                    f"{p_ctx}: 'acoustic_boost' muss zwischen 0.0 und 1.0 liegen.",
+                )
+            if "condition" in p_entry and p_entry.get("condition") is not None:
+                _validate_condition(p_entry["condition"], p_ctx, refs=cond_refs)
+
+    for object_id, obj in objects.items():
+        if "passive_effects" in obj and obj["passive_effects"] is not None:
+            _validate_passive_effect_list(
+                obj["passive_effects"],
+                f"Objekt '{object_id}'.passive_effects",
+                require_id=False,
+            )
+
+    if "passive_effects" in config and config["passive_effects"] is not None:
+        _validate_passive_effect_list(
+            config["passive_effects"],
+            "passive_effects",
+            require_id=True,
+        )
 
     return config

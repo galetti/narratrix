@@ -389,6 +389,11 @@ def build_world_context(
         if rel_lines:
             lines.append("Relationships:")
             lines.extend(f"- {entry}" for entry in rel_lines[:MAX_LIST_ENTRIES])
+    if room_id == game.location and not player_hidden and hasattr(game, "passive_effects"):
+        trait_lines = game.passive_effects.format_for_llm()
+        if trait_lines:
+            lines.append("Observable player traits:")
+            lines.extend(f"- {entry}" for entry in trait_lines[:MAX_LIST_ENTRIES])
     base_facts = [
         _clip(str(fact), MAX_FACT_CHARS)
         for fact in (npc.get("knowledge") or [])

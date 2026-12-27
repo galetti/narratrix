@@ -51,6 +51,7 @@ from engine.systems.effect_processor import EffectProcessingError, EffectProcess
 from engine.systems.narrative_tree import NarrativeTreeManager
 from engine.systems.event_manager import EventManager
 from engine.systems.object_behavior import ObjectBehaviorSystem
+from engine.systems.passive_effects import PassiveEffectSystem
 from engine.systems.pathfinder import Pathfinder
 from engine.systems.quest_manager import QuestManager
 from engine.systems.relationships import RelationshipManager
@@ -146,6 +147,7 @@ class GameState:
             config.get("clocks", {}),
             transfer_clocks=transfer_state.get("clocks") if transfer_state else None,
         )
+        self.passive_effects: PassiveEffectSystem = PassiveEffectSystem(self)
 
         if not self.silent:
             intro = config.get("meta", {}).get("intro")
@@ -867,6 +869,8 @@ class GameState:
             if not self.is_room_naturally_dark(rid):
                 return False
             if self.get_active_light_sources(rid):
+                return False
+            if rid == self.location and hasattr(self, "passive_effects") and self.passive_effects.provides_light():
                 return False
             if not hasattr(self, "connections"):
                 return True

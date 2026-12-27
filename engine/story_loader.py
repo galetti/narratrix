@@ -32,6 +32,7 @@ def _empty_common_config() -> dict[str, Any]:
         "events": [],
         "combinations": [],
         "relationships": [],
+        "passive_effects": [],
         "clocks": {},
         "quests": {},
         "narrative_trees": {},
@@ -231,6 +232,10 @@ class StoryLoader:
                 common_data.get("relationships", []),
                 chapter_data.get("relationships", []),
             )
+            passive_effects = StoryLoader._merge_by_id(
+                common_data.get("passive_effects", []),
+                chapter_data.get("passive_effects", []),
+            )
             excluded_npc_ids = {
                 str(nid)
                 for nid in list(common_data.get("exclude_npcs", []))
@@ -343,6 +348,7 @@ class StoryLoader:
                 "common_event_ids": common_event_ids,
                 "npcs": npcs,
                 "relationships": relationships,
+                "passive_effects": passive_effects,
                 "clocks": clocks,
                 "quests": quests,
                 "narrative_trees": narrative_trees,

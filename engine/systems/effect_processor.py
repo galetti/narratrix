@@ -250,6 +250,8 @@ class EffectProcessor:
                     "damage_stability benötigt einen numerischen Wert 'value'."
                 )
             amount = float(raw_amount)
+            if amount > 0 and hasattr(self.game, "passive_effects"):
+                amount *= self.game.passive_effects.get_stability_damage_multiplier()
             self.game.stability -= amount
             if amount > 0:
                 show_stab = bool(self.game.config.get("settings", {}).get("show_stability", True))

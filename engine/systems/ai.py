@@ -630,6 +630,8 @@ class AISystem:
     
     def notify_noise(self, origin_id: str, volume: float) -> None:
         source_volume = max(0.0, float(volume))
+        if origin_id == self.game.location and hasattr(self.game, "passive_effects"):
+            source_volume *= self.game.passive_effects.get_noise_multiplier()
         if hasattr(self.game, "clocks"):
             self.game.clocks.on_noise(origin_id, source_volume)
         for npc in self.game.npcs:

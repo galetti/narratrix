@@ -116,6 +116,8 @@ class AcousticsSystem:
             _, root_loc, blocked = _root_entity_and_location(self.game, obj)
             if root_loc == LOC_INVENTORY and not blocked:
                 best = boost
+        if hasattr(self.game, "passive_effects"):
+            best = max(best, self.game.passive_effects.get_acoustic_boost())
         return best
 
     def _max_transmission(

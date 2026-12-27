@@ -784,6 +784,13 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "location": "kitchen_cupboard",
         "type": TYPE_ITEM,
         "weight": 0.8,
+        "passive_effects": [
+            {
+                "trait": "smells_of_kerosene",
+                "scent": "sharp lamp kerosene",
+                "llm_note": "A sharp scent of lamp kerosene clings to the player.",
+            }
+        ],
         "desc": "Eine halb volle Blechkanne mit klarem Lampenpetroleum zum Nachfüllen der Sturmlaterne.",
     },
     "listening_glass": {
@@ -1005,6 +1012,12 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_ITEM,
         "weight": 0.25,
         "on_examine": [{"type": "learn", "fact": "ep1_clue_drugged_tea"}],
+        "passive_effects": [
+            {
+                "trait": "smells_of_camphor",
+                "scent": "bitter camphor and ammonia",
+            }
+        ],
         "desc": "Eine halb geleerte Porzellantasse. Am Rand haftet ein stechender Geruch nach Kampfer und Ammoniak.",
     },
     "marie_aquarium": {
