@@ -32,6 +32,7 @@ def load_system_config(config_path: Path | None = None) -> dict[str, dict[str, A
             "parser_mode": "SPACY",
             "show_knowledge_notifications": False,
             "show_quest_hud": False,
+            "show_affordances": True,
             "ui_mode": "classic",
             "llm_enabled": False,
             "llm_url": "http://127.0.0.1:11434/v1/chat/completions",

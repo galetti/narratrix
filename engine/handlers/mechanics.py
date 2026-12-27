@@ -118,14 +118,22 @@ class MechanicsHandler:
                     break
                 ancestor = game.objects[parent_id]
 
-            old_scales = CommonHandler.get_scale_ancestors(game, item.get("location"))
+            old_loc = item.get("location")
+            old_scales = CommonHandler.get_scale_ancestors(game, old_loc)
             item["location"] = target[ATTR_ID]
             item["level"] = target.get("level", 0)
+            game.invalidate_container_weight(old_loc)
+            game.invalidate_container_weight(target[ATTR_ID])
             game.log(
                 "success",
                 Texts.PUT_SUCCESS.format(item=item[ATTR_NAME], target=target[ATTR_NAME]),
             )
             new_scales = CommonHandler.get_scale_ancestors(game, target[ATTR_ID])
+            if any(
+                CommonHandler.is_scale_operational(s) and not CommonHandler.is_zero_gravity(game, s)
+                for s in new_scales
+            ):
+                game.record_item_used(item, "scale")
             CommonHandler.log_scale_updates(game, old_scales + new_scales)
             game.tick(1)
         except ResolutionError as exc:
@@ -312,6 +320,7 @@ class MechanicsHandler:
                     return
                 was_dark = game.is_room_dark(game.location)
                 target["lit"] = True
+                game.record_item_used(target, "turn_on")
                 game.log("success", Texts.LIGHT_TURNED_ON.format(target=target[ATTR_NAME]))
                 if target.get("on_turn_on"):
                     game.effects.process(target["on_turn_on"])
@@ -346,6 +355,7 @@ class MechanicsHandler:
                     return
                 was_dark = game.is_room_dark(game.location)
                 target["state"] = "on"
+                game.record_item_used(target, "turn_on")
                 game.log("success", Texts.SWITCH_TURNED_ON.format(target=target[ATTR_NAME]))
                 if target.get("on_turn_on"):
                     game.effects.process(target["on_turn_on"])
@@ -513,6 +523,7 @@ class MechanicsHandler:
             on_play = target.get("on_play")
             if on_play:
                 game.effects.process(on_play)
+            game.record_item_used(target, "play")
             game.tick(1)
         except ResolutionError as exc:
             game.log("error", str(exc))
@@ -558,6 +569,7 @@ class MechanicsHandler:
                 if not key or not CommonHandler.is_held_by_player(game, key):
                     return game.log("error", MechanicsHandler._format_locked_msg(target))
                 target["is_locked"] = False
+                game.record_item_used(key, "unlock")
                 game.log(
                     "info",
                     Texts.OPEN_UNLOCK_WITH_KEY.format(
@@ -713,6 +725,7 @@ class MechanicsHandler:
                 target_toughness = float(target.get("toughness", float("inf")))
                 if target.get("fragile", False) or tool_damage >= target_toughness:
                     MechanicsHandler._break_object(game, target)
+                    game.record_item_used(tool, "break")
                     game.log(
                         "success",
                         Texts.BREAK_WITH_TOOL_SUCCESS.format(
@@ -784,6 +797,7 @@ class MechanicsHandler:
                     Texts.FIX_NOT_BROKEN.format(target=target[ATTR_NAME]),
                 )
 
+            used_tool: dict[str, Any] | None = None
             if tool_words:
                 tool = Resolver.resolve_target(
                     game, tool_words, location_filter=FILTER_INVENTORY, verb="fix_tool"
@@ -794,17 +808,23 @@ class MechanicsHandler:
                     return game.log(
                         "error", Texts.TOOL_BROKEN_ERROR.format(tool=tool[ATTR_NAME])
                     )
-                has_tool = bool(tool.get("is_tool"))
+                if tool.get("is_tool"):
+                    used_tool = tool
             else:
-                has_tool = any(
-                    obj.get("is_tool")
-                    and obj.get("state") != STATE_BROKEN
-                    and CommonHandler.is_held_by_player(game, obj)
-                    for obj in game.objects.values()
+                used_tool = next(
+                    (
+                        obj
+                        for obj in game.objects.values()
+                        if obj.get("is_tool")
+                        and obj.get("state") != STATE_BROKEN
+                        and CommonHandler.is_held_by_player(game, obj)
+                    ),
+                    None,
                 )
-            if not has_tool:
+            if used_tool is None:
                 return game.log("error", Texts.FIX_NEED_TOOL)
 
+            game.record_item_used(used_tool, "fix")
             target["state"] = STATE_NORMAL
             target["name"] = target["name"].removeprefix(Texts.BROKEN_PREFIX)
             if "_orig_desc" in target:
@@ -943,6 +963,26 @@ class MechanicsHandler:
         return True
 
     @staticmethod
+    def _feel_label_for_item(
+        game: GameState, target: dict[str, Any], gravity: float
+    ) -> str:
+        hint = target.get("weight_hint")
+        if isinstance(hint, str):
+            stripped_hint = hint.strip()
+            if stripped_hint and len(stripped_hint) <= 16:
+                return stripped_hint
+        felt_weight = CommonHandler.get_total_weight(game, target) * gravity
+        if felt_weight < 0.25:
+            return Texts.INV_WEIGHT_FEEL_FEATHER
+        if felt_weight < 1.0:
+            return Texts.INV_WEIGHT_FEEL_LIGHT
+        if felt_weight < 3.0:
+            return Texts.INV_WEIGHT_FEEL_MEDIUM
+        if felt_weight < 10.0:
+            return Texts.INV_WEIGHT_FEEL_HEAVY
+        return Texts.INV_WEIGHT_FEEL_VERY_HEAVY
+
+    @staticmethod
     def weigh(game: GameState, args: list[str]) -> None:
         """Schätzt das gefühlte Gewicht eines Objekts in der Hand oder vergleicht zwei Objekte."""
         if game.hidden_in:
@@ -1003,6 +1043,12 @@ class MechanicsHandler:
 
                 w1 = CommonHandler.get_total_weight(game, first) * gravity
                 w2 = CommonHandler.get_total_weight(game, second) * gravity
+                game.record_item_hand_weighed(
+                    first, MechanicsHandler._feel_label_for_item(game, first, gravity)
+                )
+                game.record_item_hand_weighed(
+                    second, MechanicsHandler._feel_label_for_item(game, second, gravity)
+                )
                 tolerance = max(0.05, 0.05 * max(w1, w2))
                 if abs(w1 - w2) <= tolerance:
                     return game.log(
@@ -1036,6 +1082,9 @@ class MechanicsHandler:
             if not MechanicsHandler._check_heftable(game, target):
                 return
 
+            game.record_item_hand_weighed(
+                target, MechanicsHandler._feel_label_for_item(game, target, gravity)
+            )
             hint = target.get("weight_hint")
             if isinstance(hint, str) and hint.strip():
                 return game.log("info", hint)

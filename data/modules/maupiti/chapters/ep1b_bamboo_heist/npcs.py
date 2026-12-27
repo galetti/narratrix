@@ -18,10 +18,17 @@ NPCS: list[NPCData] = [
             "You saw Roy return in a hurry with a leather-bound book and are willing to help Jerome check Roy's cabin. "
             "Do not hand over or mention the spare key unless Jerome asks about Roy's return, and never invent clues or locations."
         ),
+        "orders": {
+            "enabled": True,
+            "condition": {"type": "knowledge", "value": "ep1b_chris_helped"},
+            "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "accept_msg": "{npc} drückt seine Zigarette aus und nickt knapp: 'In Ordnung, Monsieur Lange – aber seien Sie diskret.'",
+            "refuse_msg": "{npc} zuckt die Schultern: 'Ich kenne Sie kaum, Monsieur. Lassen Sie mich da raus.'",
+        },
         "schedule": [
             {
                 "id": "ep1b_chris_routine",
-                "rooms": {"pier": 65, "chris_cabin": 35},
+                "rooms": {"pier": 55, "chris_cabin": 25, "bruce_cabin": 20},
                 "stay_minutes": 4,
             }
         ],
@@ -60,13 +67,39 @@ NPCS: list[NPCData] = [
                     "text": (
                         "Ich habe gesehen, wie Roy vor ein paar Minuten gehetzt über den Pier rannte – "
                         "unter der Jacke hielt er ein dunkles Buch fest. Wenn Sie seine Kabine durchsuchen "
-                        "wollen: Hier ist mein Ersatzschlüssel für die Kajütenschubladen. Bringen Sie mich "
-                        "aber nicht in Schwierigkeiten."
+                        "wollen: Hier ist mein Ersatzschlüssel – er passt für Roys Kabinentür und die Kajütenschubladen. "
+                        "Bringen Sie mich aber nicht in Schwierigkeiten."
                     ),
                     "effect": [
                         {"type": "spawn_item", "item": "roy_drawer_key", "location": "inventory"},
                         {"type": "learn", "fact": "ep1b_chris_helped"},
                     ],
+                },
+                "ask_chris_distract_bruce": {
+                    "label": "Chris bitten, Kapitän Bruce von seiner Kajüte wegzulocken",
+                    "intent": "Ask Chris to distract Captain Bruce away from his cabin on the Bamboo.",
+                    "keywords": [
+                        "bruce ablenken",
+                        "ablenken",
+                        "ablenkung",
+                        "weglocken",
+                        "kajuete frei",
+                        "kajüte frei",
+                        "bruce weglocken",
+                    ],
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1b_chris_helped"},
+                            {"type": "knowledge", "value": "ep1b_bruce_distracted", "not": True},
+                        ],
+                    },
+                    "text": (
+                        "Kapitän Bruce hängt an seinem Schreibtisch, als wäre er festgeschraubt. "
+                        "Geben Sie mir einen Moment – ich rufe ihn wegen angeblich gerissener Taue nach vorn "
+                        "vor Maguys Haus, dann haben Sie freie Bahn."
+                    ),
+                    "effect": {"type": "learn", "fact": "ep1b_bruce_distracted"},
                 },
                 "hidden_roy_before": {
                     "label": "Nach Roy fragen",
@@ -276,18 +309,27 @@ NPCS: list[NPCData] = [
         "aliases": ["bruce", "kapitaen bruce", "kapitän bruce"],
         "desc": "Kapitän des Fischkutters Bamboo. Er wirkt gereizt und wachsam.",
         "location": "bruce_cabin",
-        "behavior_id": "routine",
+        "behavior_id": "guard",
         "can_open_doors": True,
         "speed": 1.0,
+        "waypoints": ["bruce_cabin", "pier"],
         "personality": (
             "You are Bruce, captain of the fishing boat Bamboo. You distrust Jerome snooping around your ship. "
             "Keep your answers brusque and never volunteer information about your crew or cargo."
         ),
+        "overrides": [
+            {
+                "id": "ep1b_bruce_lured_away",
+                "condition": {"type": "knowledge", "value": "ep1b_bruce_distracted"},
+                "target": "in_front_of_maguys",
+                "priority": 80,
+            }
+        ],
         "schedule": [
             {
-                "id": "ep1b_bruce_routine",
-                "rooms": {"bruce_cabin": 65, "pier": 35},
-                "stay_minutes": 5,
+                "id": "ep1b_bruce_patrol",
+                "rooms": {"bruce_cabin": 55, "pier": 45},
+                "stay_minutes": 3,
             }
         ],
         "dialogue": {
@@ -488,6 +530,11 @@ NPCS: list[NPCData] = [
             "You are Captain Bob of the Brisban, tense and angry about the break-in in Marie's room. "
             "Stay focused on finding the book on the Bamboo and never invent new clues or suspects."
         ),
+        "orders": {
+            "enabled": True,
+            "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "accept_msg": "{npc} nickt grimmig: 'Ich halte Ihnen den Rücken frei, Jérôme.'",
+        },
         "schedule": [
             {
                 "id": "ep1b_bob_routine",

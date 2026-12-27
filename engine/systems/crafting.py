@@ -243,6 +243,7 @@ class CraftingSystem:
             )
 
         # Validation is complete; all following mutations form one atomic action.
+        touched_stacks: list[ObjectData] = []
         for _, (required_count, stacks) in ingredient_plan.items():
             remaining = required_count
             for entity in stacks:
@@ -253,6 +254,7 @@ class CraftingSystem:
                     continue
                 consumed = min(remaining, available)
                 remaining -= consumed
+                touched_stacks.append(entity)
                 if entity.get("is_resource") and consumed < available:
                     entity["count"] = available - consumed
                 else:
@@ -262,9 +264,21 @@ class CraftingSystem:
                 if remaining == 0:
                     break
 
+        object_values = set(id(obj) for obj in self.game.objects.values())
+        for entity in interacting_items:
+            if id(entity) in object_values:
+                self.game.record_item_used(entity, "craft")
+        for stack in touched_stacks:
+            self.game.record_item_used(stack, "craft")
+        for tool_id in recipe.get("tools", []):
+            tool_obj = next(iter(self._inventory_entities(tool_id)), None)
+            if tool_obj is not None:
+                self.game.record_item_used(tool_obj, "craft")
+
         result_name = None
         if result_id and result_obj:
             result_obj["location"] = LOC_INVENTORY
+            self.game.record_item_found(result_obj, source_location=self.game.location)
             result_name = result_obj[ATTR_NAME]
 
         effects = recipe.get("effects", recipe.get("effect"))

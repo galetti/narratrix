@@ -555,13 +555,7 @@ NPCS: list[NPCData] = [
                 "hidden_body": {
                     "label": "Nach der Leiche am Südstrand fragen",
                     "hidden": True,
-                    "condition": {
-                        "type": "any",
-                        "conditions": [
-                            {"type": "knowledge", "value": "ep3_body_reported"},
-                            {"type": "knowledge", "value": "ep3_lucie_body_inspected"},
-                        ],
-                    },
+                    "condition": {"type": "knowledge", "value": "ep3_body_reported"},
                     "keywords": ["leiche", "suedstrand", "südstrand", "tote", "lucie"],
                     "text": "Als Bruce hereinkam und sagte, er habe Marie tot gefunden, blieb mir das Herz stehen… aber Lucie hatte doch schwarzes Haar!",
                 },
@@ -768,6 +762,26 @@ NPCS: list[NPCData] = [
             "and the body on the south beach. Do not reveal your undercover identity before the closing plea, "
             "and never invent clues."
         ),
+        "orders": {
+            "enabled": True,
+            "condition": {
+                "type": "all",
+                "conditions": [
+                    {"type": "knowledge", "value": "ep3_body_reported", "not": True},
+                    {
+                        "type": "any",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep3_chris_shots_claim"},
+                            {"type": "knowledge", "value": "ep1b_chris_helped"},
+                            {"type": "tree_state", "tree": "ep1b_bamboo_recovery", "outcome": "recovered_from_bamboo"},
+                        ],
+                    },
+                ],
+            },
+            "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "accept_msg": "{npc} nickt wachsam: 'Ich halte Ihnen den Rücken frei, Monsieur Lange.'",
+            "refuse_msg": "{npc} hebt abwehrend die Hand: 'Noch nicht – erst müssen die Fakten auf den Tisch.'",
+        },
         "overrides": _gather_override(),
         "schedule": [
             {
@@ -835,10 +849,16 @@ NPCS: list[NPCData] = [
                     "intent": "Ask Chris to identify the drowned woman with short black hair and a service bracelet.",
                     "keywords": ["schwarzes haar", "dienstarmband", "tote am suedstrand", "tote am südstrand", "ertrunkene", "tote"],
                     "condition": {
-                        "type": "any",
+                        "type": "all",
                         "conditions": [
-                            {"type": "knowledge", "value": "ep3_body_washed_up"},
-                            {"type": "knowledge", "value": "ep3_body_reported"},
+                            {"type": "knowledge", "value": "ep3_lucie_body_inspected"},
+                            {
+                                "type": "any",
+                                "conditions": [
+                                    {"type": "knowledge", "value": "ep3_body_washed_up"},
+                                    {"type": "knowledge", "value": "ep3_body_reported"},
+                                ],
+                            },
                         ],
                     },
                     "text": (
@@ -875,6 +895,18 @@ NPCS: list[NPCData] = [
                     "keywords": ["hauptbuch", "schmuggelbuch", "schmuggel-hauptbuch", "waffenlieferungen"],
                     "intent": "Chris das gefundene Schmuggel-Hauptbuch zeigen",
                     "text": "Chris blättert rasch durch die Kolonnen: „Waffenlieferungen über Maupiti – damit haben wir Maries wahres Motiv schwarz auf weiß. Bewahren Sie das gut auf für Ihr Plädoyer.“",
+                },
+                "show_diamond": {
+                    "label": "Chris den funkelnden Diamanten aus Justes Hütte zeigen",
+                    "hidden": True,
+                    "condition": {"type": "inventory", "item": "diamond"},
+                    "show_item": "diamond",
+                    "keywords": ["diamant", "edelstein", "juwel", "ohrring"],
+                    "intent": "Show Chris the diamond found in Juste's hut.",
+                    "text": (
+                        "Chris mustert den Stein scharf: „Moment… genau so ein geschliffener Diamant "
+                        "saß gestern noch in Roys Ohrring. Wenn er in Justes Hütte lag, hat Roy ihn beim Kampf verloren!“"
+                    ),
                 },
                 "hidden_shots": {
                     "label": "Nach den Schüssen fragen",
@@ -1034,6 +1066,13 @@ NPCS: list[NPCData] = [
             "You are Captain Bob, deeply in love with Marie and shaken by the missing strongbox "
             "and the body on the south beach. Never invent clues or spoil the Lady in Black twist."
         ),
+        "orders": {
+            "enabled": True,
+            "condition": {"type": "knowledge", "value": "ep3_body_reported", "not": True},
+            "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "accept_msg": "{npc} nickt ernst: 'Sagen Sie mir, wo Sie mich brauchen, Jérôme.'",
+            "refuse_msg": "{npc} schüttelt den Kopf: 'Alle müssen jetzt im Salon zusammenkommen, Jérôme!'",
+        },
         "overrides": _gather_override(),
         "schedule": [
             {
@@ -1075,6 +1114,7 @@ NPCS: list[NPCData] = [
                     "condition": {
                         "type": "all",
                         "conditions": [
+                            {"type": "knowledge", "value": "ep3_lucie_body_inspected"},
                             {
                                 "type": "any",
                                 "conditions": [
@@ -1105,6 +1145,7 @@ NPCS: list[NPCData] = [
                     "condition": {
                         "type": "all",
                         "conditions": [
+                            {"type": "knowledge", "value": "ep3_lucie_body_inspected"},
                             {
                                 "type": "any",
                                 "conditions": [
@@ -1128,22 +1169,28 @@ NPCS: list[NPCData] = [
                     ),
                 },
                 "show_medaillon": {
-                    "label": "Bob das rote Medaillon zeigen",
+                    "label": "Bob das goldene Medaillon zeigen",
                     "hidden": True,
                     "condition": {"type": "inventory", "item": "medaillon"},
                     "show_item": "medaillon",
-                    "keywords": ["medaillon", "amulett", "rotes medaillon"],
-                    "intent": "Bob das rote Medaillon zeigen",
-                    "text": "Bob starrt auf das rote Medaillon: „Das hatte Marie stets bei sich – wenn es in den Codes auftaucht, gehört es zum Kern ihres Plans!“",
+                    "keywords": ["medaillon", "amulett", "goldenes medaillon", "initialen"],
+                    "intent": "Show Bob the golden M & B medallion found at the north beach.",
+                    "text": (
+                        "Bob starrt auf das goldene Medaillon mit den Initialen ‚M & B‘: „Das habe ich Marie selbst geschenkt! "
+                        "Wenn es am Nordstrand im Sand lag, war sie nach dem Sturm dort draußen!“"
+                    ),
                 },
                 "show_diamond": {
-                    "label": "Bob den weißen Diamanten zeigen",
+                    "label": "Bob den funkelnden Diamanten zeigen",
                     "hidden": True,
                     "condition": {"type": "inventory", "item": "diamond"},
                     "show_item": "diamond",
-                    "keywords": ["diamant", "edelstein", "waage"],
-                    "intent": "Bob den weißen Diamanten aus der Piratenwaage zeigen",
-                    "text": "Bob pfeift leise durch die Zähne: „Wo haben Sie den denn her? Der muss aus der Piratenschatz-Spur stammen!“",
+                    "keywords": ["diamant", "edelstein", "juwel", "ohrring"],
+                    "intent": "Show Bob the diamond found in Juste's hut.",
+                    "text": (
+                        "Bob runzelt die Stirn: „Aus Justes Hütte? Der gehört weder mir noch Marie – "
+                        "trägt nicht einer der Seeleute von der Bamboo so einen Stein am Ohr?“"
+                    ),
                 },
                 "hidden_strongbox": {
                     "label": "Nach der Geldkassette fragen",

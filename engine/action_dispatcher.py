@@ -83,8 +83,10 @@ class ActionDispatcher:
         'move': MovementHandler.handle, 'gehe': MovementHandler.handle, 'lauf': MovementHandler.handle,
         'back': MovementHandler.retreat, 'zurück': MovementHandler.retreat,
         'zurueck': MovementHandler.retreat, 'retreat': MovementHandler.retreat,
-        # NEU: Klettern
+        # NEU: Klettern & Aufstehen
         'climb': MovementHandler.climb, 'klettere': MovementHandler.climb,
+        'stand': MovementHandler.stand_up, 'stand_up': MovementHandler.stand_up,
+        'aufstehen': MovementHandler.stand_up,
 
         # Dialogue
         'talk': DialogueHandler.talk, 'rede': DialogueHandler.talk, 'sprich': DialogueHandler.talk,

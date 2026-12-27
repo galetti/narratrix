@@ -316,7 +316,7 @@ ITEMS: dict[str, ObjectData] = {
         "location": LOC_VOID,
         "type": TYPE_ITEM,
         "weight": 0.15,
-        "desc": "Eine halb verkohlte dunkle Frauenperücke mit starkem Brandgeruch.",
+        "desc": "Eine halb verkohlte blonde Frauenperücke mit starkem Brandgeruch.",
     },
 }
 

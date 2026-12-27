@@ -1283,6 +1283,70 @@ class ObservationPrivacyTests(unittest.TestCase):
         p.parse("nimm geldschein")
         self.assertEqual(g.objects["cash"]["location"], "inventory")
 
+    def test_conditional_greetings_and_npc_knowledge_grounding(self) -> None:
+        cfg = validate_game_config(
+            {
+                "meta": {"name": "Greeting & Knowledge Test", "start_room": "hall"},
+                "rooms": {
+                    "hall": {"id": "hall", "name": "Halle", "desc": "Eine Halle.", "exits": {}}
+                },
+                "objects": {},
+                "npcs": [
+                    {
+                        "id": "guide",
+                        "name": "Führer",
+                        "location": "hall",
+                        "behavior_id": "idle",
+                        "knowledge": [
+                            "You have worked at the lighthouse for twelve years.",
+                            "The northern reef is dangerous during storms.",
+                        ],
+                        "dialogue": {
+                            "default": {
+                                "greeting": "Willkommen am Leuchtturm.",
+                                "greetings": [
+                                    {
+                                        "priority": 20,
+                                        "condition": {"type": "knowledge", "value": "quest_done"},
+                                        "text": "Hervorragend, der Leuchtturm brennt wieder!",
+                                    },
+                                    {
+                                        "priority": 10,
+                                        "condition": {"type": "knowledge", "value": "briefed"},
+                                        "text": "Haben Sie den Generator schon geprüft?",
+                                    },
+                                ],
+                                "default": "Alles ruhig hier.",
+                            }
+                        },
+                    }
+                ],
+                "narrative_matrix": [],
+                "events": [],
+                "combinations": [],
+                "quests": {},
+            }
+        )
+        g = GameState(cfg)
+        npc = next(n for n in g.npcs if n["id"] == "guide")
+        self.assertEqual(g.dialogue_system.get_all_unlocked_topics(npc), [])
+
+        g.dialogue_system.start_dialogue(npc)
+        self.assertIn("Willkommen am Leuchtturm.", g.logs[-2]["text"])
+        g.dialogue_system.end_dialogue()
+
+        g.add_knowledge("briefed")
+        g.dialogue_system.start_dialogue(npc)
+        self.assertIn("Haben Sie den Generator schon geprüft?", g.logs[-2]["text"])
+        g.dialogue_system.end_dialogue()
+
+        g.add_knowledge("quest_done")
+        g.dialogue_system.start_dialogue(npc)
+        self.assertIn("Hervorragend, der Leuchtturm brennt wieder!", g.logs[-2]["text"])
+
+        ctx = build_world_context(g, npc)
+        self.assertIn("Character background facts (immutable):", ctx)
+        self.assertIn("worked at the lighthouse for twelve years", ctx)
 
 
 if __name__ == "__main__":

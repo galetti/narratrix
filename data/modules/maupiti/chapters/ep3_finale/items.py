@@ -46,7 +46,7 @@ ITEMS: dict[str, ObjectData] = {
     "saloon_piano": {
         "id": "saloon_piano",
         "name": "Klavier",
-        "aliases": ["klavier", "piano", "fluegel"],
+        "aliases": ["klavier", "piano", "fluegel", "flügel"],
         "location": "saloon",
         "type": TYPE_CONTAINER,
         "is_open": False,
@@ -229,7 +229,7 @@ ITEMS: dict[str, ObjectData] = {
         "id": "wig",
         "name": "Blonde Perücke",
         "aliases": ["peruecke", "perücke", "blonde peruecke", "blonde perücke", "wig"],
-        "desc": "Eine durchnässte, sorgfältig gearbeitete blonde Perücke mit Spuren von gelben Algen.",
+        "desc": "Eine angesengte, feuchte und sorgfältig gearbeitete blonde Perücke mit Spuren von gelben Algen.",
         "location": "juste_cupboard",
         "type": TYPE_ITEM,
         "on_examine": [{"type": "learn", "fact": "ep3_inspected_wig"}],
@@ -299,7 +299,15 @@ ITEMS: dict[str, ObjectData] = {
     "pirate_skull_2": {
         "id": "pirate_skull_2",
         "name": "Zweiter Bronzeschädel",
-        "aliases": ["zweiter schädel", "zweiter schaedel", "schaedel 2", "schädel 2", "gewicht 2"],
+        "aliases": [
+            "zweiter bronzeschädel",
+            "zweiter bronzeschadel",
+            "zweiter schädel",
+            "zweiter schaedel",
+            "schaedel 2",
+            "schädel 2",
+            "gewicht 2",
+        ],
         "location": "in_the_well",
         "type": TYPE_ITEM,
         "weight": 0.5,
@@ -317,7 +325,7 @@ ITEMS: dict[str, ObjectData] = {
     "pirate_cache": {
         "id": "pirate_cache",
         "name": "Piratenversteck",
-        "aliases": ["versteck", "piratenversteck", "nische", "fach", "steinplatte", "tresor"],
+        "aliases": ["versteck", "piratenversteck", "nische", "fach", "steinplatte", "tresor", "eisenklappe", "klappe", "felsfach"],
         "location": "pirate_cave",
         "type": TYPE_CONTAINER,
         "is_open": False,

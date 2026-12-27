@@ -51,6 +51,18 @@ class RuleBasedParser:
                 ActionDispatcher.dispatch(self.game, resolved_sep[0], resolved_sep[1])
                 return
 
+        if verb_input in {"schließe", "schliesse", "schließen", "schliessen", "schließ", "schliess"} and args:
+            resolved_lock = RuleBasedParser._resolve_separable_lock(args)
+            if resolved_lock is not None:
+                ActionDispatcher.dispatch(self.game, resolved_lock[0], resolved_lock[1])
+                return
+
+        if verb_input in {"stehe", "steh", "stehen"} and (
+            not args or args[0] == "auf" or args[-1] == "auf"
+        ):
+            ActionDispatcher.dispatch(self.game, "stand", [])
+            return
+
         # A. Exakter Match oder Synonym-Check
         canonical = self._get_canonical(verb_input)
         
@@ -81,6 +93,24 @@ class RuleBasedParser:
             return particle_map[last], args[:-1]
         first = args[0].lower()
         if len(args) >= 2 and first in {"aus", "ab", "an", "auf", "zu"}:
+            return particle_map[first], args[1:]
+        return None
+
+    @staticmethod
+    def _resolve_separable_lock(args: list[str]) -> tuple[str, list[str]] | None:
+        """Handle German separable 'schließe <obj> auf/zu/ab'."""
+        if not args:
+            return None
+        particle_map = {
+            "auf": "open",
+            "zu": "close",
+            "ab": "close",
+        }
+        last = args[-1].lower()
+        if last in particle_map:
+            return particle_map[last], args[:-1]
+        first = args[0].lower()
+        if len(args) >= 2 and first in particle_map:
             return particle_map[first], args[1:]
         return None
 

@@ -59,6 +59,51 @@ class CommonHandler:
         return label
 
     @staticmethod
+    def format_surface_dative(obj: dict[str, Any]) -> str:
+        """Liefert den Ablage-Namen im korrekten deutschen Dativ (ohne doppelten Artikel)."""
+        name = str(obj.get(ATTR_NAME, "")).strip()
+        if not name:
+            return ""
+        explicit = obj.get("article_dat")
+        if isinstance(explicit, str):
+            art = explicit.strip()
+            return f"{art} {name}".strip() if art else name
+
+        words = name.split()
+        if (
+            len(words) >= 2
+            and words[0].lower().endswith(("s", "'", "’"))
+            and words[0].lower() not in {"das", "des", "dieses", "ein", "eine"}
+        ):
+            return name
+
+        fem_suffixes = (
+            "waage",
+            "bank",
+            "kommode",
+            "ablage",
+            "platte",
+            "fläche",
+            "flaeche",
+            "theke",
+            "bar",
+            "konsole",
+            "schale",
+            "stufe",
+            "decke",
+            "matte",
+            "truhe",
+            "kiste",
+            "lade",
+        )
+        if words[-1].lower().endswith(fem_suffixes):
+            if len(words) >= 2 and words[0].endswith("e"):
+                inflected = f"{words[0]}n {' '.join(words[1:])}"
+                return f"der {inflected}"
+            return f"der {name}"
+        return f"dem {name}"
+
+    @staticmethod
     def is_contained_in(game: GameState, obj: dict[str, Any], target_location: str) -> bool:
         """Prüft rekursiv, ob sich ein Objekt innerhalb einer Ziel-Location/eines Containers befindet."""
         current: dict[str, Any] = obj
@@ -259,6 +304,15 @@ class CommonHandler:
                 )
             else:
                 weight = CommonHandler.get_scale_measured_weight(game, scale_id)
+                direct_items = [
+                    obj
+                    for obj in game.objects.values()
+                    if obj.get("location") == scale_id
+                    and not (obj.get("is_resource") and int(obj.get("count", 1)) <= 0)
+                ]
+                if len(direct_items) == 1:
+                    game.record_item_exact_weight(direct_items[0], weight)
+                    game.record_item_used(direct_items[0], "scale")
                 custom_fmt = scale.get("scale_display_fmt")
                 if isinstance(custom_fmt, str) and custom_fmt:
                     try:

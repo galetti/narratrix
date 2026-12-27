@@ -8,9 +8,10 @@ import threading
 from collections import deque
 from typing import Any
 
-from engine.access import get_exit_doors
+from engine.access import get_connecting_doors, get_connecting_portals, get_exit_doors
 from engine.constants import (
     ATTR_DESC,
+    ATTR_ID,
     ATTR_MATTER,
     ATTR_NAME,
     ATTR_TEMP,
@@ -20,10 +21,20 @@ from engine.constants import (
     STATE_BROKEN,
     STATE_SABOTAGED,
     TYPE_CONTAINER,
+    TYPE_FIXTURE,
+    TYPE_ITEM,
+    TYPE_SCENERY,
+    TYPE_SURFACE,
 )
 from engine.schema import (
+    AffordanceChip,
+    AffordancesData,
     EventData,
     GameSnapshot,
+    InventoryTableColumn,
+    InventoryTableData,
+    InventoryTableRow,
+    ItemMetaData,
     LogEntry,
     NPCData,
     ObjectData,
@@ -78,6 +89,7 @@ class GameState:
         self.dialogue_active: bool = False
         self.dialogue_partner: NPCData | None = None
         self.knowledge: set[str] = set()
+        self.item_meta: dict[str, ItemMetaData] = {}
 
         self.rooms: dict[str, RoomData] = copy.deepcopy(config["rooms"])
         self.npcs: list[NPCData] = copy.deepcopy(config["npcs"])
@@ -99,6 +111,7 @@ class GameState:
         for obj in self.objects.values():
             obj.setdefault(ATTR_TEMP, 20)
             obj.setdefault(ATTR_MATTER, MATTER_SOLID)
+        self._init_starting_item_meta()
 
         self.effects: EffectProcessor = EffectProcessor(self)
         self.dialogue_system: DialogueSystem = DialogueSystem(self)
@@ -138,7 +151,8 @@ class GameState:
 
         with self.lock:
             held: list[ObjectData] = []
-            for obj in self.objects.values():
+            held_ids: set[str] = set()
+            for obj_id, obj in self.objects.items():
                 location = obj.get("location")
                 visited: set[str] = set()
                 while location in self.objects and location not in visited:
@@ -146,6 +160,7 @@ class GameState:
                     location = self.objects[location].get("location")
                 if location == LOC_INVENTORY:
                     held.append(copy.deepcopy(obj))
+                    held_ids.add(obj_id)
 
             common_ids_cfg = self.config.get("common_event_ids")
             allowed_common_ids = (
@@ -173,12 +188,18 @@ class GameState:
                 for rid, r in self.rooms.items()
                 if isinstance(r.get("state"), str) and r["state"]
             }
+            transferred_item_meta = {
+                oid: copy.deepcopy(self.item_meta[oid])
+                for oid in held_ids
+                if oid in self.item_meta
+            }
             return {
                 "knowledge": sorted(self.knowledge),
                 "time": self.time,
                 "weather": self.weather,
                 "stability": self.stability,
                 "inventory_objects": held,
+                "item_meta": transferred_item_meta,
                 "fired_common_event_ids": fired_ids,
                 "persisted_objects": persisted_objects,
                 "room_states": room_states,
@@ -251,6 +272,359 @@ class GameState:
                     saved_loc in self.rooms or saved_loc in self.objects or saved_loc == LOC_VOID
                 ):
                     target_obj["location"] = saved_loc
+
+            transferred_meta = transfer_state.get("item_meta")
+            if isinstance(transferred_meta, dict):
+                for item_id, meta_entry in transferred_meta.items():
+                    if isinstance(item_id, str) and isinstance(meta_entry, dict):
+                        self.item_meta[item_id] = copy.deepcopy(meta_entry)  # type: ignore[assignment]
+
+    def _is_object_held_at_init(self, obj: ObjectData) -> bool:
+        loc = obj.get("location")
+        visited: set[str] = set()
+        while isinstance(loc, str) and loc in self.objects and loc not in visited:
+            visited.add(loc)
+            loc = self.objects[loc].get("location")
+        return loc == LOC_INVENTORY
+
+    def _init_starting_item_meta(self) -> None:
+        with self.lock:
+            for obj_id, obj in self.objects.items():
+                if obj_id in self.item_meta or not self._is_object_held_at_init(obj):
+                    continue
+                self.item_meta[obj_id] = {
+                    "found_room_id": None,
+                    "found_room_name": Texts.INV_FOUND_START,
+                    "found_in_container": None,
+                    "weighed_hand": False,
+                    "hand_feel": None,
+                    "weighed_exact_kg": None,
+                    "ever_used": False,
+                    "used_actions": [],
+                }
+
+    def _ensure_item_meta(self, item_id: str) -> ItemMetaData:
+        meta = self.item_meta.get(item_id)
+        if meta is None:
+            meta = {
+                "found_room_id": None,
+                "found_room_name": "",
+                "found_in_container": None,
+                "weighed_hand": False,
+                "hand_feel": None,
+                "weighed_exact_kg": None,
+                "ever_used": False,
+                "used_actions": [],
+            }
+            self.item_meta[item_id] = meta
+        return meta
+
+    def record_item_found(
+        self,
+        item: ObjectData | dict[str, Any],
+        source_location: str | None = None,
+        *,
+        force: bool = False,
+    ) -> None:
+        """Record the room (and optional container) where an item was first obtained."""
+        with self.lock:
+            item_id = item.get(ATTR_ID)
+            if not isinstance(item_id, str) or not item_id:
+                return
+            meta = self._ensure_item_meta(item_id)
+            if not force and meta.get("found_room_name"):
+                return
+
+            loc = source_location if source_location is not None else item.get("location")
+            container_name: str | None = None
+            if isinstance(loc, str) and loc in self.objects:
+                container_name = str(self.objects[loc].get(ATTR_NAME, loc))
+
+            visited: set[str] = set()
+            curr = loc
+            while isinstance(curr, str) and curr in self.objects and curr not in visited:
+                visited.add(curr)
+                curr = self.objects[curr].get("location")
+
+            if isinstance(curr, str) and curr in self.rooms:
+                found_room_id: str | None = curr
+                found_room_name = str(self.rooms[curr].get(ATTR_NAME, curr))
+            elif self.location in self.rooms:
+                found_room_id = self.location
+                found_room_name = str(self.rooms[self.location].get(ATTR_NAME, self.location))
+            else:
+                found_room_id = None
+                found_room_name = Texts.INV_FOUND_UNKNOWN
+
+            meta["found_room_id"] = found_room_id
+            meta["found_room_name"] = found_room_name
+            meta["found_in_container"] = container_name
+
+    def record_item_hand_weighed(
+        self, item: ObjectData | dict[str, Any], feel_label: str
+    ) -> None:
+        """Record qualitative hand-weighing feedback for an item."""
+        with self.lock:
+            item_id = item.get(ATTR_ID)
+            if not isinstance(item_id, str) or not item_id:
+                return
+            meta = self._ensure_item_meta(item_id)
+            meta["weighed_hand"] = True
+            meta["hand_feel"] = feel_label
+
+    def record_item_exact_weight(
+        self, item: ObjectData | dict[str, Any], weight_kg: float
+    ) -> None:
+        """Record an exact single-item scale measurement in kilograms."""
+        with self.lock:
+            item_id = item.get(ATTR_ID)
+            if not isinstance(item_id, str) or not item_id:
+                return
+            meta = self._ensure_item_meta(item_id)
+            meta["weighed_exact_kg"] = round(max(0.0, float(weight_kg)), 4)
+            meta["weighed_hand"] = True
+
+    def invalidate_container_weight(self, container_id: str | None) -> None:
+        """Clear cached weight measurements for ancestor containers when contents change."""
+        with self.lock:
+            curr = container_id
+            visited: set[str] = set()
+            while isinstance(curr, str) and curr in self.objects and curr not in visited:
+                visited.add(curr)
+                meta = self.item_meta.get(curr)
+                if meta is not None:
+                    meta["weighed_exact_kg"] = None
+                    meta["weighed_hand"] = False
+                    meta["hand_feel"] = None
+                curr = self.objects[curr].get("location")
+
+    def record_item_used(self, item: ObjectData | dict[str, Any], action: str) -> None:
+        """Mark an item as having been meaningfully used for a given action."""
+        with self.lock:
+            item_id = item.get(ATTR_ID)
+            if not isinstance(item_id, str) or not item_id:
+                return
+            meta = self._ensure_item_meta(item_id)
+            meta["ever_used"] = True
+            actions = meta.setdefault("used_actions", [])
+            if action and action not in actions:
+                actions.append(action)
+
+    def is_item_combinable(self, obj: ObjectData, mode: str) -> bool:
+        """Determine whether ``obj`` should be shown as combinable under ``mode``."""
+        obj_id = obj.get(ATTR_ID)
+        res_id = obj.get("resource_id")
+
+        def _recipe_uses_obj(recipe: RecipeData) -> bool:
+            if isinstance(obj_id, str) and (
+                obj_id in recipe.get("items", [])
+                or obj_id in recipe.get("tools", [])
+                or obj_id in recipe.get("ingredients", {})
+            ):
+                return True
+            if isinstance(res_id, str) and res_id and res_id in recipe.get("ingredients", {}):
+                return True
+            return False
+
+        if mode == "all":
+            if obj.get("combinable_hint") is False:
+                return False
+            return obj.get("combinable_hint") is True or any(
+                _recipe_uses_obj(recipe) for recipe in self.combinations
+            )
+        if mode == "discovered":
+            if obj.get("combinable_hint") is True:
+                return True
+            if obj.get("combinable_hint") is False:
+                return False
+            return any(
+                _recipe_uses_obj(recipe)
+                and isinstance(recipe.get("blueprint"), str)
+                and bool(recipe.get("blueprint"))
+                and recipe["blueprint"] in self.knowledge
+                for recipe in self.combinations
+            )
+        return False
+
+    def build_inventory_table(self) -> InventoryTableData:
+        """Build the structured tabular inventory view for CLI, GUI, and snapshot consumers."""
+        from engine.handlers.common import CommonHandler
+
+        with self.lock:
+            settings = self.config.get("settings", {})
+            comb_mode = str(settings.get("inventory_combinable_hint", "discovered")).lower()
+            if comb_mode not in {"discovered", "all", "off"}:
+                comb_mode = "discovered"
+            show_weight_cfg = settings.get("inventory_show_weight", "auto")
+
+            items = [o for o in self.objects.values() if o.get("location") == LOC_INVENTORY]
+            normal_items: list[ObjectData] = []
+            resources: dict[str, dict[str, Any]] = {}
+
+            for item in items:
+                if item.get("is_resource"):
+                    count = int(item.get("count", 1))
+                    if count <= 0:
+                        continue
+                    r_id = str(item.get("resource_id") or item[ATTR_ID])
+                    if r_id in resources:
+                        resources[r_id]["count"] += count
+                        resources[r_id]["objs"].append(item)
+                    else:
+                        resources[r_id] = {
+                            "name": str(item[ATTR_NAME]),
+                            "count": count,
+                            "objs": [item],
+                        }
+                else:
+                    normal_items.append(item)
+
+            entries: list[tuple[str, str, ObjectData, ItemMetaData, bool, bool]] = []
+            carried_metas: list[ItemMetaData] = []
+
+            for res in resources.values():
+                objs: list[ObjectData] = res["objs"]
+                primary = objs[0]
+                meta = next(
+                    (self.item_meta[o[ATTR_ID]] for o in objs if o.get(ATTR_ID) in self.item_meta),
+                    {},
+                )
+                ever_used = any(
+                    bool(self.item_meta.get(o.get(ATTR_ID, ""), {}).get("ever_used", False))
+                    for o in objs
+                )
+                is_comb = any(self.is_item_combinable(o, comb_mode) for o in objs)
+                display_name = f"{res['count']}x {res['name']}"
+                entries.append((str(primary[ATTR_ID]), display_name, primary, meta, ever_used, is_comb))
+                carried_metas.append(meta)
+
+            for item in normal_items:
+                item_id = str(item[ATTR_ID])
+                meta = self.item_meta.get(item_id, {})
+                name = str(item[ATTR_NAME])
+                if CommonHandler.is_open_container(item):
+                    content_str = CommonHandler.format_contents_recursive(self, item_id)
+                    name += Texts.INV_TAG_OPEN
+                    if content_str:
+                        name += Texts.INV_CONTAINS.format(content_str)
+                    else:
+                        name += Texts.INV_EMPTY_CONTAINER_LABEL
+                elif item.get("type") == TYPE_CONTAINER:
+                    name += Texts.INV_TAG_CLOSED
+                if self.is_object_emitting_light(item):
+                    fuel = item.get("fuel")
+                    if fuel is not None:
+                        name += Texts.INV_TAG_LIT_FUEL.format(fuel=float(fuel))
+                    else:
+                        name += Texts.INV_TAG_LIT
+                ever_used = bool(meta.get("ever_used", False))
+                is_comb = self.is_item_combinable(item, comb_mode)
+                entries.append((item_id, name, item, meta, ever_used, is_comb))
+                carried_metas.append(meta)
+
+            if show_weight_cfg is True:
+                show_weight = True
+            elif show_weight_cfg is False:
+                show_weight = False
+            else:
+                has_scale = any(bool(o.get("is_scale")) for o in self.objects.values())
+                has_weighed = any(
+                    bool(m.get("weighed_hand")) or m.get("weighed_exact_kg") is not None
+                    for m in carried_metas
+                )
+                show_weight = has_scale or has_weighed
+            show_combinable = comb_mode != "off"
+
+            columns: list[InventoryTableColumn] = [
+                {"key": "item", "label": Texts.INV_COL_ITEM, "align": "left"},
+                {"key": "found_at", "label": Texts.INV_COL_FOUND, "align": "left"},
+            ]
+            if show_weight:
+                columns.append({"key": "weight", "label": Texts.INV_COL_WEIGHT, "align": "right"})
+            if show_combinable:
+                columns.append({"key": "combinable", "label": Texts.INV_COL_COMBINABLE, "align": "left"})
+            columns.append({"key": "used", "label": Texts.INV_COL_USED, "align": "left"})
+
+            rows: list[InventoryTableRow] = []
+            for item_id, display_name, item_obj, meta, ever_used, is_comb in entries:
+                found_room = str(meta.get("found_room_name") or Texts.INV_FOUND_UNKNOWN)
+                found_container = meta.get("found_in_container")
+                if found_container and found_room != Texts.INV_FOUND_START:
+                    found_label = Texts.INV_FOUND_WITH_CONTAINER.format(
+                        room=found_room, container=found_container
+                    )
+                else:
+                    found_label = found_room
+
+                exact_kg = meta.get("weighed_exact_kg")
+                if exact_kg is not None:
+                    weight_label = f"{float(exact_kg):.2f}".replace(".", ",") + Texts.INV_WEIGHT_EXACT_UNIT
+                elif meta.get("weighed_hand") and meta.get("hand_feel"):
+                    weight_label = str(meta["hand_feel"])
+                else:
+                    weight_label = Texts.INV_WEIGHT_UNKNOWN
+
+                if comb_mode == "all":
+                    comb_label = Texts.INV_BOOL_YES if is_comb else Texts.INV_BOOL_NO
+                elif comb_mode == "discovered":
+                    comb_label = Texts.INV_BOOL_YES if is_comb else Texts.INV_COMBINABLE_UNKNOWN
+                else:
+                    comb_label = ""
+
+                used_label = Texts.INV_BOOL_YES if ever_used else Texts.INV_BOOL_NO
+
+                row: InventoryTableRow = {
+                    "id": item_id,
+                    "item": display_name,
+                    "found_at": found_label,
+                    "used": used_label,
+                    "ever_used": ever_used,
+                    "is_lit": self.is_object_emitting_light(item_obj),
+                }
+                if show_weight:
+                    row["weight"] = weight_label
+                if show_combinable:
+                    row["combinable"] = comb_label
+                rows.append(row)
+
+            if not rows:
+                return {
+                    "title": Texts.INV_TABLE_TITLE,
+                    "empty": True,
+                    "columns": columns,
+                    "rows": [],
+                    "text": Texts.INV_EMPTY,
+                }
+
+            col_widths: list[int] = []
+            for col in columns:
+                c_key = col["key"]
+                max_len = len(col["label"])
+                for row in rows:
+                    max_len = max(max_len, len(str(row.get(c_key, ""))))
+                col_widths.append(max_len)
+
+            def _format_cells(values: list[str]) -> str:
+                padded: list[str] = []
+                for col, width, val in zip(columns, col_widths, values):
+                    padded.append(val.rjust(width) if col["align"] == "right" else val.ljust(width))
+                return " | ".join(padded).rstrip()
+
+            lines: list[str] = [
+                f"{Texts.INV_TABLE_TITLE}:",
+                _format_cells([col["label"] for col in columns]),
+                "-+-".join("-" * width for width in col_widths),
+            ]
+            for row in rows:
+                lines.append(_format_cells([str(row.get(col["key"], "")) for col in columns]))
+
+            return {
+                "title": Texts.INV_TABLE_TITLE,
+                "empty": False,
+                "columns": columns,
+                "rows": rows,
+                "text": "\n".join(lines),
+            }
 
     def _prepare_npc_state(self, npc: NPCData) -> None:
         states = npc.get("states", {})
@@ -631,11 +1005,14 @@ class GameState:
                         return img
             return str(room.get("img", "???"))
 
-    def log(self, type_str: str, text: Any) -> None:
+    def log(self, type_str: str, text: Any, *, table: InventoryTableData | None = None) -> None:
         if self.silent:
             return
         with self.lock:
-            self.logs.append({"type": type_str, "text": str(text), "turn": self.time})
+            entry: LogEntry = {"type": type_str, "text": str(text), "turn": self.time}
+            if table is not None:
+                entry["table"] = table
+            self.logs.append(entry)
 
     def get_logs(self) -> list[LogEntry]:
         with self.lock:
@@ -799,7 +1176,347 @@ class GameState:
                 "minimap_position": minimap_position,
                 "minimap_data": minimap_data,
                 "ui_mode": str(self.config.get("ui_mode") or "classic"),
+                "inventory_table": self.build_inventory_table(),
+                "affordances": self.build_affordances(),
             }
+
+    def build_affordances(self) -> AffordancesData:
+        """Build clickable parser affordance chips for the current game state."""
+        from engine.handlers.common import CommonHandler
+
+        with self.lock:
+            enabled = bool(self.config.get("settings", {}).get("show_affordances", True))
+            if not enabled or self.game_over:
+                return {"enabled": False, "mode": "explore", "chips": []}
+
+            chips: list[AffordanceChip] = []
+
+            if self.disambiguation is not None:
+                for idx, cand in enumerate(self.disambiguation.get("candidates", []), start=1):
+                    name = str(cand.get(ATTR_NAME, f"Option {idx}"))
+                    num_cmd = str(idx)
+                    chips.append(
+                        {
+                            "id": f"disambig:{idx}",
+                            "label": f"[{idx}] {name}",
+                            "command": num_cmd,
+                            "kind": "dialogue",
+                            "insert_text": num_cmd,
+                            "hint": num_cmd,
+                        }
+                    )
+                chips.append(
+                    {
+                        "id": "action:cancel",
+                        "label": Texts.AFFORDANCE_LABEL_CANCEL,
+                        "command": Texts.AFFORDANCE_CMD_CANCEL,
+                        "kind": "action",
+                        "insert_text": Texts.AFFORDANCE_CMD_CANCEL,
+                        "hint": Texts.AFFORDANCE_CMD_CANCEL,
+                    }
+                )
+                return {"enabled": True, "mode": "disambiguation", "chips": chips}
+
+            if self.dialogue_active and self.dialogue_partner is not None:
+                visible_topics, _ = self.dialogue_system.get_visible_topics(self.dialogue_partner)
+                for idx, (topic_key, entry) in enumerate(visible_topics, start=1):
+                    raw_lbl = (
+                        str(entry.get("label", topic_key))
+                        if isinstance(entry, dict)
+                        else topic_key.capitalize()
+                    )
+                    short_lbl = (
+                        raw_lbl if len(raw_lbl) <= 38 else raw_lbl[:37].rstrip() + "…"
+                    )
+                    num_cmd = str(idx)
+                    chips.append(
+                        {
+                            "id": f"dialogue:{topic_key}",
+                            "label": f"[{idx}] {short_lbl}",
+                            "command": num_cmd,
+                            "kind": "dialogue",
+                            "insert_text": num_cmd,
+                            "hint": raw_lbl,
+                        }
+                    )
+                if self.config.get("knowledge_notes") or self.knowledge:
+                    chips.append(
+                        {
+                            "id": "action:notes",
+                            "label": Texts.AFFORDANCE_LABEL_NOTES,
+                            "command": Texts.AFFORDANCE_CMD_NOTES,
+                            "kind": "action",
+                            "insert_text": Texts.AFFORDANCE_CMD_NOTES,
+                            "hint": Texts.AFFORDANCE_CMD_NOTES,
+                        }
+                    )
+                chips.append(
+                    {
+                        "id": "action:end_dialogue",
+                        "label": Texts.AFFORDANCE_LABEL_END_DIALOGUE,
+                        "command": Texts.AFFORDANCE_CMD_END_DIALOGUE,
+                        "kind": "action",
+                        "insert_text": Texts.AFFORDANCE_CMD_END_DIALOGUE,
+                        "hint": Texts.AFFORDANCE_CMD_END_DIALOGUE,
+                    }
+                )
+                return {"enabled": True, "mode": "dialogue", "chips": chips}
+
+            if self.hidden_in is not None:
+                chips.extend(
+                    [
+                        {
+                            "id": "action:leave_hide",
+                            "label": Texts.AFFORDANCE_LABEL_LEAVE_HIDE,
+                            "command": Texts.AFFORDANCE_CMD_LEAVE_HIDE,
+                            "kind": "exit",
+                            "insert_text": Texts.AFFORDANCE_CMD_LEAVE_HIDE,
+                            "hint": Texts.AFFORDANCE_CMD_LEAVE_HIDE,
+                        },
+                        {
+                            "id": "action:look",
+                            "label": Texts.AFFORDANCE_LABEL_LOOK,
+                            "command": Texts.AFFORDANCE_CMD_LOOK,
+                            "kind": "action",
+                            "insert_text": Texts.AFFORDANCE_CMD_LOOK,
+                            "hint": Texts.AFFORDANCE_CMD_LOOK,
+                        },
+                        {
+                            "id": "action:listen",
+                            "label": Texts.AFFORDANCE_LABEL_LISTEN,
+                            "command": Texts.AFFORDANCE_CMD_LISTEN,
+                            "kind": "action",
+                            "insert_text": Texts.AFFORDANCE_CMD_LISTEN,
+                            "hint": Texts.AFFORDANCE_CMD_LISTEN,
+                        },
+                        {
+                            "id": "action:wait",
+                            "label": Texts.AFFORDANCE_LABEL_WAIT,
+                            "command": Texts.AFFORDANCE_CMD_WAIT,
+                            "kind": "action",
+                            "insert_text": Texts.AFFORDANCE_CMD_WAIT,
+                            "hint": Texts.AFFORDANCE_CMD_WAIT,
+                        },
+                    ]
+                )
+                return {"enabled": True, "mode": "hidden", "chips": chips}
+
+            room_is_dark = self.is_room_dark(self.location)
+            room = self.rooms.get(self.location)
+
+            # 1. Exits
+            if room:
+                for direction in self.get_visible_exits(self.location):
+                    dir_label = Texts.direction_name(direction)
+                    cmd = dir_label.lower()
+                    chips.append(
+                        {
+                            "id": f"exit:{direction}",
+                            "label": dir_label,
+                            "command": cmd,
+                            "kind": "exit",
+                            "insert_text": cmd,
+                            "hint": cmd,
+                        }
+                    )
+
+            # 2. Present NPCs
+            if not room_is_dark:
+                for npc in self.npcs:
+                    if (
+                        npc.get("location") != self.location
+                        or npc.get("alive") is False
+                        or npc.get("remote_comms", False)
+                    ):
+                        continue
+                    disp_name = (
+                        self.ai.get_display_name(npc)
+                        if hasattr(self, "ai")
+                        else str(npc[ATTR_NAME])
+                    )
+                    if disp_name != str(npc[ATTR_NAME]):
+                        cmd = f"{Texts.AFFORDANCE_CMD_LOOK} {disp_name}"
+                    else:
+                        cmd = f"{Texts.AFFORDANCE_CMD_TALK} {disp_name}"
+                    chips.append(
+                        {
+                            "id": f"npc:{npc.get(ATTR_ID, disp_name)}",
+                            "label": disp_name,
+                            "command": cmd,
+                            "kind": "npc",
+                            "insert_text": disp_name,
+                            "hint": cmd,
+                        }
+                    )
+
+            # 3. Closed Doors & Visible Portals
+            listed_obj_ids: set[str] = set()
+            doors = get_connecting_doors(self, self.location)
+            for door in doors:
+                did = str(door.get(ATTR_ID, ""))
+                if room_is_dark and not self.connections.is_object_visible_in_dark(
+                    door, self.location
+                ):
+                    continue
+                if did:
+                    listed_obj_ids.add(did)
+                if not door.get("is_open", True):
+                    d_name = str(door[ATTR_NAME])
+                    cmd = f"{Texts.AFFORDANCE_CMD_OPEN} {d_name}"
+                    chips.append(
+                        {
+                            "id": f"door:{did or d_name}",
+                            "label": Texts.AFFORDANCE_PREFIX_OPEN.format(name=d_name),
+                            "command": cmd,
+                            "kind": "portal",
+                            "insert_text": d_name,
+                            "hint": cmd,
+                        }
+                    )
+
+            portals = get_connecting_portals(self, self.location)
+            for portal in portals:
+                pid = str(portal.get(ATTR_ID, ""))
+                if (pid and pid in listed_obj_ids) or portal.get("type") == TYPE_SCENERY:
+                    continue
+                if room_is_dark and not self.connections.is_object_visible_in_dark(
+                    portal, self.location
+                ):
+                    continue
+                if pid:
+                    listed_obj_ids.add(pid)
+                p_name = str(portal[ATTR_NAME])
+                conn = (
+                    self.connections.get_portal_connection(self.location, portal)
+                    if hasattr(self, "connections")
+                    else None
+                )
+                if portal.get("openable") and not portal.get("is_open", True):
+                    cmd = f"{Texts.AFFORDANCE_CMD_OPEN} {p_name}"
+                    label = Texts.AFFORDANCE_PREFIX_OPEN.format(name=p_name)
+                elif conn is not None and conn.can_peek:
+                    cmd = f"{Texts.AFFORDANCE_CMD_PEEK} {p_name}"
+                    label = Texts.AFFORDANCE_PREFIX_PEEK.format(name=p_name)
+                else:
+                    cmd = f"{Texts.AFFORDANCE_CMD_LOOK} {p_name}"
+                    label = p_name
+                chips.append(
+                    {
+                        "id": f"portal:{pid or p_name}",
+                        "label": label,
+                        "command": cmd,
+                        "kind": "portal",
+                        "insert_text": p_name,
+                        "hint": cmd,
+                    }
+                )
+
+            # 4. Visible Room Objects & Open Container Contents (safe inspect on left-click)
+            direct_objs = [
+                o for o in self.objects.values() if o.get("location") == self.location
+            ]
+            priority_objs: list[ObjectData] = []
+            secondary_objs: list[ObjectData] = []
+
+            def _is_dark_hidden(obj: ObjectData) -> bool:
+                return room_is_dark and not self.connections.is_object_visible_in_dark(
+                    obj, self.location
+                )
+
+            for obj in direct_objs:
+                oid = str(obj.get(ATTR_ID, ""))
+                if (oid and oid in listed_obj_ids) or obj.get("type") == TYPE_SCENERY:
+                    continue
+                if _is_dark_hidden(obj):
+                    continue
+                obj_type = obj.get("type")
+                if CommonHandler.is_open_container(obj):
+                    for child in self.objects.values():
+                        if child.get("location") != oid or child.get("type") == TYPE_SCENERY:
+                            continue
+                        cid = str(child.get(ATTR_ID, ""))
+                        if cid and cid in listed_obj_ids:
+                            continue
+                        if not _is_dark_hidden(child):
+                            priority_objs.append(child)
+                            if cid:
+                                listed_obj_ids.add(cid)
+                    secondary_objs.append(obj)
+                elif obj_type == TYPE_ITEM or (not obj_type and obj.get("weight", float("inf")) < float("inf")):
+                    priority_objs.append(obj)
+                elif obj_type in (TYPE_CONTAINER, TYPE_SURFACE, TYPE_FIXTURE):
+                    secondary_objs.append(obj)
+                if oid:
+                    listed_obj_ids.add(oid)
+
+            for obj in (priority_objs + secondary_objs)[:10]:
+                oid = str(obj.get(ATTR_ID, ""))
+                o_name = str(obj[ATTR_NAME])
+                cmd = f"{Texts.AFFORDANCE_CMD_LOOK} {o_name}"
+                chips.append(
+                    {
+                        "id": f"obj:{oid or o_name}",
+                        "label": o_name,
+                        "command": cmd,
+                        "kind": "object",
+                        "insert_text": o_name,
+                        "hint": cmd,
+                    }
+                )
+
+            # 5. Utility Actions
+            chips.extend(
+                [
+                    {
+                        "id": "action:look",
+                        "label": Texts.AFFORDANCE_LABEL_LOOK,
+                        "command": Texts.AFFORDANCE_CMD_LOOK,
+                        "kind": "action",
+                        "insert_text": Texts.AFFORDANCE_CMD_LOOK,
+                        "hint": Texts.AFFORDANCE_CMD_LOOK,
+                    },
+                    {
+                        "id": "action:inv",
+                        "label": Texts.AFFORDANCE_LABEL_INV,
+                        "command": Texts.AFFORDANCE_CMD_INV,
+                        "kind": "action",
+                        "insert_text": Texts.AFFORDANCE_CMD_INV,
+                        "hint": Texts.AFFORDANCE_CMD_INV,
+                    },
+                ]
+            )
+            if self.config.get("knowledge_notes"):
+                chips.append(
+                    {
+                        "id": "action:notes",
+                        "label": Texts.AFFORDANCE_LABEL_NOTES,
+                        "command": Texts.AFFORDANCE_CMD_NOTES,
+                        "kind": "action",
+                        "insert_text": Texts.AFFORDANCE_CMD_NOTES,
+                        "hint": Texts.AFFORDANCE_CMD_NOTES,
+                    }
+                )
+            chips.extend(
+                [
+                    {
+                        "id": "action:listen",
+                        "label": Texts.AFFORDANCE_LABEL_LISTEN,
+                        "command": Texts.AFFORDANCE_CMD_LISTEN,
+                        "kind": "action",
+                        "insert_text": Texts.AFFORDANCE_CMD_LISTEN,
+                        "hint": Texts.AFFORDANCE_CMD_LISTEN,
+                    },
+                    {
+                        "id": "action:wait",
+                        "label": Texts.AFFORDANCE_LABEL_WAIT,
+                        "command": Texts.AFFORDANCE_CMD_WAIT,
+                        "kind": "action",
+                        "insert_text": Texts.AFFORDANCE_CMD_WAIT,
+                        "hint": Texts.AFFORDANCE_CMD_WAIT,
+                    },
+                ]
+            )
+            return {"enabled": True, "mode": "explore", "chips": chips}
 
     def _visible_minimap_rooms(self) -> set[str]:
         """Return room IDs with direct line-of-sight from the player's current room."""
@@ -1009,6 +1726,7 @@ class GameState:
                 "trees": copy.deepcopy(self.trees.serialize()),
                 "events": copy.deepcopy(self.events.events),
                 "combinations": copy.deepcopy(self.combinations),
+                "item_meta": copy.deepcopy(self.item_meta),
             }
 
     def deserialize_state(
@@ -1062,6 +1780,14 @@ class GameState:
                 raw_knowledge = data.get("knowledge", [])
                 if not isinstance(raw_knowledge, (list, set, tuple)):
                     raise ValueError("'knowledge' im Spielstand ungültig.")
+                raw_item_meta = data.get("item_meta", {})
+                if not isinstance(raw_item_meta, dict):
+                    raise ValueError("'item_meta' im Spielstand ungültig.")
+                new_item_meta: dict[str, ItemMetaData] = {
+                    str(k): copy.deepcopy(v)
+                    for k, v in raw_item_meta.items()
+                    if isinstance(k, str) and isinstance(v, dict)
+                }
 
                 new_rooms = copy.deepcopy(raw_rooms)
                 new_location = data["location"]
@@ -1126,6 +1852,7 @@ class GameState:
                 self.stability = new_stability
                 self.elevation = new_elevation
                 self.knowledge = new_knowledge
+                self.item_meta = new_item_meta
                 self.hidden_in = new_hidden_in
                 self.game_over = new_game_over
                 self.pending_chapter_load = None

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from engine.constants import STATE_BROKEN, TYPE_CONTAINER
+from engine.constants import STATE_BROKEN, TYPE_CONTAINER, TYPE_FIXTURE, TYPE_ITEM
 from engine.schema import ObjectData, RecipeData
 
 ITEMS: dict[str, ObjectData] = {
     "marie_bookshelf": {
         "id": "marie_bookshelf",
         "name": "Bücherschrank",
-        "aliases": ["buecherschrank", "regal", "schrank"],
+        "aliases": ["buecherschrank", "bücherschrank", "regal", "schrank"],
         "location": "marie_room",
         "type": TYPE_CONTAINER,
         "state": STATE_BROKEN,
@@ -15,6 +15,104 @@ ITEMS: dict[str, ObjectData] = {
         "is_locked": False,
         "persist_across_chapters": True,
         "desc": "Der Bücherschrank hat eingeschlagene Glastüren; Glassplitter funkeln zwischen den alten Abenteuerromanen.",
+    },
+    "roy_cabin_door": {
+        "id": "roy_cabin_door",
+        "name": "Roys Kabinentür",
+        "aliases": [
+            "roys tuer",
+            "roys tür",
+            "tuer roy",
+            "tür roy",
+            "tür zu roy",
+            "roys kabinentuer",
+            "roys kabinentür",
+        ],
+        "location": "bruce_cabin",
+        "linked_exit": "west",
+        "type": TYPE_FIXTURE,
+        "is_open": False,
+        "is_locked": True,
+        "key_id": "roy_drawer_key",
+        "persist_across_chapters": False,
+        "acoustic_damping": 0.2,
+        "locked_msg": "Roys Kabinentür ist abgesperrt. Ohne einen passenden Kajütenschlüssel – oder einen anderen Weg in seine Koje – kommst du hier nicht hindurch.",
+        "desc": "Eine eng schließende Kajütentür aus dunklem Holz, die in Roys Matrosenkoje führt.",
+    },
+    "roy_porthole": {
+        "id": "roy_porthole",
+        "name": "Messingbullauge",
+        "aliases": [
+            "bullauge",
+            "messingbullauge",
+            "roys bullauge",
+            "bamboo bullauge",
+            "kajuetenbullauge",
+            "kajütenbullauge",
+            "rundfenster",
+        ],
+        "location": "pier",
+        "connects_to": "roy_cabin",
+        "two_way": True,
+        "type": TYPE_FIXTURE,
+        "transparent": True,
+        "openable": False,
+        "is_open": False,
+        "passable": False,
+        "pass_items": False,
+        "sight": "peek",
+        "light_spill": "spill",
+        "acoustic_closed": 0.25,
+        "acoustic_open": 0.25,
+        "on_peek": [{"type": "learn", "fact": "ep1b_recon_porthole"}],
+        "desc": "Ein angelaufenes, fest verschraubtes Messingbullauge im Rumpf der Bamboo, durch das man gedämpft in Roys Kabine spähen kann.",
+    },
+    "bamboo_hold_hatch": {
+        "id": "bamboo_hold_hatch",
+        "name": "Wartungsluke",
+        "aliases": [
+            "luke",
+            "wartungsluke",
+            "bodenluke",
+            "klappe",
+            "revisionsklappe",
+            "lukendeckel",
+        ],
+        "location": "bamboo_hold",
+        "connects_to": "roy_cabin",
+        "two_way": True,
+        "type": TYPE_FIXTURE,
+        "openable": True,
+        "is_open": False,
+        "is_locked": False,
+        "passable": "open",
+        "sight": "peek",
+        "light_spill": "spill",
+        "acoustic_closed": 0.2,
+        "acoustic_open": 0.8,
+        "on_open": [{"type": "learn", "fact": "ep1b_found_hold_hatch"}],
+        "desc": "Eine schmale, verrostete Wartungsluke zwischen den Spanten im dunklen Laderaum, die direkt unter den Bodenplanken von Roys Kabine mündet.",
+    },
+    "bamboo_crowbar": {
+        "id": "bamboo_crowbar",
+        "name": "Brecheisen",
+        "aliases": ["brecheisen", "stemmeisen", "eisenstange", "hebel", "werkzeug", "crowbar"],
+        "location": "bamboo_hold",
+        "type": TYPE_ITEM,
+        "weight": 1.4,
+        "desc": "Ein schweres, rostiges Brecheisen mit abgeflachter Spitze, ideal zum Aufhebeln klemmender Schlösser.",
+    },
+    "bamboo_ship_bell": {
+        "id": "bamboo_ship_bell",
+        "name": "Schiffsglocke",
+        "aliases": ["glocke", "schiffsglocke", "messingglocke", "bamboo glocke"],
+        "location": "pier",
+        "type": TYPE_FIXTURE,
+        "playable": True,
+        "play_noise": 0.9,
+        "play_text": "Du schlägst kräftig gegen die salzverkrustete Schiffsglocke der Bamboo – ein schriller Messington hallt laut über den Pier und bis in die Kajüten.",
+        "on_play": [{"type": "learn", "fact": "ep1b_rang_ship_bell"}],
+        "desc": "Eine angelaufene Messingglocke am Poller neben der Bamboo. Ein kräftiger Schlag dürfte jeden an Bord aufschrecken.",
     },
     "roy_drawer": {
         "id": "roy_drawer",
@@ -38,6 +136,7 @@ ITEMS: dict[str, ObjectData] = {
         "openable": True,
         "max_weight": 8.0,
         "movable": False,
+        "restricted_actions": ["take", "open", "break", "use"],
     },
     "roy_drawer_key": {
         "id": "roy_drawer_key",
@@ -49,12 +148,14 @@ ITEMS: dict[str, ObjectData] = {
             "schlüssel",
             "kajuetenschluessel",
             "kajütenschlüssel",
+            "kabinenschluessel",
+            "kabinenschlüssel",
             "messingschluessel",
             "messingschlüssel",
             "schubladenschluessel",
             "schubladenschlüssel",
         ],
-        "desc": "Ein kleiner, leicht öliger Messingschlüssel, den Chris für die Kajütenschlösser der Bamboo aufbewahrt.",
+        "desc": "Ein kleiner, leicht öliger Messingschlüssel, den Chris für die Kajütentüren und -schlösser der Bamboo aufbewahrt.",
         "location": "chris_cupboard",
         "type": "item",
         "weight": 0.1,
@@ -85,4 +186,19 @@ ITEMS: dict[str, ObjectData] = {
     },
 }
 
-COMBINATIONS: list[RecipeData] = []
+COMBINATIONS: list[RecipeData] = [
+    {
+        "id": "ep1b_pry_roy_drawer",
+        "verb": "use",
+        "items": ["bamboo_crowbar", "roy_drawer"],
+        "condition": {"type": "object_state", "item": "roy_drawer", "is_locked": True},
+        "message": (
+            "Mit einem metallischen Knirschen hebelst du das Messingschloss von Roys Schublade "
+            "mit dem Brecheisen auf!"
+        ),
+        "effects": [
+            {"type": "update_object", "target": "roy_drawer", "updates": {"is_locked": False, "is_open": True}},
+            {"type": "learn", "fact": "ep1b_pried_roy_drawer"},
+        ],
+    },
+]

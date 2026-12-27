@@ -367,7 +367,7 @@ class StoryLoader:
                 "play": ["spiel", "spiele", "spielen", "play", "klimpere", "klimpern", "musiziere", "musizieren"],
                 "talk": ["rede", "sprich", "frag", "befrage", "kommuniziere", "funk", "sagen"],
                 "order": ["befiehl", "befehlen", "order", "kommandiere", "kommandieren", "anweisen"],
-                "open": ["öffne", "oeffne", "öffnen", "aufmachen", "open"],
+                "open": ["öffne", "oeffne", "öffnen", "aufmachen", "aufschließen", "aufschliessen", "entsperren", "unlock", "open"],
                 "close": ["schließe", "zumachen", "schliess", "close"],
                 "turn_on": [
                     "einschalten", "anschalten", "anmachen", "anzünden", "anzuenden",
@@ -398,6 +398,7 @@ class StoryLoader:
                 "journal": ["journal", "logbuch", "aufgaben", "quests", "ziele", "j"],
                 "notes": ["notizen", "notizbuch", "hinweise", "spuren", "notes", "clues"],
                 "climb": ["klettere", "climb", "steige", "erklimme"],
+                "stand": ["aufstehen", "stehe", "steh", "stand"],
             },
             "directions": {
                 "north": ["n", "nord", "norden"],

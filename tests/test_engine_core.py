@@ -1663,5 +1663,670 @@ class EffectAndHardeningTests(unittest.TestCase):
             self.assertFalse(g.objects["toggle_lamp"]["lit"])
 
 
+class InventoryTableTests(unittest.TestCase):
+    base_vocab: dict[str, Any]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        ep0_cfg = StoryLoader.load_chapter(EP0, raise_on_error=True)
+        assert ep0_cfg is not None
+        cls.base_vocab = copy.deepcopy(ep0_cfg.get("vocabulary", {}))
+
+    @classmethod
+    def _table_config(cls, *, with_scale: bool = True, comb_mode: str = "discovered") -> dict[str, Any]:
+        from engine.schema import validate_game_config
+
+        cfg: dict[str, Any] = {
+            "meta": {"name": "Inv Table Test", "start_room": "hall"},
+            "settings": {"inventory_combinable_hint": comb_mode},
+            "vocabulary": copy.deepcopy(cls.base_vocab),
+            "rooms": {
+                "hall": {"id": "hall", "name": "Große Halle", "desc": "Eine Halle.", "exits": {"east": "study"}},
+                "study": {"id": "study", "name": "Arbeitszimmer", "desc": "Ein Zimmer.", "exits": {"west": "hall"}},
+            },
+            "objects": {
+                "badge": {
+                    "id": "badge",
+                    "name": "Ausweis",
+                    "aliases": ["ausweis"],
+                    "location": "inventory",
+                    "type": "item",
+                    "weight": 0.05,
+                },
+                "flashlight": {
+                    "id": "flashlight",
+                    "name": "Taschenlampe",
+                    "aliases": ["lampe"],
+                    "location": "inventory",
+                    "type": "item",
+                    "weight": 0.4,
+                    "light_source": True,
+                    "lit": False,
+                    "fuel": 60,
+                },
+                "bag": {
+                    "id": "bag",
+                    "name": "Umhängetasche",
+                    "aliases": ["tasche"],
+                    "location": "hall",
+                    "type": "container",
+                    "is_open": True,
+                    "weight": 0.5,
+                },
+                "note": {
+                    "id": "note",
+                    "name": "Notizzettel",
+                    "aliases": ["notiz", "zettel"],
+                    "location": "study",
+                    "type": "item",
+                    "weight": 0.02,
+                    "read_text": "Code 4711",
+                },
+                "box": {
+                    "id": "box",
+                    "name": "Schatulle",
+                    "aliases": ["schatulle"],
+                    "location": "study",
+                    "type": "container",
+                    "is_open": True,
+                    "weight": 50.0,
+                },
+                "idol": {
+                    "id": "idol",
+                    "name": "Bronzeidol",
+                    "aliases": ["idol"],
+                    "location": "box",
+                    "type": "item",
+                    "weight": 0.67,
+                },
+                "key_chest": {
+                    "id": "key_chest",
+                    "name": "Messingschlüssel",
+                    "aliases": ["schlüssel"],
+                    "location": "study",
+                    "type": "item",
+                    "weight": 0.1,
+                },
+                "locked_door": {
+                    "id": "locked_door",
+                    "name": "Truhe",
+                    "aliases": ["truhe"],
+                    "location": "study",
+                    "type": "container",
+                    "is_open": False,
+                    "is_locked": True,
+                    "key_id": "key_chest",
+                },
+                "flute": {
+                    "id": "flute",
+                    "name": "Flöte",
+                    "aliases": ["flöte"],
+                    "location": "hall",
+                    "type": "item",
+                    "weight": 0.3,
+                    "playable": True,
+                    "play_text": "Eine klare Melodie erklingt.",
+                },
+                "glass": {
+                    "id": "glass",
+                    "name": "Trinkglas",
+                    "aliases": ["glas"],
+                    "location": "hall",
+                    "type": "item",
+                    "weight": 0.25,
+                    "acoustic_boost": 0.7,
+                },
+                "study_door": {
+                    "id": "study_door",
+                    "name": "Studierzimmertür",
+                    "aliases": ["tür"],
+                    "location": "hall",
+                    "type": "fixture",
+                    "linked_exit": "east",
+                    "is_open": False,
+                },
+                "dollars_1": {
+                    "id": "dollars_1",
+                    "name": "Dollarnoten",
+                    "aliases": ["geld", "dollar"],
+                    "location": "hall",
+                    "type": "item",
+                    "is_resource": True,
+                    "resource_id": "dollars",
+                    "count": 35,
+                    "weight": 0.01,
+                },
+                "wire": {
+                    "id": "wire",
+                    "name": "Kupferdraht",
+                    "aliases": ["draht"],
+                    "location": "study",
+                    "type": "item",
+                    "weight": 0.1,
+                    "combinable_hint": False,
+                },
+                "cell": {
+                    "id": "cell",
+                    "name": "Batteriezelle",
+                    "aliases": ["batterie"],
+                    "location": "study",
+                    "type": "item",
+                    "weight": 0.2,
+                },
+                "beacon": {
+                    "id": "beacon",
+                    "name": "Signalboje",
+                    "aliases": ["boje"],
+                    "location": "void",
+                    "type": "item",
+                    "weight": 0.3,
+                },
+                "reward": {
+                    "id": "reward",
+                    "name": "Briefmarke",
+                    "aliases": ["briefmarke"],
+                    "location": "void",
+                    "type": "item",
+                    "weight": 0.01,
+                },
+            },
+            "npcs": [
+                {
+                    "id": "inspector",
+                    "name": "Inspektor",
+                    "location": "study",
+                    "behavior_id": "idle",
+                    "dialogue": {
+                        "default": {
+                            "show_badge": {
+                                "label": "Ausweis",
+                                "show_item": "badge",
+                                "text": "Der Inspektor nickt.",
+                            },
+                            "gift_note": {
+                                "label": "Notiz",
+                                "condition": {"type": "knowledge", "value": "received_flute"},
+                                "text": "Danke für die Flöte!",
+                            },
+                        }
+                    },
+                }
+            ],
+            "combinations": [
+                {
+                    "id": "make_beacon",
+                    "verb": "use",
+                    "items": ["wire", "cell"],
+                    "blueprint": "know_beacon",
+                    "result": "beacon",
+                }
+            ],
+            "quests": {},
+            "events": [],
+            "narrative_trees": {},
+        }
+        if with_scale:
+            cfg["objects"]["scale"] = {
+                "id": "scale",
+                "name": "Präzisionswaage",
+                "aliases": ["waage"],
+                "location": "hall",
+                "type": "surface",
+                "is_scale": True,
+            }
+        return validate_game_config(cfg)
+
+    def test_empty_inventory_and_schema_validation(self) -> None:
+        from engine.schema import ConfigurationError, validate_game_config
+        from engine.strings import Texts
+
+        cfg = self._table_config(with_scale=False)
+        cfg["objects"]["badge"]["location"] = "hall"
+        cfg["objects"]["flashlight"]["location"] = "hall"
+        game = GameState(cfg)
+        parser = RuleBasedParser(game)
+        parser.parse("inventar")
+        self.assertEqual(game.logs[-1]["text"], Texts.INV_EMPTY)
+        snap = game.get_snapshot()
+        self.assertTrue(snap["inventory_table"]["empty"])
+
+        bad_hint = copy.deepcopy(cfg)
+        bad_hint["settings"]["inventory_combinable_hint"] = "spoiler"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_hint)
+
+        bad_weight = copy.deepcopy(cfg)
+        bad_weight["settings"]["inventory_show_weight"] = "maybe"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_weight)
+
+        bad_obj_hint = copy.deepcopy(cfg)
+        bad_obj_hint["objects"]["badge"]["combinable_hint"] = "yes"  # type: ignore[typeddict-item]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_obj_hint)
+
+    def test_found_location_tiered_weight_combinable_and_usage_tracking(self) -> None:
+        from engine.strings import Texts
+
+        # Without scale: weight column omitted in auto mode
+        no_scale_game = GameState(self._table_config(with_scale=False))
+        no_scale_cols = [c["key"] for c in no_scale_game.build_inventory_table()["columns"]]
+        self.assertNotIn("weight", no_scale_cols)
+
+        # Weighing by hand activates the adaptive weight column dynamically
+        RuleBasedParser(no_scale_game).parse("wiege ausweis")
+        no_scale_cols_after = [c["key"] for c in no_scale_game.build_inventory_table()["columns"]]
+        self.assertIn("weight", no_scale_cols_after)
+
+        # With scale & full playthrough checks
+        game = GameState(self._table_config(with_scale=True, comb_mode="discovered"))
+        parser = RuleBasedParser(game)
+
+        # Pick up resource + container + room items + nested container item
+        parser.parse("nimm dollarnoten")
+        parser.parse("nimm flöte")
+        parser.parse("nimm glas")
+        parser.parse("lausche an tür mit glas")
+        parser.parse("spiele flöte")
+        parser.parse("schalte lampe ein")
+        parser.parse("wiege taschenlampe")
+        parser.parse("nimm umhängetasche")
+        parser.parse("öffne tür")
+        parser.parse("gehe osten")
+        parser.parse("nimm notizzettel")
+        parser.parse("lies notizzettel")
+        parser.parse("nimm idol")
+        parser.parse("nimm schlüssel")
+        parser.parse("öffne truhe")
+        # Show item that NPC ignores vs item NPC reacts to
+        parser.parse("zeige notizzettel an inspektor")
+        parser.parse("zeige ausweis an inspektor")
+        # Check idol picked up in Arbeitszimmer (Schatulle) & preserved if dropped elsewhere
+        parser.parse("gehe westen")
+        parser.parse("lass idol fallen")
+        parser.parse("nimm idol")
+
+        # Weigh idol -> qualitative first, exact only after single-item scale measurement
+        table_before_scale = {r["id"]: r for r in game.build_inventory_table()["rows"]}
+        self.assertEqual(table_before_scale["idol"]["weight"], Texts.INV_WEIGHT_UNKNOWN)
+        parser.parse("wiege idol")
+        table_hand = {r["id"]: r for r in game.build_inventory_table()["rows"]}
+        self.assertEqual(table_hand["idol"]["weight"], Texts.INV_WEIGHT_FEEL_LIGHT)
+
+        # Putting two items on scale together must NOT assign combined weight to second item
+        parser.parse("lege flöte auf waage")
+        parser.parse("lege idol auf waage")
+        self.assertEqual(game.item_meta["flute"].get("weighed_exact_kg"), 0.3)
+        self.assertIsNone(game.item_meta["idol"].get("weighed_exact_kg"))
+
+        # Taking flute off leaves idol alone on scale, measuring idol at 0,67 kg (never combined 0,97 kg)
+        parser.parse("nimm flöte")
+        self.assertEqual(game.item_meta["idol"].get("weighed_exact_kg"), 0.67)
+        parser.parse("nimm idol")
+        table_after_scale = {r["id"]: r for r in game.build_inventory_table()["rows"]}
+        self.assertEqual(table_after_scale["flute"]["weight"], "0,30 kg")
+        self.assertEqual(table_after_scale["idol"]["weight"], "0,67 kg")
+
+        # Test receive_item + crafting result found_at + blueprint discovery
+        parser.parse("gehe osten")
+        parser.parse("nimm draht")
+        parser.parse("nimm batteriezelle")
+        # Before knowing blueprint: cell is "—", wire has combinable_hint=False -> "—"
+        pre_bp = {r["id"]: r for r in game.build_inventory_table()["rows"]}
+        self.assertEqual(pre_bp["cell"]["combinable"], Texts.INV_COMBINABLE_UNKNOWN)
+        self.assertEqual(pre_bp["wire"]["combinable"], Texts.INV_COMBINABLE_UNKNOWN)
+
+        game.add_knowledge("know_beacon")
+        post_bp = {r["id"]: r for r in game.build_inventory_table()["rows"]}
+        self.assertEqual(post_bp["cell"]["combinable"], Texts.INV_BOOL_YES)
+        self.assertEqual(post_bp["wire"]["combinable"], Texts.INV_COMBINABLE_UNKNOWN)
+
+        parser.parse("benutze draht mit batteriezelle")
+        game.effects.process({"type": "receive_item", "item": "reward"})
+
+        parser.parse("inventar")
+        inv_log = game.logs[-1]
+        self.assertIn("table", inv_log)
+        self.assertIn("Inventar:", inv_log["text"])
+        rows_by_id = {r["id"]: r for r in game.get_snapshot()["inventory_table"]["rows"]}
+
+        self.assertEqual(rows_by_id["badge"]["found_at"], "Startbesitz")
+        self.assertEqual(rows_by_id["badge"]["used"], "Ja")
+        self.assertIn("[LEUCHTET,", rows_by_id["flashlight"]["item"])
+        self.assertEqual(rows_by_id["flashlight"]["weight"], Texts.INV_WEIGHT_FEEL_LIGHT)
+        self.assertEqual(rows_by_id["flashlight"]["used"], "Ja")
+        self.assertEqual(rows_by_id["dollars_1"]["item"], "35x Dollarnoten")
+        self.assertEqual(rows_by_id["dollars_1"]["found_at"], "Große Halle")
+        self.assertEqual(rows_by_id["idol"]["found_at"], "Arbeitszimmer (Schatulle)")
+        self.assertEqual(rows_by_id["idol"]["weight"], "0,67 kg")
+        self.assertEqual(rows_by_id["idol"]["used"], "Ja")
+        self.assertEqual(rows_by_id["note"]["used"], "Ja")
+        self.assertEqual(rows_by_id["key_chest"]["used"], "Ja")
+        self.assertEqual(rows_by_id["glass"]["used"], "Ja")
+        self.assertEqual(rows_by_id["beacon"]["found_at"], "Arbeitszimmer")
+        self.assertEqual(rows_by_id["beacon"]["used"], "Nein")
+        self.assertEqual(rows_by_id["reward"]["found_at"], "Arbeitszimmer")
+        self.assertIn("[OFFEN]", rows_by_id["bag"]["item"])
+
+    def test_combinable_modes_save_load_v2_and_episode_transfer(self) -> None:
+        from engine.strings import Texts
+
+        # Mode "all" vs "off"
+        cfg_all = self._table_config(with_scale=False, comb_mode="all")
+        cfg_all["objects"]["cell"]["location"] = "inventory"
+        cfg_all["objects"]["wire"]["location"] = "inventory"
+        g_all = GameState(cfg_all)
+        rows_all = {r["id"]: r for r in g_all.build_inventory_table()["rows"]}
+        self.assertEqual(rows_all["cell"]["combinable"], Texts.INV_BOOL_YES)
+        self.assertEqual(rows_all["wire"]["combinable"], Texts.INV_BOOL_NO)
+        self.assertEqual(rows_all["badge"]["combinable"], Texts.INV_BOOL_NO)
+
+        cfg_off = self._table_config(with_scale=False, comb_mode="off")
+        g_off = GameState(cfg_off)
+        cols_off = [c["key"] for c in g_off.build_inventory_table()["columns"]]
+        self.assertNotIn("combinable", cols_off)
+
+        # Save/Load v2 persistence + backwards compatibility without item_meta
+        g = GameState(self._table_config(with_scale=True))
+        p = RuleBasedParser(g)
+        p.parse("öffne tür")
+        p.parse("gehe osten")
+        p.parse("nimm idol")
+        p.parse("gehe westen")
+        p.parse("lege idol auf waage")
+        p.parse("nimm idol")
+        p.parse("schalte lampe ein")
+
+        saved = g.serialize_state()
+        self.assertIn("item_meta", saved)
+
+        g_reloaded = GameState(self._table_config(with_scale=True))
+        self.assertTrue(g_reloaded.deserialize_state(saved))
+        rows_reloaded = {r["id"]: r for r in g_reloaded.build_inventory_table()["rows"]}
+        self.assertEqual(rows_reloaded["idol"]["found_at"], "Arbeitszimmer (Schatulle)")
+        self.assertEqual(rows_reloaded["idol"]["weight"], "0,67 kg")
+        self.assertEqual(rows_reloaded["idol"]["used"], "Ja")
+        self.assertEqual(rows_reloaded["flashlight"]["used"], "Ja")
+
+        legacy_save = copy.deepcopy(saved)
+        legacy_save.pop("item_meta", None)
+        g_legacy = GameState(self._table_config(with_scale=True))
+        self.assertTrue(g_legacy.deserialize_state(legacy_save))
+
+        # Episode transfer preserves held item_meta
+        transfer = g.export_transfer_state()
+        g_ep2 = GameState(self._table_config(with_scale=True), transfer_state=transfer)
+        rows_ep2 = {r["id"]: r for r in g_ep2.build_inventory_table()["rows"]}
+        self.assertEqual(rows_ep2["idol"]["found_at"], "Arbeitszimmer (Schatulle)")
+        self.assertEqual(rows_ep2["idol"]["weight"], "0,67 kg")
+        self.assertEqual(rows_ep2["idol"]["used"], "Ja")
+
+    def test_stand_up_command_surface_dative_and_dialogue_active_condition(self) -> None:
+        from engine.schema import ConfigurationError, validate_game_config
+        from engine.strings import Texts
+
+        cfg = self._table_config(with_scale=True)
+        cfg["settings"]["allow_oracle"] = False
+        cfg["objects"]["sill"] = {
+            "id": "sill",
+            "name": "Fensterbank",
+            "location": "hall",
+            "type": "surface",
+        }
+        cfg["objects"]["marie_chest"] = {
+            "id": "marie_chest",
+            "name": "Maries Kommode",
+            "location": "hall",
+            "type": "surface",
+        }
+        cfg["objects"]["bench_item"] = {
+            "id": "bench_item",
+            "name": "Glasmurmel",
+            "location": "sill",
+            "type": "item",
+            "weight": 0.05,
+        }
+        cfg["objects"]["chest_item"] = {
+            "id": "chest_item",
+            "name": "Haarnadel",
+            "location": "marie_chest",
+            "type": "item",
+            "weight": 0.02,
+        }
+        cfg["objects"]["hide_cabinet"] = {
+            "id": "hide_cabinet",
+            "name": "Wandschrank",
+            "aliases": ["wandschrank"],
+            "location": "hall",
+            "type": "container",
+            "is_open": True,
+            "hiding_spot": True,
+        }
+        game = GameState(validate_game_config(cfg))
+        rb = RuleBasedParser(game)
+
+        # 1. stehe auf when standing replies MOVE_ALREADY_STANDING (not ORACLE_DISABLED)
+        game.logs.clear()
+        rb.parse("stehe auf")
+        self.assertEqual(game.logs[-1]["text"], Texts.MOVE_ALREADY_STANDING)
+        self.assertNotIn(Texts.ORACLE_DISABLED, [e["text"] for e in game.logs])
+
+        # 2. stehe auf when hiding leaves hiding spot cleanly
+        rb.parse("verstecke wandschrank")
+        self.assertEqual(game.hidden_in, "hide_cabinet")
+        rb.parse("stehe auf")
+        self.assertIsNone(game.hidden_in)
+
+        sp = SpacyParser(game)
+        if sp.available:
+            game.logs.clear()
+            sp.parse("stehe auf")
+            self.assertEqual(game.logs[-1]["text"], Texts.MOVE_ALREADY_STANDING)
+
+        # 3. Surface dative grammar formatting
+        game.logs.clear()
+        rb.parse("schaue")
+        look_text = "\n".join(e["text"] for e in game.logs)
+        self.assertIn("Auf der Fensterbank: Glasmurmel", look_text)
+        self.assertIn("Auf Maries Kommode: Haarnadel", look_text)
+        self.assertIn("Auf der Präzisionswaage ist nichts.", look_text)
+
+        # 4. dialogue_active condition + NPC knowledge/greetings schema validation
+        self.assertFalse(game.events.evaluate_condition({"type": "dialogue_active"}))
+        self.assertTrue(game.events.evaluate_condition({"type": "dialogue_active", "not": True}))
+        game.dialogue_active = True
+        self.assertTrue(game.events.evaluate_condition({"type": "dialogue_active"}))
+        self.assertFalse(game.events.evaluate_condition({"type": "dialogue_active", "not": True}))
+
+        bad_knowledge = copy.deepcopy(cfg)
+        bad_knowledge["npcs"][0]["knowledge"] = [""]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_knowledge)
+
+        bad_greetings = copy.deepcopy(cfg)
+        bad_greetings["npcs"][0]["dialogue"]["default"]["greetings"] = [{"priority": 1}]
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_greetings)
+
+    def test_clickable_affordances_modes_anti_spoiler_and_validation(self) -> None:
+        from engine.schema import ConfigurationError, validate_game_config
+
+        cfg = self._table_config(with_scale=False)
+        cfg["knowledge_notes"] = {"seen_clue": "Eine wichtige Spur."}
+        cfg["objects"]["scenery_dust"] = {
+            "id": "scenery_dust",
+            "name": "Staubflocken",
+            "location": "hall",
+            "type": "scenery",
+            "desc": "Staub.",
+        }
+        cfg["objects"]["peek_window"] = {
+            "id": "peek_window",
+            "name": "Flurfenster",
+            "aliases": ["fenster"],
+            "location": "hall",
+            "type": "fixture",
+            "connects_to": "study",
+            "sight": "peek",
+            "desc": "Ein Fenster ins Arbeitszimmer.",
+        }
+        cfg["objects"]["glow_button"] = {
+            "id": "glow_button",
+            "name": "Notknopf",
+            "aliases": ["notknopf"],
+            "location": "hall",
+            "type": "fixture",
+            "visible_in_dark": True,
+            "desc": "Leuchtet im Dunkeln.",
+        }
+        cfg["objects"]["hide_cupboard"] = {
+            "id": "hide_cupboard",
+            "name": "Besenschrank",
+            "aliases": ["besenschrank"],
+            "location": "hall",
+            "type": "container",
+            "is_open": True,
+            "hiding_spot": True,
+            "desc": "Geräumiger Schrank.",
+        }
+        cfg["npcs"].extend(
+            [
+                {
+                    "id": "guard_masked",
+                    "name": "Räuber",
+                    "location": "hall",
+                    "behavior_id": "idle",
+                    "overrides": [
+                        {
+                            "id": "mask_override",
+                            "condition": {"type": "knowledge", "value": "mask_on"},
+                            "target": "hall",
+                            "priority": 50,
+                            "concealed_name": "Vermummte Gestalt",
+                        }
+                    ],
+                    "dialogue": {
+                        "default": {
+                            "greeting": "Wer da?",
+                            "visible_topic": {
+                                "label": "Nach dem Schlüssel fragen",
+                                "text": "Welcher Schlüssel?",
+                            },
+                            "hidden_secret": {
+                                "label": "Geheimnis",
+                                "hidden": True,
+                                "keywords": ["geheimnis"],
+                                "text": "Psst.",
+                            },
+                            "locked_topic": {
+                                "label": "Verschlossenes Thema",
+                                "condition": {"type": "knowledge", "value": "never_learned"},
+                                "text": "Nein.",
+                            },
+                        }
+                    },
+                },
+                {
+                    "id": "remote_voice",
+                    "name": "Funkzentrale",
+                    "location": "void",
+                    "remote_comms": True,
+                    "behavior_id": "idle",
+                },
+                {
+                    "id": "dead_npc",
+                    "name": "Leiche",
+                    "location": "hall",
+                    "alive": False,
+                    "behavior_id": "idle",
+                },
+            ]
+        )
+
+        # Schema validation for settings.show_affordances
+        validate_game_config(cfg)
+        bad_aff = copy.deepcopy(cfg)
+        bad_aff["settings"]["show_affordances"] = "yes"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_aff)
+
+        game = GameState(validate_game_config(cfg))
+
+        # 1. Explore mode: exits, closed door -> öffne, peekable portal -> schaue durch,
+        # safe object -> schaue, excludes scenery / dead / remote NPCs
+        aff_explore = game.get_snapshot()["affordances"]
+        self.assertTrue(aff_explore["enabled"])
+        self.assertEqual(aff_explore["mode"], "explore")
+        cmds = [c["command"] for c in aff_explore["chips"]]
+        labels = [c["label"] for c in aff_explore["chips"]]
+        self.assertIn("osten", cmds)
+        self.assertIn("öffne Studierzimmertür", cmds)
+        self.assertIn("schaue durch Flurfenster", cmds)
+        self.assertIn("rede mit Räuber", cmds)
+        self.assertIn("notizen", cmds)
+        self.assertNotIn("schaue Staubflocken", cmds)
+        self.assertNotIn("rede mit Funkzentrale", cmds)
+        self.assertNotIn("rede mit Leiche", cmds)
+        self.assertTrue(any(l == "Osten" for l in labels))
+
+        # Concealed NPC hides real name in command & label
+        game.add_knowledge("mask_on")
+        aff_masked = game.build_affordances()
+        npc_cmds = [c["command"] for c in aff_masked["chips"] if c["kind"] == "npc"]
+        self.assertIn("schaue Vermummte Gestalt", npc_cmds)
+        self.assertFalse(any("Räuber" in cmd for cmd in npc_cmds))
+
+        # Dark room hides non-visible_in_dark items & NPCs
+        game.rooms["hall"]["dark"] = True
+        aff_dark = game.build_affordances()
+        dark_cmds = [c["command"] for c in aff_dark["chips"]]
+        self.assertFalse(any(c["kind"] == "npc" for c in aff_dark["chips"]))
+        self.assertIn("schaue Notknopf", dark_cmds)
+        self.assertNotIn("schaue Flöte", dark_cmds)
+        game.rooms["hall"]["dark"] = False
+
+        # 2. Hidden mode
+        game.hidden_in = "hide_cupboard"
+        aff_hidden = game.build_affordances()
+        self.assertEqual(aff_hidden["mode"], "hidden")
+        self.assertEqual(
+            [c["command"] for c in aff_hidden["chips"]],
+            ["raus", "schaue", "lausche", "warte"],
+        )
+        game.hidden_in = None
+
+        # 3. Dialogue mode exposes only unlocked visible topics (never hidden/locked)
+        guard = next(n for n in game.npcs if n["id"] == "guard_masked")
+        game.dialogue_active = True
+        game.dialogue_partner = guard
+        aff_dlg = game.build_affordances()
+        self.assertEqual(aff_dlg["mode"], "dialogue")
+        dlg_labels = [c["label"] for c in aff_dlg["chips"]]
+        self.assertTrue(any("Nach dem Schlüssel fragen" in lbl for lbl in dlg_labels))
+        self.assertFalse(any("Geheimnis" in lbl for lbl in dlg_labels))
+        self.assertFalse(any("Verschlossenes Thema" in lbl for lbl in dlg_labels))
+        self.assertIn("tschüss", [c["command"] for c in aff_dlg["chips"]])
+        game.dialogue_active = False
+        game.dialogue_partner = None
+
+        # 4. Disambiguation mode
+        game.disambiguation = {
+            "verb": "take",
+            "full_args": ["brief"],
+            "ambiguous_words": ["brief"],
+            "candidates": [{"id": "a", "name": "Brief A"}, {"id": "b", "name": "Brief B"}],
+        }
+        aff_dis = game.build_affordances()
+        self.assertEqual(aff_dis["mode"], "disambiguation")
+        self.assertEqual([c["command"] for c in aff_dis["chips"]], ["1", "2", "stop"])
+        game.disambiguation = None
+
+        # 5. settings.show_affordances = False disables snapshot affordances
+        game.config["settings"]["show_affordances"] = False
+        aff_off = game.get_snapshot()["affordances"]
+        self.assertFalse(aff_off["enabled"])
+        self.assertEqual(aff_off["chips"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

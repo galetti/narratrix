@@ -18,6 +18,11 @@ NPCS: list[NPCData] = [
             "You last saw Marie's tea cup moved and worry about the staged break-in. "
             "Stay in character and never invent clues, suspects, or facts you did not observe."
         ),
+        "knowledge": [
+            "You own the guesthouse on Maupiti Island where Marie, Sue, and Anita stay (Lucie left a few days ago).",
+            "Marie went missing yesterday evening; her teacup was moved and her bedroom window was smashed.",
+            "Since early morning you have heard muffled whispering from Anita's room.",
+        ],
         "schedule": [
             {
                 "id": "ep1_maguy_lunch",
@@ -29,8 +34,8 @@ NPCS: list[NPCData] = [
             },
             {
                 "id": "ep1_maguy_saloon",
-                "rooms": {"saloon": 60, "kitchen": 40},
-                "stay_minutes": 4,
+                "rooms": {"maguy_room": 50, "saloon": 30, "kitchen": 20},
+                "stay_minutes": 5,
                 "priority": 0,
             },
         ],
@@ -40,6 +45,40 @@ NPCS: list[NPCData] = [
                     "Guten Morgen, Monsieur Lange. Kapitän Bob hat mir erzählt, dass ein Privatdetektiv "
                     "an Bord der Brisban ist. Bitte – ich brauche Ihre Hilfe."
                 ),
+                "greetings": [
+                    {
+                        "priority": 40,
+                        "condition": {"type": "tree_state", "tree": "ep1_roy_breakin", "node": "beaten_no_book_unknown"},
+                        "text": (
+                            "Heilige Mutter Gottes, Monsieur Lange! Sie bluten ja – hat der Einbrecher "
+                            "Sie niedergeschlagen und Maries Buch entwendet?!"
+                        ),
+                    },
+                    {
+                        "priority": 30,
+                        "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                        "text": (
+                            "Monsieur Lange, ich habe aus dem Flur dieses schreckliche Klirren gehört! "
+                            "Was haben Sie in Maries Zimmer entdeckt?"
+                        ),
+                    },
+                    {
+                        "priority": 20,
+                        "condition": {"type": "knowledge", "value": "ep1_roy_approaching"},
+                        "text": (
+                            "Psst, Monsieur Lange! Draußen auf der Veranda schleicht jemand herum – "
+                            "ich fürchte um Maries Zimmer!"
+                        ),
+                    },
+                    {
+                        "priority": 10,
+                        "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                        "text": (
+                            "Monsieur Lange, haben Sie in Maries Zimmer oder bei den anderen Gästen "
+                            "bereits etwas herausgefunden?"
+                        ),
+                    },
+                ],
                 "default": "Ich bete für Marie, aber diese ganze Geschichte macht mir Angst.",
                 "caught_stealing": {
                     "text": (
@@ -66,6 +105,8 @@ NPCS: list[NPCData] = [
                         "worum geht es",
                         "was ist los",
                         "maries zimmer",
+                        "ihr zimmer",
+                        "das zimmer",
                         "zimmerschluessel",
                         "zimmerschlüssel",
                         "zimmertuer",
@@ -77,7 +118,6 @@ NPCS: list[NPCData] = [
                         "oeffnen",
                         "öffnen",
                         "zugang",
-                        "zimmer",
                         "tuer",
                         "tür",
                         "geschehen",
@@ -255,9 +295,28 @@ NPCS: list[NPCData] = [
                     ),
                     "effect": {"type": "learn", "fact": "ep1_reported_ambush"},
                 },
+                "hidden_marie_after_briefing": {
+                    "label": "Noch einmal nach Marie und den Umständen fragen",
+                    "hidden": True,
+                    "intent": "Ask Maguy again what happened to Marie after the initial briefing.",
+                    "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                    "keywords": [
+                        "marie",
+                        "was ist passiert",
+                        "was ist geschehen",
+                        "verschwinden",
+                        "verschwunden",
+                    ],
+                    "text": (
+                        "Marie hat bis gestern Abend ruhig in ihrem Zimmer gewohnt – und dann war die "
+                        "Scheibe zerbrochen und sie wie vom Erdboden verschluckt. Bitte sehen Sie dort "
+                        "nach Spuren und sprechen Sie mit Sue und Bob."
+                    ),
+                },
                 "hidden_bob": {
                     "label": "Nach Kapitän Bob fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about Captain Bob.",
                     "condition": {"type": "knowledge", "value": "ep1_bob_contradicted", "not": True},
                     "keywords": ["bob", "kapitän bob", "kapitaen bob"],
                     "text": (
@@ -266,8 +325,9 @@ NPCS: list[NPCData] = [
                     ),
                 },
                 "hidden_bob_after": {
-                    "label": "Nach Kapitän Bob fragen",
+                    "label": "Nach Kapitän Bob und seinem Geständnis fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about Captain Bob after he admitted his argument with Marie.",
                     "condition": {"type": "knowledge", "value": "ep1_bob_contradicted"},
                     "keywords": ["bob", "kapitän bob", "kapitaen bob"],
                     "text": (
@@ -278,6 +338,7 @@ NPCS: list[NPCData] = [
                 "hidden_sue": {
                     "label": "Nach Sue fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about Sue.",
                     "keywords": ["sue"],
                     "text": (
                         "Sue ist ein gutes Mädchen, aber viel zu nervös. Sie redet den ganzen Tag, "
@@ -287,6 +348,7 @@ NPCS: list[NPCData] = [
                 "hidden_whispering": {
                     "label": "Nach dem Flüstern in Anitas Zimmer fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about the mysterious whispering from Anita's room.",
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -303,6 +365,7 @@ NPCS: list[NPCData] = [
                 "hidden_whispering_after": {
                     "label": "Maguy von dem belauschten Flüstern über das Klavier berichten",
                     "hidden": True,
+                    "intent": "Tell Maguy about the overheard whispering linking a coin and the saloon piano.",
                     "condition": {"type": "knowledge", "value": "ep1_overheard_piano_hint"},
                     "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer"],
                     "text": (
@@ -313,6 +376,7 @@ NPCS: list[NPCData] = [
                 "hidden_anita": {
                     "label": "Nach Anita fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about Anita.",
                     "keywords": ["anita"],
                     "text": (
                         "Anita nimmt kein Blatt vor den Mund, besonders nicht über die Seeleute. "
@@ -322,6 +386,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew": {
                     "label": "Nach der Besatzung der Bamboo fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about the crew of the Bamboo.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
                     "text": (
@@ -332,6 +397,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew_after": {
                     "label": "Nach der Besatzung der Bamboo nach dem Einbruch fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about the Bamboo crew after catching Roy breaking in.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
                     "text": (
@@ -342,6 +408,7 @@ NPCS: list[NPCData] = [
                 "hidden_anton": {
                     "label": "Nach Anton fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about First Officer Anton.",
                     "keywords": ["anton"],
                     "text": (
                         "Der Erste Offizier der Brisban? Ein ruhiger, verschlossener Mann. "
@@ -351,6 +418,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach dem alten Fischer Juste fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about old fisherman Juste.",
                     "keywords": ["juste", "fischer"],
                     "text": (
                         "Der alte Juste lebt schon ewig am Nordstrand. Er redet viel von bösen Omen, "
@@ -360,6 +428,7 @@ NPCS: list[NPCData] = [
                 "hidden_brisban": {
                     "label": "Nach der Jacht Brisban fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about the yacht Brisban.",
                     "keywords": ["brisban", "jacht", "yacht"],
                     "text": (
                         "Die Brisban liegt unten am Pier. Ein stolzes Schiff – und eine Fügung Gottes, "
@@ -369,6 +438,7 @@ NPCS: list[NPCData] = [
                 "hidden_guesthouse": {
                     "label": "Nach dem Gästehaus und dem Salon fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about her guesthouse and the saloon.",
                     "keywords": ["gästehaus", "gaestehaus", "salon", "klavier", "pension"],
                     "text": (
                         "Dieses Haus ist mein Lebenswerk, Monsieur Lange. Ich halte streng auf Ordnung, "
@@ -378,6 +448,7 @@ NPCS: list[NPCData] = [
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about Cyclone Harry and the storm.",
                     "keywords": ["zyklon", "harry", "sturm", "unwetter"],
                     "text": (
                         "Zyklon Harry hat uns alle hier eingeschlossen. Die See ist noch immer unruhig, "
@@ -387,6 +458,7 @@ NPCS: list[NPCData] = [
                 "hidden_jerome_japan": {
                     "label": "Nach Jérômes eigentlicher Reise nach Japan fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about Jerome's original trip to Japan.",
                     "keywords": ["jérôme", "jerome", "japan", "detektiv", "auftrag"],
                     "text": (
                         "Kapitän Bob sagte mir, Sie seien eigentlich auf dem Weg zu einem Fall nach Japan gewesen. "
@@ -396,6 +468,7 @@ NPCS: list[NPCData] = [
                 "hidden_bob_argument": {
                     "label": "Nach dem Streit zwischen Bob und Marie fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about the argument between Captain Bob and Marie.",
                     "condition": {"type": "knowledge", "value": "ep1_sue_bob_argument"},
                     "keywords": ["streit", "krach", "eifersucht"],
                     "text": (
@@ -406,6 +479,7 @@ NPCS: list[NPCData] = [
                 "hidden_drugged_tea": {
                     "label": "Nach dem betäubten Tee fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about the camphor and ammonia found in Marie's teacup.",
                     "show_item": "marie_teacup",
                     "condition": {"type": "knowledge", "value": "ep1_clue_drugged_tea"},
                     "keywords": ["kampfer", "ammoniak", "betäubt", "betaeubt", "gift", "schlafmittel"],
@@ -417,6 +491,7 @@ NPCS: list[NPCData] = [
                 "hidden_window_inside": {
                     "label": "Nach dem von innen eingeschlagenen Fenster fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about the glass shards lying outside Marie's broken window.",
                     "condition": {"type": "knowledge", "value": "ep1_clue_window_inside"},
                     "keywords": ["fenster", "glasscheibe", "splitter", "scherben"],
                     "text": (
@@ -430,7 +505,7 @@ NPCS: list[NPCData] = [
                     "condition": {"type": "inventory", "item": "pirates_book"},
                     "show_item": "pirates_book",
                     "keywords": ["piratenbuch", "buch zeigen", "die piraten"],
-                    "intent": "Maguy das gefundene Piratenbuch zeigen",
+                    "intent": "Show Maguy the recovered pirate book 'Die Piraten'.",
                     "text": (
                         "Ja, das ist das alte Buch aus Maries Bücherschrank! "
                         "Ich habe nie verstanden, warum sie so an diesen vergilbten Seiten hing."
@@ -439,6 +514,7 @@ NPCS: list[NPCData] = [
                 "hidden_pirates_legend": {
                     "label": "Nach den alten Piratenlegenden von Maupiti fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about old pirate legends on Maupiti.",
                     "keywords": ["piraten", "schatz", "brunnen", "höhle", "hoehle"],
                     "text": (
                         "Man erzählt sich auf der Insel alte Geschichten über Piraten, die am alten Brunnen "
@@ -449,6 +525,7 @@ NPCS: list[NPCData] = [
                 "hidden_extortion_letter": {
                     "label": "Nach Bobs Erpresserbrief fragen",
                     "hidden": True,
+                    "intent": "Ask Maguy about the extortion letter Captain Bob received.",
                     "condition": {"type": "knowledge", "value": "ep1_bob_told_disappearance"},
                     "keywords": ["erpresserbrief", "erpressung", "lösegeld", "loesegeld"],
                     "text": (
@@ -465,7 +542,7 @@ NPCS: list[NPCData] = [
         "img": "face_sue",
         "aliases": ["sue"],
         "desc": "Eine junge Bewohnerin bei Maguy mit einem nervösen, fast überdrehten Lachen.",
-        "location": "in_front_of_maguys",
+        "location": "sue_room",
         "behavior_id": "routine",
         "can_open_doors": True,
         "speed": 1.0,
@@ -474,6 +551,11 @@ NPCS: list[NPCData] = [
             "You noticed Bob and Marie having a heated argument yesterday. "
             "Stay anxious and gossipy, and never invent clues or accuse anyone without reason."
         ),
+        "knowledge": [
+            "You stay at Maguy's guesthouse and Anita is your close friend.",
+            "Yesterday you overheard Captain Bob and Marie having a loud argument.",
+            "Marie stayed in the room near yours; Lucie departed a few days ago.",
+        ],
         "schedule": [
             {
                 "id": "ep1_sue_lunch",
@@ -501,8 +583,8 @@ NPCS: list[NPCData] = [
             },
             {
                 "id": "ep1_sue_routine",
-                "rooms": {"in_front_of_maguys": 50, "saloon": 50},
-                "stay_minutes": 4,
+                "rooms": {"sue_room": 55, "saloon": 25, "in_front_of_maguys": 20},
+                "stay_minutes": 5,
                 "priority": 0,
             },
         ],
@@ -569,7 +651,7 @@ NPCS: list[NPCData] = [
                         ],
                     },
                     "text": (
-                        "Juste stand am Nordstrand im flachen Wasser und hat eine tropfnasse dunkle Perücke "
+                        "Juste stand am Nordstrand im flachen Wasser und hat eine tropfnasse blonde Perücke "
                         "aus seinen Fischernetzen gezogen! Er sah völlig verängstigt aus und ist damit weggerannt."
                     ),
                     "effect": {"type": "learn", "fact": "ep1_sue_saw_juste_wig"},
@@ -595,6 +677,7 @@ NPCS: list[NPCData] = [
                 "hidden_guesthouse": {
                     "label": "Nach dem Gästehaus fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about Maguy's guesthouse.",
                     "keywords": ["gästehaus", "gaestehaus", "salon", "maries zimmer"],
                     "text": (
                         "Normalerweise passiert hier auf Maupiti wochenlang gar nichts – "
@@ -604,6 +687,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about Marie.",
                     "keywords": ["marie"],
                     "text": (
                         "Marie war immer sehr geheimnisvoll und hat viel Zeit allein in ihrem Zimmer verbracht. "
@@ -613,6 +697,7 @@ NPCS: list[NPCData] = [
                 "hidden_bob": {
                     "label": "Nach Kapitän Bob fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about Captain Bob.",
                     "condition": {"type": "knowledge", "value": "ep1_bob_contradicted", "not": True},
                     "keywords": ["bob", "kapitän bob", "kapitaen bob"],
                     "text": (
@@ -621,8 +706,9 @@ NPCS: list[NPCData] = [
                     ),
                 },
                 "hidden_bob_after": {
-                    "label": "Nach Kapitän Bob fragen",
+                    "label": "Nach Kapitän Bob nach seinem Geständnis fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about Captain Bob after he admitted his argument with Marie.",
                     "condition": {"type": "knowledge", "value": "ep1_bob_contradicted"},
                     "keywords": ["bob", "kapitän bob", "kapitaen bob"],
                     "text": (
@@ -633,6 +719,7 @@ NPCS: list[NPCData] = [
                 "hidden_maguy": {
                     "label": "Nach Maguy fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about Maguy.",
                     "keywords": ["maguy", "wirtin", "chefin"],
                     "text": (
                         "Maguy passt auf uns auf wie eine strenge Klosterschwester. "
@@ -642,6 +729,7 @@ NPCS: list[NPCData] = [
                 "hidden_anita": {
                     "label": "Nach Anita fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about Anita.",
                     "keywords": ["anita"],
                     "text": (
                         "Anita ist meine beste Freundin! Sie regt sich ständig über Politik und reiche Männer auf, "
@@ -651,6 +739,7 @@ NPCS: list[NPCData] = [
                 "hidden_lucie": {
                     "label": "Nach Lucie fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about Lucie and her sudden departure.",
                     "condition": {"type": "knowledge", "value": "ep1_knows_lucie_left"},
                     "keywords": ["lucie", "verschlossenes zimmer"],
                     "text": (
@@ -661,6 +750,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew": {
                     "label": "Nach der Besatzung der Bamboo fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about the Bamboo's crew.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute"],
                     "text": (
@@ -671,6 +761,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew_after": {
                     "label": "Nach der Besatzung der Bamboo nach dem Einbruch fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about the Bamboo crew after catching Roy breaking in.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute"],
                     "text": (
@@ -681,6 +772,7 @@ NPCS: list[NPCData] = [
                 "hidden_anton": {
                     "label": "Nach Anton fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about First Officer Anton.",
                     "keywords": ["anton"],
                     "text": (
                         "Antons Namen habe ich kaum gehört. Er schleicht immer so still über den Pier, "
@@ -690,6 +782,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach Juste fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about fisherman Juste.",
                     "keywords": ["juste", "fischer"],
                     "text": (
                         "Der alte Fischer? Wenn man an seiner Hütte vorbeigeht, murmelt er immer irgendwas "
@@ -699,6 +792,7 @@ NPCS: list[NPCData] = [
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about Cyclone Harry.",
                     "keywords": ["zyklon", "harry", "sturm", "unwetter"],
                     "text": (
                         "Der Sturm war schrecklich! Die Fensterläden haben die ganze Nacht geklappert, "
@@ -708,6 +802,7 @@ NPCS: list[NPCData] = [
                 "hidden_tea_clue": {
                     "label": "Nach Maries Tee fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about Marie's tea and anyone lingering by the counter.",
                     "condition": {
                         "type": "any",
                         "conditions": [
@@ -724,6 +819,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_breakin": {
                     "label": "Nach dem Einbruch in Maries Zimmer fragen",
                     "hidden": True,
+                    "intent": "Ask Sue about the break-in in Marie's room.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_breakin_done"},
                     "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
                     "text": (
@@ -740,7 +836,7 @@ NPCS: list[NPCData] = [
         "img": "face_bob",
         "aliases": ["bob", "kapitaen bob", "kapitän bob"],
         "desc": "Kapitän der Jacht Brisban. Er wirkt aufgewühlt und angespannt.",
-        "location": "pier",
+        "location": "bob_cabin",
         "behavior_id": "routine",
         "can_open_doors": True,
         "speed": 1.0,
@@ -749,6 +845,11 @@ NPCS: list[NPCData] = [
             "but when confronted with Sue's testimony you admit it and offer to help. "
             "Never invent new evidence or confess to harming Marie."
         ),
+        "knowledge": [
+            "You are the captain of the yacht Brisban, bound for Japan until Cyclone Harry forced shelter at Maupiti.",
+            "Marie is your lover staying at Maguy's guesthouse; you received an extortion letter last night.",
+            "Anton is your loyal First Officer aboard the Brisban.",
+        ],
         "orders": {
             "enabled": True,
             "condition": {"type": "knowledge", "value": "ep1_bob_contradicted"},
@@ -775,8 +876,8 @@ NPCS: list[NPCData] = [
             },
             {
                 "id": "ep1_bob_routine",
-                "rooms": {"saloon": 55, "in_front_of_maguys": 25, "pier": 20},
-                "stay_minutes": 4,
+                "rooms": {"bob_cabin": 60, "saloon": 20, "pier": 20},
+                "stay_minutes": 6,
                 "priority": 0,
             },
         ],
@@ -787,6 +888,24 @@ NPCS: list[NPCData] = [
                     "Marie ist seit gestern Abend verschwunden! Sie sind doch Privatdetektiv – "
                     "bitte sprechen Sie sofort mit Maguy!"
                 ),
+                "greetings": [
+                    {
+                        "priority": 20,
+                        "condition": {"type": "knowledge", "value": "ep1_bob_contradicted"},
+                        "text": (
+                            "Jérôme, ich stehe zu meinem Wort – sagen Sie mir einfach, "
+                            "wo ich Ihnen bei der Suche nach Marie helfen kann."
+                        ),
+                    },
+                    {
+                        "priority": 10,
+                        "condition": {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                        "text": (
+                            "Haben Sie mit Maguy gesprochen, Jérôme? "
+                            "Gibt es in ihrem Zimmer irgendeine Spur von Marie?"
+                        ),
+                    },
+                ],
                 "default": "Wir müssen die Entführer finden, bevor das Unwetter wieder losbricht.",
                 "caught_stealing": {
                     "text": (
@@ -874,6 +993,7 @@ NPCS: list[NPCData] = [
                 "hidden_extortion_letter": {
                     "label": "Nach dem Erpresserbrief fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about the extortion letter.",
                     "condition": {"type": "knowledge", "value": "ep1_bob_told_disappearance"},
                     "keywords": ["erpresserbrief", "erpressung", "brief", "lösegeld", "loesegeld"],
                     "text": (
@@ -881,9 +1001,32 @@ NPCS: list[NPCData] = [
                         "Jérôme, ich tue alles, was nötig ist – finden Sie sie einfach!"
                     ),
                 },
+                "hidden_yesterday_alibi": {
+                    "label": "Bob nach gestern Abend und seinem Alibi fragen",
+                    "hidden": True,
+                    "intent": "Ask Captain Bob where he was yesterday evening before the argument testimony.",
+                    "condition": {"type": "knowledge", "value": "ep1_bob_contradicted", "not": True},
+                    "keywords": ["gestern abend", "wo warst du", "wo waren sie", "alibi", "letzte nacht", "gestern"],
+                    "text": (
+                        "Ich war an Bord der Brisban bei Anton und habe die Trossen kontrolliert, bis mir abends "
+                        "dieser verdammte Erpresserbrief zugespielt wurde. Mit Maries Verschwinden habe ich nichts zu tun!"
+                    ),
+                },
+                "hidden_yesterday_alibi_after": {
+                    "label": "Bob nach seinem Alibi gestern Abend fragen",
+                    "hidden": True,
+                    "intent": "Ask Captain Bob about yesterday evening after his confession about arguing with Marie.",
+                    "condition": {"type": "knowledge", "value": "ep1_bob_contradicted"},
+                    "keywords": ["gestern abend", "wo warst du", "wo waren sie", "alibi", "letzte nacht", "gestern"],
+                    "text": (
+                        "Ja, ich war gestern kurz bei ihr im Haus und wir hatten diesen unseligen Streit – "
+                        "aber danach bin ich sofort zurück an Bord der Brisban gegangen, das schwöre ich!"
+                    ),
+                },
                 "hidden_anton": {
                     "label": "Nach Ihrem Ersten Offizier Anton fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about First Officer Anton.",
                     "keywords": ["anton", "offizier"],
                     "text": (
                         "Anton ist mein treuester Mann an Bord der Brisban. Wortkarg, aber zuverlässig – "
@@ -893,6 +1036,7 @@ NPCS: list[NPCData] = [
                 "hidden_brisban": {
                     "label": "Nach der Brisban fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about the yacht Brisban.",
                     "keywords": ["brisban", "jacht", "yacht", "kajüte", "kajuete"],
                     "text": (
                         "Die Brisban ist mein ganzer Stolz. Eigentlich wollten wir Sie längst nach Japan bringen, "
@@ -902,6 +1046,7 @@ NPCS: list[NPCData] = [
                 "hidden_maguy": {
                     "label": "Nach Maguy fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about Maguy.",
                     "condition": {"type": "knowledge", "value": "ep1_reported_to_maguy", "not": True},
                     "keywords": ["maguy", "wirtin"],
                     "text": (
@@ -910,8 +1055,9 @@ NPCS: list[NPCData] = [
                     ),
                 },
                 "hidden_maguy_after": {
-                    "label": "Nach Maguy fragen",
+                    "label": "Nach Maguy nach dem Bericht über das Piratenbuch fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about Maguy after reporting the pirate book to her.",
                     "condition": {"type": "knowledge", "value": "ep1_reported_to_maguy"},
                     "keywords": ["maguy", "wirtin"],
                     "text": (
@@ -922,6 +1068,7 @@ NPCS: list[NPCData] = [
                 "hidden_sue": {
                     "label": "Nach Sue fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about Sue.",
                     "keywords": ["sue"],
                     "text": (
                         "Sue ist eine nervöse Klatschbase, die aus jeder Mücke einen Elefanten macht. "
@@ -931,6 +1078,7 @@ NPCS: list[NPCData] = [
                 "hidden_anita": {
                     "label": "Nach Anita fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about Anita.",
                     "keywords": ["anita"],
                     "text": (
                         "Anita hat eine spitze Zunge und hasst jeden, der eine eigene Jacht besitzt. "
@@ -940,6 +1088,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_bruce": {
                     "label": "Nach Bruce und der Bamboo fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about Captain Bruce and the Bamboo.",
                     "keywords": ["bamboo", "bruce", "kutter", "fischkutter"],
                     "text": (
                         "Dieser Bruce ist mir höchst verdächtig! Ein verrotteter Fischkutter taucht mitten "
@@ -949,6 +1098,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_chris": {
                     "label": "Nach Roy und Chris fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about Bamboo deckhands Roy and Chris.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["roy", "chris"],
                     "text": (
@@ -959,6 +1109,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_chris_after": {
                     "label": "Nach Roy und Chris nach dem Einbruch fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about Roy and Chris after Roy's break-in.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["roy", "chris"],
                     "text": (
@@ -969,6 +1120,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach dem alten Fischer Juste fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about fisherman Juste.",
                     "keywords": ["juste", "fischer"],
                     "text": (
                         "Ein abergläubischer alter Mann am Strand. Ich habe jetzt wirklich keinen Kopf "
@@ -978,6 +1130,7 @@ NPCS: list[NPCData] = [
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about Cyclone Harry.",
                     "keywords": ["zyklon", "harry", "sturm", "unwetter"],
                     "text": (
                         "Zyklon Harry hat unseren Kurs zerstört und uns auf diesem Felsen festgenagelt. "
@@ -987,6 +1140,7 @@ NPCS: list[NPCData] = [
                 "hidden_jerome_payment": {
                     "label": "Nach der Weiterfahrt nach Japan und der Bezahlung fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about the voyage to Japan and detective payment.",
                     "keywords": ["jérôme", "jerome", "japan", "auftrag", "bezahlung", "geld"],
                     "text": (
                         "Japan muss warten, Jérôme! Retten Sie Marie, und ich sorge dafür, "
@@ -996,6 +1150,7 @@ NPCS: list[NPCData] = [
                 "hidden_drugged_tea": {
                     "label": "Bob vom betäubten Tee erzählen",
                     "hidden": True,
+                    "intent": "Tell Captain Bob about the drugged tea found in Marie's room.",
                     "condition": {"type": "knowledge", "value": "ep1_clue_drugged_tea"},
                     "keywords": ["tee", "teetasse", "kampfer", "ammoniak", "betäubt", "betaeubt"],
                     "text": (
@@ -1006,6 +1161,7 @@ NPCS: list[NPCData] = [
                 "hidden_jewel_box": {
                     "label": "Bob nach dem Schmuckkästchen hinter dem Aquarium fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bob about the jewel box hidden behind Marie's aquarium.",
                     "condition": {"type": "knowledge", "value": "ep1_clue_jewel_box"},
                     "keywords": ["schmuckkästchen", "schmuckkaestchen", "kästchen", "kaestchen", "aquarium"],
                     "text": (
@@ -1016,12 +1172,13 @@ NPCS: list[NPCData] = [
                 "hidden_lady_black": {
                     "label": "Bob auf die Briefe der 'Lady in Black' ansprechen",
                     "hidden": True,
+                    "intent": "Show or ask Captain Bob about the Lady in Black letters.",
                     "show_item": "lady_black_letters_1_3",
                     "condition": {"type": "inventory", "item": "lady_black_letters_1_3"},
                     "keywords": ["lady in black", "schwarze dame", "liebesbriefe", "parfüm", "parfuem"],
                     "text": (
-                        "Bob weicht deinem Blick aus und presst die Kiefer aufeinander: "
-                        "'Woher haben Sie diese Briefe?! Das geht nur mich und... eine alte Geschichte an.'"
+                        "Woher haben Sie diese Briefe?! Wenn Sie mich fragen, steckt diese vorlaute Anita "
+                        "dahinter – ich werde Ihnen noch beweisen, dass sie diese Zeilen geschrieben hat!"
                     ),
                 },
                 "show_bob_letter": {
@@ -1030,7 +1187,7 @@ NPCS: list[NPCData] = [
                     "condition": {"type": "inventory", "item": "bob_letter_to_marie"},
                     "show_item": "bob_letter_to_marie",
                     "keywords": ["brief an marie", "warnbrief", "dein brief", "ihr brief"],
-                    "intent": "Bob mit seinem eigenen Brief an Marie konfrontieren",
+                    "intent": "Confront Captain Bob with his own warning letter to Marie.",
                     "text": (
                         "Bob runzelt die Stirn: 'Ich wollte sie nur warnen, bevor sie sich "
                         "mit den falschen Leuten einlässt. Mehr nicht!'"
@@ -1039,6 +1196,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_breakin": {
                     "label": "Bob von Roys Einbruch erzählen",
                     "hidden": True,
+                    "intent": "Tell Captain Bob about Roy breaking into Marie's room.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
                     "text": (
@@ -1064,6 +1222,11 @@ NPCS: list[NPCData] = [
             "and heard strange noises near Maguy's house. "
             "Keep replies terse and factual; never invent clues or reveal future events."
         ),
+        "knowledge": [
+            "You serve on the fishing trawler Bamboo under Captain Bruce alongside deckhand Roy.",
+            "Captain Bruce stayed locked in his cabin for two days, even through Cyclone Harry.",
+            "You heard strange noises near Maguy's house last night and distrust Roy.",
+        ],
         "schedule": [
             {
                 "id": "ep1_chris_afternoon",
@@ -1126,6 +1289,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy": {
                     "label": "Nach Roy fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about shipmate Roy.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["roy"],
                     "text": (
@@ -1136,6 +1300,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_after": {
                     "label": "Nach Roy nach dem Einbruch fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about Roy after Roy broke into Marie's room.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["roy"],
                     "text": (
@@ -1146,6 +1311,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo": {
                     "label": "Nach der Bamboo und dem Laderaum fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about the Bamboo and its cargo hold.",
                     "keywords": ["bamboo", "laderaum", "fracht", "fischkutter"],
                     "text": (
                         "Angeblich ist der Laderaum durch den Sturm beschädigt, aber Bruce lässt keinen "
@@ -1155,6 +1321,7 @@ NPCS: list[NPCData] = [
                 "hidden_bob_brisban": {
                     "label": "Nach Kapitän Bob, Anton und der Brisban fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about Captain Bob, Anton, and the Brisban.",
                     "keywords": ["bob", "brisban", "jacht", "yacht", "anton"],
                     "text": (
                         "Die feinen Herren von der Jacht nebenan. Kapitän Bob läuft seit dem Morgen "
@@ -1164,6 +1331,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie": {
                     "label": "Nach Marie und ihrem Verschwinden fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about Marie and her disappearance.",
                     "condition": {"type": "knowledge", "value": "ep1_clue_drugged_tea", "not": True},
                     "keywords": ["marie", "verschwinden"],
                     "text": (
@@ -1174,6 +1342,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie_after": {
                     "label": "Nach Marie und dem Betäubungsmittel fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about Marie after discovering the drugged tea.",
                     "condition": {"type": "knowledge", "value": "ep1_clue_drugged_tea"},
                     "keywords": ["marie", "verschwinden"],
                     "text": (
@@ -1184,6 +1353,7 @@ NPCS: list[NPCData] = [
                 "hidden_maguy_house": {
                     "label": "Nach Maguys Haus fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about Maguy's house and noises heard near it last night.",
                     "keywords": ["maguy", "gästehaus", "gaestehaus", "salon", "geräusche", "geraeusche"],
                     "text": (
                         "Ich halte mich von den Häusern fern, aber letzte Nacht habe ich in der Nähe "
@@ -1193,6 +1363,7 @@ NPCS: list[NPCData] = [
                 "hidden_pier": {
                     "label": "Nach dem Pier fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about the pier and harbor.",
                     "keywords": ["pier", "anlegestelle", "hafen", "bucht"],
                     "text": (
                         "Hier am Pier sieht man alles, was in der Bucht passiert. "
@@ -1202,6 +1373,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach dem Fischer Juste fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about fisherman Juste.",
                     "keywords": ["juste", "fischer", "strand"],
                     "text": (
                         "Der alte Fischer vom Nordstrand? Er macht einen weiten Bogen um die Bamboo, "
@@ -1211,6 +1383,7 @@ NPCS: list[NPCData] = [
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about Cyclone Harry.",
                     "keywords": ["zyklon", "harry", "sturm", "unwetter"],
                     "text": (
                         "Selbst als der Zyklon am schlimmsten tobte, ist Bruce keinen Schritt aus seiner "
@@ -1220,6 +1393,7 @@ NPCS: list[NPCData] = [
                 "hidden_smoking": {
                     "label": "Nach Zigaretten und Feuer fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about cigarettes, smoking, or matches.",
                     "keywords": ["feuer", "zigarette", "rauchen", "tabak"],
                     "text": (
                         "Auf diesem Kahn braucht man starke Nerven – und reichlich Tabak. "
@@ -1229,6 +1403,7 @@ NPCS: list[NPCData] = [
                 "hidden_cigarette_bud": {
                     "label": "Chris auf die Zigarettenkippe aus Lucies Zimmer ansprechen",
                     "hidden": True,
+                    "intent": "Confront Chris with the cigarette butt found in Lucie's room.",
                     "show_item": "cigarette_bud",
                     "condition": {"type": "inventory", "item": "cigarette_bud"},
                     "keywords": ["kippe", "zigarettenkippe", "stummel", "lucies zimmer"],
@@ -1237,9 +1412,28 @@ NPCS: list[NPCData] = [
                         "'Ja, meine Marke. Ich habe nur nachgesehen, ob in diesem Haus noch jemand lebt.'"
                     ),
                 },
+                "hidden_breakin_unidentified": {
+                    "label": "Chris auf den noch unaufgeklärten Einbruch ansprechen",
+                    "hidden": True,
+                    "intent": "Ask Chris what he knows about the break-in at Maguy's house while the culprit is unidentified.",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_roy_breakin_done"},
+                            {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
+                        ],
+                    },
+                    "keywords": ["einbruch", "bücherschrank", "buecherschrank", "eindringling", "piratenbuch"],
+                    "text": (
+                        "Bei Maguy ist jemand eingestiegen?! Ich habe vom Pier aus nur gesehen, "
+                        "wie vorhin jemand eilig zwischen den Palmen zum Schiff zurückschlich – "
+                        "aber ich würde mein Geld darauf verwetten, dass Roy dahintersteckt."
+                    ),
+                },
                 "hidden_roy_breakin": {
                     "label": "Nach Roys Einbruch bei Maguy fragen",
                     "hidden": True,
+                    "intent": "Ask Chris about Roy's confirmed break-in at Maguy's house.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
                     "text": (
@@ -1265,6 +1459,11 @@ NPCS: list[NPCData] = [
             "Feign calm innocence and deflect suspicion. Never confess to searching for codes, breaking into "
             "Marie's room, or harming anyone."
         ),
+        "knowledge": [
+            "You are a deckhand aboard the fishing trawler Bamboo under Captain Bruce alongside Chris.",
+            "The Bamboo put into Maupiti Bay during Cyclone Harry alongside the yacht Brisban.",
+            "You claim to know little of Marie and stay near the pier or aboard ship.",
+        ],
         "schedule": [
             {
                 "id": "ep1_roy_lunch",
@@ -1299,6 +1498,21 @@ NPCS: list[NPCData] = [
             },
         ],
         "overrides": [
+            {
+                "id": "ep1_roy_stage_veranda",
+                "condition": {
+                    "type": "all",
+                    "conditions": [
+                        {"type": "knowledge", "value": "ep1_roy_approaching"},
+                        {"type": "knowledge", "value": "ep1_roy_breakin_done", "not": True},
+                        {"type": "tree_state", "tree": "ep1_roy_breakin", "node": "approaching"},
+                        {"type": "time_in_node", "tree": "ep1_roy_breakin", "op": "<", "value": 4},
+                    ],
+                },
+                "target": "in_front_of_maguys",
+                "priority": 110,
+                "concealed_name": "Eine dunkle Gestalt",
+            },
             {
                 "id": "ep1_roy_target_marie",
                 "condition": {
@@ -1353,6 +1567,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about Marie.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["marie", "verschwinden", "maries zimmer"],
                     "text": (
@@ -1363,6 +1578,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie_after": {
                     "label": "Roy nach Maries Zimmer fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about Marie's room after catching him breaking in.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["marie", "verschwinden", "maries zimmer"],
                     "text": (
@@ -1373,6 +1589,7 @@ NPCS: list[NPCData] = [
                 "hidden_bruce": {
                     "label": "Nach Kapitän Bruce fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about Captain Bruce.",
                     "keywords": ["bruce", "kapitän bruce", "kapitaen bruce"],
                     "text": (
                         "Bruce ist überarbeitet und hat schlechte Nerven. Ein paar Tage Ruhe in der Bucht "
@@ -1382,6 +1599,7 @@ NPCS: list[NPCData] = [
                 "hidden_chris": {
                     "label": "Nach Chris fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about shipmate Chris.",
                     "keywords": ["chris"],
                     "text": (
                         "Chris raucht zu viel und sieht überall Gespenster. "
@@ -1391,6 +1609,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo": {
                     "label": "Nach der Bamboo und dem Laderaum fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about the Bamboo and its cargo hold.",
                     "keywords": ["bamboo", "laderaum", "fischkutter"],
                     "text": (
                         "Wir sind nur ein bescheidener Fischkutter mit Sturmschäden. "
@@ -1400,6 +1619,7 @@ NPCS: list[NPCData] = [
                 "hidden_bob_brisban": {
                     "label": "Nach Bob, Anton und der Brisban fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about Captain Bob, Anton, and the yacht Brisban.",
                     "keywords": ["bob", "brisban", "anton", "jacht", "yacht"],
                     "text": (
                         "Reiche Jachtbesitzer bringen immer Dramen mit sich. "
@@ -1409,6 +1629,7 @@ NPCS: list[NPCData] = [
                 "hidden_maguy_house": {
                     "label": "Nach Maguys Gästehaus fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about Maguy's guesthouse before he is identified as the burglar.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["maguy", "gästehaus", "gaestehaus", "salon", "anita", "sue"],
                     "text": (
@@ -1418,6 +1639,7 @@ NPCS: list[NPCData] = [
                 "hidden_maguy_house_after": {
                     "label": "Roy nach Maguys Gästehaus fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about Maguy's guesthouse after he was identified as the burglar.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["maguy", "gästehaus", "gaestehaus", "salon", "anita", "sue"],
                     "text": (
@@ -1428,6 +1650,7 @@ NPCS: list[NPCData] = [
                 "hidden_confront_witnessed": {
                     "label": "Roy mit dem beobachteten Einbruch konfrontieren",
                     "hidden": True,
+                    "intent": "Confront Roy directly about breaking into Marie's room.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["einbruch", "bücherschrank", "buecherschrank", "piratenbuch"],
                     "text": (
@@ -1438,6 +1661,7 @@ NPCS: list[NPCData] = [
                 "hidden_confront_rumor": {
                     "label": "Roy auf den Einbruch in Maries Zimmer ansprechen",
                     "hidden": True,
+                    "intent": "Ask Roy about the break-in in Marie's room while the culprit is unidentified.",
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -1454,6 +1678,7 @@ NPCS: list[NPCData] = [
                 "hidden_pirates": {
                     "label": "Nach Piraten und Schmuggel fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about pirate legends, smuggling, or secret codes.",
                     "keywords": ["piraten", "schmuggel", "schatz", "code"],
                     "text": (
                         "Piratengeschichten? Das ist etwas für Touristen und alte Fischer, Monsieur Lange, "
@@ -1463,6 +1688,7 @@ NPCS: list[NPCData] = [
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about Cyclone Harry.",
                     "keywords": ["zyklon", "harry", "sturm", "unwetter"],
                     "text": (
                         "Eine lästige Verzögerung, weiter nichts. Selbst der stärkste Sturm legt sich irgendwann."
@@ -1471,6 +1697,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach dem Fischer Juste fragen",
                     "hidden": True,
+                    "intent": "Ask Roy about fisherman Juste.",
                     "keywords": ["juste", "fischer"],
                     "text": (
                         "Alte Männer auf kleinen Inseln erzählen gern Schauermärchen, um sich wichtig zu machen."
@@ -1493,6 +1720,11 @@ NPCS: list[NPCData] = [
             "You are Anita, outspoken and suspicious of the sailors. "
             "Keep your tone sharp and guarded, and never invent clues or reveal private whispers unless directly confronted."
         ),
+        "knowledge": [
+            "You stay at Maguy's guesthouse and are politically outspoken.",
+            "Sue is your best friend; you deeply distrust the Bamboo's sailors and rich yacht owners.",
+            "You saw Roy sneaking past the garden yesterday.",
+        ],
         "schedule": [
             {
                 "id": "ep1_anita_lunch",
@@ -1520,8 +1752,8 @@ NPCS: list[NPCData] = [
             },
             {
                 "id": "ep1_anita_routine",
-                "rooms": {"anita_room": 70, "kitchen": 30},
-                "stay_minutes": 5,
+                "rooms": {"anita_room": 75, "kitchen": 25},
+                "stay_minutes": 6,
                 "priority": 0,
             },
         ],
@@ -1591,6 +1823,7 @@ NPCS: list[NPCData] = [
                 "hidden_pamphlet_newspaper": {
                     "label": "Anita auf Flugblatt und Pariser Zeitung ansprechen",
                     "hidden": True,
+                    "intent": "Confront Anita about her political pamphlet or Paris newspaper.",
                     "show_item": ["pamphlet", "newspaper"],
                     "condition": {
                         "type": "any",
@@ -1611,15 +1844,17 @@ NPCS: list[NPCData] = [
                     "condition": {"type": "inventory", "item": "garden_paper"},
                     "show_item": "garden_paper",
                     "keywords": ["schmuggelzettel", "schmuggel-zettel", "zettel aus dem garten", "zerknitterter zettel"],
-                    "intent": "Anita den zerknitterten Schmuggel-Zettel aus dem Garten zeigen",
+                    "intent": "Show Anita the crumpled smuggling note found under the garden stone slab.",
                     "text": (
                         "Anita wirft einen verächtlichen Blick auf den Zettel: "
                         "'Na bitte! Genau vor diesem Dreck von der Bamboo habe ich Sie gewarnt.'"
                     ),
+                    "effect": {"type": "learn", "fact": "ep1_anita_smuggling_tip"},
                 },
                 "hidden_sue": {
                     "label": "Nach Sue fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about her friend Sue.",
                     "keywords": ["sue"],
                     "text": (
                         "Sue ist meine Freundin, also lassen Sie sie aus Ihren Verhören heraus! "
@@ -1629,6 +1864,7 @@ NPCS: list[NPCData] = [
                 "hidden_maguy": {
                     "label": "Nach Maguy fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about innkeeper Maguy.",
                     "keywords": ["maguy", "wirtin"],
                     "text": (
                         "Maguy schuftet hier Tag und Nacht, aber sie ist viel zu gutgläubig, "
@@ -1638,6 +1874,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about Marie and her disappearance.",
                     "keywords": ["marie", "verschwinden"],
                     "text": (
                         "Marie hat kaum mit jemandem gesprochen. Aber niemand verschwindet einfach "
@@ -1647,6 +1884,7 @@ NPCS: list[NPCData] = [
                 "hidden_bob_brisban": {
                     "label": "Nach Bob, Anton und der Brisban fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about Captain Bob, Anton, and the Brisban.",
                     "keywords": ["bob", "brisban", "anton", "jacht", "yacht"],
                     "text": (
                         "Diese reichen Jachtbesitzer glauben, mit Geld könnten sie alles kaufen – "
@@ -1656,6 +1894,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_sailors": {
                     "label": "Nach den Seeleuten der Bamboo fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about the Bamboo's sailors before Roy is identified.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
                     "text": (
@@ -1666,6 +1905,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_sailors_after": {
                     "label": "Nach den Seeleuten der Bamboo nach dem Einbruch fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about the Bamboo sailors after Roy broke into Marie's room.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "seeleute", "fischkutter"],
                     "text": (
@@ -1676,6 +1916,7 @@ NPCS: list[NPCData] = [
                 "hidden_lucie": {
                     "label": "Nach Lucie fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about Lucie's sudden departure.",
                     "condition": {"type": "knowledge", "value": "ep1_knows_lucie_left"},
                     "keywords": ["lucie", "verschlossenes zimmer"],
                     "text": (
@@ -1686,6 +1927,7 @@ NPCS: list[NPCData] = [
                 "hidden_whispering": {
                     "label": "Nach dem Flüstern in Anitas Zimmer fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about the whispering heard from her room.",
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -1702,6 +1944,7 @@ NPCS: list[NPCData] = [
                 "hidden_whispering_after": {
                     "label": "Anita auf die belauschten Worte über Münze und Klavier ansprechen",
                     "hidden": True,
+                    "intent": "Confront Anita with the overheard words about a coin and the saloon piano.",
                     "condition": {"type": "knowledge", "value": "ep1_overheard_piano_hint"},
                     "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer", "münze", "muenze", "klavier"],
                     "text": (
@@ -1712,6 +1955,7 @@ NPCS: list[NPCData] = [
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about Cyclone Harry.",
                     "keywords": ["zyklon", "harry", "sturm", "unwetter"],
                     "text": (
                         "Der Sturm hält uns hier alle wie in einem Käfig fest – "
@@ -1721,6 +1965,7 @@ NPCS: list[NPCData] = [
                 "hidden_juste": {
                     "label": "Nach dem Fischer Juste fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about old fisherman Juste.",
                     "keywords": ["juste", "fischer"],
                     "text": (
                         "Juste ist einer der wenigen ehrlichen Menschen auf dieser Insel, "
@@ -1730,6 +1975,7 @@ NPCS: list[NPCData] = [
                 "hidden_drugged_tea": {
                     "label": "Nach Maries betäubtem Tee fragen",
                     "hidden": True,
+                    "intent": "Ask Anita about the drugged tea found in Marie's room.",
                     "condition": {"type": "knowledge", "value": "ep1_clue_drugged_tea"},
                     "keywords": ["tee", "teetasse", "kampfer", "ammoniak", "betäubt", "betaeubt"],
                     "text": (
@@ -1755,6 +2001,11 @@ NPCS: list[NPCData] = [
             "Stay reserved and brief; do not volunteer details about your night watch unless bribed, "
             "and never invent clues."
         ),
+        "knowledge": [
+            "You are First Officer aboard Captain Bob's yacht Brisban.",
+            "Last night a shadowy figure hurried from the pier toward Maguy's guesthouse.",
+            "You distrust the Bamboo's crew, who guard their cargo hold closely.",
+        ],
         "schedule": [
             {"id": "ep1_anton_routine", "rooms": {"anton_cabin": 60, "corridor": 40}, "stay_minutes": 5, "priority": 0}
         ],
@@ -1818,6 +2069,7 @@ NPCS: list[NPCData] = [
                 "hidden_bob": {
                     "label": "Nach Kapitän Bob fragen",
                     "hidden": True,
+                    "intent": "Ask Anton about Captain Bob before Bob's confession.",
                     "condition": {"type": "knowledge", "value": "ep1_bob_contradicted", "not": True},
                     "keywords": ["bob", "kapitän bob", "kapitaen bob"],
                     "text": (
@@ -1826,8 +2078,9 @@ NPCS: list[NPCData] = [
                     ),
                 },
                 "hidden_bob_after": {
-                    "label": "Nach Kapitän Bob fragen",
+                    "label": "Nach Kapitän Bob nach seinem Geständnis fragen",
                     "hidden": True,
+                    "intent": "Ask Anton about Captain Bob after Bob admitted arguing with Marie.",
                     "condition": {"type": "knowledge", "value": "ep1_bob_contradicted"},
                     "keywords": ["bob", "kapitän bob", "kapitaen bob"],
                     "text": (
@@ -1838,6 +2091,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,
+                    "intent": "Ask Anton about Marie.",
                     "keywords": ["marie", "verschwinden"],
                     "text": (
                         "Ich halte mich aus Landgeschichten heraus. Aber gestern Abend war Bob "
@@ -1847,6 +2101,7 @@ NPCS: list[NPCData] = [
                 "hidden_brisban": {
                     "label": "Nach der Brisban und der Wache fragen",
                     "hidden": True,
+                    "intent": "Ask Anton about the Brisban and his night watch.",
                     "condition": {"type": "knowledge", "value": "ep1_bribed_anton", "not": True},
                     "keywords": ["brisban", "jacht", "yacht", "wache"],
                     "text": (
@@ -1855,8 +2110,9 @@ NPCS: list[NPCData] = [
                     ),
                 },
                 "hidden_brisban_after": {
-                    "label": "Nach der Brisban und der Wache fragen",
+                    "label": "Nach Antons unvollständiger Nachtwache auf der Brisban fragen",
                     "hidden": True,
+                    "intent": "Ask bribed Anton about his incomplete watch aboard the Brisban.",
                     "condition": {"type": "knowledge", "value": "ep1_bribed_anton"},
                     "keywords": ["brisban", "jacht", "yacht", "wache"],
                     "text": (
@@ -1867,6 +2123,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew": {
                     "label": "Nach der Bamboo und ihrer Besatzung fragen",
                     "hidden": True,
+                    "intent": "Ask Anton about the Bamboo and its crew.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "fischkutter"],
                     "text": (
@@ -1877,6 +2134,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_crew_after": {
                     "label": "Nach der Bamboo und Roys Einbruch fragen",
                     "hidden": True,
+                    "intent": "Ask Anton about the Bamboo after Roy's break-in.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["bamboo", "bruce", "roy", "chris", "fischkutter"],
                     "text": (
@@ -1887,6 +2145,7 @@ NPCS: list[NPCData] = [
                 "hidden_night_watch": {
                     "label": "Nach Beobachtungen in der letzten Nacht fragen",
                     "hidden": True,
+                    "intent": "Ask Anton what he observed during the night near the pier.",
                     "keywords": ["nacht", "gestern", "pier", "schritte"],
                     "text": (
                         "Spät in der Nacht huschte eine Gestalt vom Pier Richtung Gästehaus. "
@@ -1896,6 +2155,7 @@ NPCS: list[NPCData] = [
                 "hidden_maguy_house": {
                     "label": "Nach Maguys Gästehaus fragen",
                     "hidden": True,
+                    "intent": "Ask Anton about Maguy's guesthouse.",
                     "keywords": ["maguy", "gästehaus", "gaestehaus", "salon", "sue", "anita"],
                     "text": (
                         "Ich bleibe lieber an Bord. In Pensionen wird mir zu viel geredet."
@@ -1904,6 +2164,7 @@ NPCS: list[NPCData] = [
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
                     "hidden": True,
+                    "intent": "Ask Anton about Cyclone Harry.",
                     "keywords": ["zyklon", "harry", "sturm", "unwetter"],
                     "text": (
                         "Ein schwerer Zyklon. Ohne ihn wären wir längst auf dem offenen Meer Richtung Japan."
@@ -1912,6 +2173,7 @@ NPCS: list[NPCData] = [
                 "hidden_jerome_japan": {
                     "label": "Nach Jérôme und der Fahrt nach Japan fragen",
                     "hidden": True,
+                    "intent": "Ask Anton about Jerome's interrupted trip to Japan.",
                     "keywords": ["jérôme", "jerome", "japan", "auftrag"],
                     "text": (
                         "Ich weiß, dass Sie Detektiv sind, Monsieur Lange. "
@@ -1921,6 +2183,7 @@ NPCS: list[NPCData] = [
                 "hidden_bob_argument": {
                     "label": "Nach dem Streit zwischen Bob und Marie fragen",
                     "hidden": True,
+                    "intent": "Ask Anton about the argument between Captain Bob and Marie.",
                     "condition": {"type": "knowledge", "value": "ep1_sue_bob_argument"},
                     "keywords": ["streit", "krach", "eifersucht"],
                     "text": (
@@ -1946,6 +2209,11 @@ NPCS: list[NPCData] = [
             "Stay gruff and defensive; never confess to smuggling or discuss the Vargas brothers, "
             "and never invent clues."
         ),
+        "knowledge": [
+            "You captain the fishing trawler Bamboo with crewmen Roy and Chris.",
+            "You claim storm damage closed the cargo hold and insist on being left alone in your cabin.",
+            "You refuse to discuss the Vargas brothers or pirates.",
+        ],
         "schedule": [
             {
                 "id": "ep1_bruce_lunch",
@@ -1975,6 +2243,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_hold": {
                     "label": "Nach der Bamboo und dem Laderaum fragen",
                     "hidden": True,
+                    "intent": "Ask Captain Bruce about the Bamboo and its damaged cargo hold.",
                     "keywords": ["bamboo", "laderaum", "fracht", "schaden", "fischkutter"],
                     "text": (
                         "Der Sturm hat unseren Laderaum aufgerissen, verdammt noch mal! "
@@ -1984,6 +2253,7 @@ NPCS: list[NPCData] = [
                 "hidden_opium_pipe": {
                     "label": "Bruce auf die Opiumpfeife ansprechen",
                     "hidden": True,
+                    "intent": "Confront Bruce about the opium pipe from his cabin.",
                     "show_item": "opium_pipe",
                     "condition": {"type": "inventory", "item": "opium_pipe"},
                     "keywords": ["opium", "pfeife", "opiumpfeife"],
@@ -1995,6 +2265,7 @@ NPCS: list[NPCData] = [
                 "hidden_bamboo_log": {
                     "label": "Bruce auf die Lücken im Logbuch der Bamboo ansprechen",
                     "hidden": True,
+                    "intent": "Confront Bruce about the gaps in the Bamboo's ship log.",
                     "show_item": "bamboo_log",
                     "condition": {"type": "inventory", "item": "bamboo_log"},
                     "keywords": ["logbuch", "bordbuch", "eintraege", "einträge"],
@@ -2006,6 +2277,7 @@ NPCS: list[NPCData] = [
                 "hidden_vargas": {
                     "label": "Bruce nach den Vargas-Brüdern fragen",
                     "hidden": True,
+                    "intent": "Ask Bruce about the Vargas brothers and their treasure cave.",
                     "keywords": ["vargas", "brüder", "brueder", "schatzhöhle", "schatzhoehle"],
                     "text": (
                         "Bruce erstarrt kurz und winkt dann ab: 'Altes Seemannsgarn nach zu viel Rum! "
@@ -2018,7 +2290,7 @@ NPCS: list[NPCData] = [
                     "condition": {"type": "inventory", "item": "bullet"},
                     "show_item": "bullet",
                     "keywords": ["patrone", "patronenhülse", "patronenhuelse", "hülse", "huelse"],
-                    "intent": "Bruce mit der Patronenhülse aus dem Laderaum konfrontieren",
+                    "intent": "Show Captain Bruce the spent cartridge casing found in the Bamboo's cargo hold.",
                     "text": (
                         "Bruce blickt finster auf die Hülse: 'Im Sturm fliegt vieles durch die Bilge. "
                         "Wenn Sie dort unten herumschnüffeln, ist das Ihr Risiko!'"
@@ -2027,6 +2299,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy": {
                     "label": "Nach Roy fragen",
                     "hidden": True,
+                    "intent": "Ask Bruce about deckhand Roy before Roy is identified.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified", "not": True},
                     "keywords": ["roy"],
                     "text": (
@@ -2036,6 +2309,7 @@ NPCS: list[NPCData] = [
                 "hidden_roy_after": {
                     "label": "Nach Roy nach dem Einbruch fragen",
                     "hidden": True,
+                    "intent": "Ask Bruce about Roy after catching Roy breaking into Marie's room.",
                     "condition": {"type": "knowledge", "value": "ep1_roy_identified"},
                     "keywords": ["roy"],
                     "text": (
@@ -2046,6 +2320,7 @@ NPCS: list[NPCData] = [
                 "hidden_chris": {
                     "label": "Nach Chris fragen",
                     "hidden": True,
+                    "intent": "Ask Bruce about sailor Chris.",
                     "keywords": ["chris"],
                     "text": (
                         "Chris qualmt wie ein Schlot und redet zu viel, wenn ihm langweilig ist. "
@@ -2055,6 +2330,7 @@ NPCS: list[NPCData] = [
                 "hidden_cabin_isolation": {
                     "label": "Nach Bruces Rückzug in seine Kajüte fragen",
                     "hidden": True,
+                    "intent": "Ask Bruce why he stayed locked inside his cabin for two days.",
                     "condition": {"type": "knowledge", "value": "ep1_chris_bruce_nervous"},
                     "keywords": ["kajüte", "kajuete", "kopfschmerzen", "schlaf"],
                     "text": (
@@ -2065,6 +2341,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie": {
                     "label": "Nach Marie und Maguys Gästehaus fragen",
                     "hidden": True,
+                    "intent": "Ask Bruce about Marie and Maguy's guesthouse.",
                     "keywords": ["marie", "verschwinden", "gästehaus", "gaestehaus", "maguy"],
                     "text": (
                         "Ich kenne keine Marie und war nicht in diesem Gästehaus! "
@@ -2074,6 +2351,7 @@ NPCS: list[NPCData] = [
                 "hidden_bob_brisban": {
                     "label": "Nach Kapitän Bob und der Brisban fragen",
                     "hidden": True,
+                    "intent": "Ask Bruce about Captain Bob, Anton, and the yacht Brisban.",
                     "keywords": ["bob", "brisban", "anton", "jacht", "yacht"],
                     "text": (
                         "Dieser schnöselige Jachtkapitän soll sich um seinen eigenen Kahn kümmern "
@@ -2083,6 +2361,7 @@ NPCS: list[NPCData] = [
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
                     "hidden": True,
+                    "intent": "Ask Bruce about Cyclone Harry.",
                     "keywords": ["zyklon", "harry", "sturm", "unwetter"],
                     "text": (
                         "Verfluchter Zyklon Harry! Ohne dieses Unwetter wären wir nie "
@@ -2092,6 +2371,7 @@ NPCS: list[NPCData] = [
                 "hidden_pirates_book": {
                     "label": "Bruce auf Piraten und Schmuggel ansprechen",
                     "hidden": True,
+                    "intent": "Ask Bruce about pirates, smuggling, or the pirate book.",
                     "condition": {"type": "knowledge", "value": "ep1_found_pirates_book"},
                     "keywords": ["piraten", "schmuggel", "piratenbuch"],
                     "text": (
@@ -2117,6 +2397,11 @@ NPCS: list[NPCData] = [
             "Speak cautiously of bad omens and deflect talk of the wig as seaweed unless confronted or bribed. "
             "Never invent concrete plot facts."
         ),
+        "knowledge": [
+            "You are an old fisherman who lives in a modest hut near the north beach of Maupiti.",
+            "You tend your fishing nets along the shore and know the island's beaches, well, and pirate folklore.",
+            "You consider the cyclone and strangers from the ships bad omens.",
+        ],
         "schedule": [
             {
                 "id": "ep1_juste_lunch",
@@ -2186,7 +2471,19 @@ NPCS: list[NPCData] = [
                 "confront_wig": {
                     "label": "Konfrontieren: Sue hat Sie am Nordstrand mit einer Perücke gesehen!",
                     "intent": "Confront Juste with Sue's report that he pulled a wig out of his net at the north beach.",
-                    "keywords": ["sue hat gesehen", "aus dem netz", "nordstrand", "seegras", "peruecke", "perücke", "netz"],
+                    "keywords": [
+                        "sue hat gesehen",
+                        "aus dem netz",
+                        "im netz",
+                        "fischernetz",
+                        "nordstrand peruecke",
+                        "nordstrand perücke",
+                        "blond",
+                        "blonde",
+                        "seegras",
+                        "peruecke",
+                        "perücke",
+                    ],
                     "condition": {
                         "type": "all",
                         "conditions": [
@@ -2231,7 +2528,7 @@ NPCS: list[NPCData] = [
                         ],
                     },
                     "text": (
-                        "Juste seufzt schwer und blickt zu Boden: 'Also gut, Monsieur – ich habe die dunkle "
+                        "Juste seufzt schwer und blickt zu Boden: 'Also gut, Monsieur – ich habe die blonde "
                         "Perücke aus dem Netz gezogen und in meiner Hütte verbrannt, um den Fluch zu brechen.'"
                     ),
                     "effect": {"type": "learn", "fact": "ep1_juste_confessed_wig"},
@@ -2239,6 +2536,7 @@ NPCS: list[NPCData] = [
                 "hidden_cyclone": {
                     "label": "Nach Zyklon Harry fragen",
                     "hidden": True,
+                    "intent": "Ask Juste about Cyclone Harry.",
                     "keywords": ["zyklon", "harry", "sturm", "unwetter", "sturmflut"],
                     "text": (
                         "Zyklon Harry war kein gewöhnlicher Sturm, Monsieur. Er hat das alte Unglück "
@@ -2248,6 +2546,7 @@ NPCS: list[NPCData] = [
                 "hidden_marie": {
                     "label": "Nach Marie fragen",
                     "hidden": True,
+                    "intent": "Ask Juste about Marie.",
                     "keywords": ["marie", "verschwinden"],
                     "text": (
                         "Die junge Frau bei Maguy? Sie trug ein schweres Geheimnis mit sich herum. "
@@ -2257,6 +2556,7 @@ NPCS: list[NPCData] = [
                 "hidden_maguy": {
                     "label": "Nach Maguy fragen",
                     "hidden": True,
+                    "intent": "Ask Juste about innkeeper Maguy.",
                     "keywords": ["maguy", "gästehaus", "gaestehaus"],
                     "text": (
                         "Maguy ist eine fromme Frau, aber Gebete allein halten die Gier "
@@ -2266,6 +2566,7 @@ NPCS: list[NPCData] = [
                 "hidden_sailors": {
                     "label": "Nach den Schiffen und Seeleuten fragen",
                     "hidden": True,
+                    "intent": "Ask Juste about the ships and sailors in the bay.",
                     "keywords": ["bamboo", "brisban", "seeleute", "bob", "bruce", "roy", "chris"],
                     "text": (
                         "Ich traue keinem der Fremden von den Schiffen. Besonders jene vom Fischkutter "
@@ -2275,6 +2576,7 @@ NPCS: list[NPCData] = [
                 "hidden_beaches": {
                     "label": "Nach den Stränden und dem Gezeitenteich fragen",
                     "hidden": True,
+                    "intent": "Ask Juste about the beaches, bay, and tidal pond.",
                     "keywords": ["strand", "nordstrand", "südstrand", "suedstrand", "gezeitenteich", "teich", "meer", "bucht"],
                     "text": (
                         "Ich kenne jeden Stein zwischen Nordstrand, Südstrand und dem Gezeitenteich. "
@@ -2284,6 +2586,7 @@ NPCS: list[NPCData] = [
                 "hidden_pirates_book": {
                     "label": "Juste das Piratenbuch erwähnen",
                     "hidden": True,
+                    "intent": "Show or ask Juste about the pirate book 'Die Piraten'.",
                     "show_item": "pirates_book",
                     "condition": {"type": "knowledge", "value": "ep1_found_pirates_book"},
                     "keywords": ["piratenbuch", "buch die piraten", "die piraten"],
@@ -2295,6 +2598,7 @@ NPCS: list[NPCData] = [
                 "hidden_well_pirates": {
                     "label": "Nach dem alten Brunnen und den Piraten fragen",
                     "hidden": True,
+                    "intent": "Ask Juste about the old well and Maupiti pirate legends.",
                     "condition": {"type": "knowledge", "value": "ep1_found_pirates_book", "not": True},
                     "keywords": ["brunnen", "piraten", "höhle", "hoehle", "schatz", "münze", "muenze"],
                     "text": (
@@ -2305,6 +2609,7 @@ NPCS: list[NPCData] = [
                 "hidden_well_pirates_after": {
                     "label": "Nach dem alten Brunnen und dem Piratenbuch fragen",
                     "hidden": True,
+                    "intent": "Ask Juste about the old well after finding the pirate book.",
                     "condition": {"type": "knowledge", "value": "ep1_found_pirates_book"},
                     "keywords": ["brunnen", "piraten", "höhle", "hoehle", "schatz", "münze", "muenze"],
                     "text": (
@@ -2315,7 +2620,8 @@ NPCS: list[NPCData] = [
                 "hidden_hut": {
                     "label": "Nach Justes Hütte und seinen Netzen fragen",
                     "hidden": True,
-                    "keywords": ["hütte", "huette", "netze", "fisch", "vogel"],
+                    "intent": "Ask Juste about his hut and fishing nets.",
+                    "keywords": ["hütte", "huette", "netze", "netz", "fisch", "vogel"],
                     "text": (
                         "Meine Hütte ist schlicht, aber sie steht fest im Wind. "
                         "Ich flicke meine Netze und warte, bis die Fremden wieder verschwinden."

@@ -210,6 +210,7 @@ class ObjectData(TypedDict, total=False):
     locked_msg: str
     jammed: bool
     weight_hint: str
+    article_dat: str
     floating: bool
     break_drops: list[str]
     break_noise: float
@@ -217,6 +218,7 @@ class ObjectData(TypedDict, total=False):
     hide_container_tag: bool
     visible_when_carried: bool
     persist_across_chapters: bool
+    combinable_hint: bool
     on_examine: EffectData | list[EffectData]
     on_read: EffectData | list[EffectData]
     on_open: EffectData | list[EffectData]
@@ -250,13 +252,19 @@ class DialogueOptionData(TypedDict, total=False):
     intent: str
 
 
+class DialogueGreetingData(TypedDict, total=False):
+    text: str
+    condition: ConditionSpec
+    priority: int | float
+
+
 DialogueEntry = str | DialogueOptionData
 
 
 class NPCStateDefinition(TypedDict, total=False):
     behavior: dict[str, Any]
     visuals: dict[str, Any]
-    dialogue: dict[str, DialogueEntry]
+    dialogue: dict[str, DialogueEntry | list[DialogueGreetingData]]
 
 
 class NPCMemoryData(TypedDict, total=False):
@@ -330,12 +338,13 @@ class NPCData(TypedDict, total=False):
     memory: NPCMemoryData
     toughness: int
     personality: str
+    knowledge: list[str]
     remote_comms: bool
     can_open_doors: bool
     alive: bool
     incapacitated: bool
     img: str
-    dialogue: dict[str, dict[str, DialogueEntry]]
+    dialogue: dict[str, dict[str, DialogueEntry | list[DialogueGreetingData]]]
     orders: NPCOrderConfigData
     active_order: NPCActiveOrderData | None
     schedule: list[NPCScheduleEntryData]
@@ -467,10 +476,65 @@ class RecipeData(TypedDict, total=False):
     effects: EffectData | list[EffectData]
 
 
-class LogEntry(TypedDict):
+class ItemMetaData(TypedDict, total=False):
+    found_room_id: str | None
+    found_room_name: str
+    found_in_container: str | None
+    weighed_hand: bool
+    hand_feel: str | None
+    weighed_exact_kg: float | None
+    ever_used: bool
+    used_actions: list[str]
+
+
+class InventoryTableColumn(TypedDict):
+    key: str
+    label: str
+    align: str
+
+
+class InventoryTableRow(TypedDict, total=False):
+    id: str
+    item: str
+    found_at: str
+    weight: str
+    combinable: str
+    used: str
+    ever_used: bool
+    is_lit: bool
+
+
+class InventoryTableData(TypedDict):
+    title: str
+    empty: bool
+    columns: list[InventoryTableColumn]
+    rows: list[InventoryTableRow]
+    text: str
+
+
+class _LogEntryBase(TypedDict):
     type: str
     text: str
     turn: int
+
+
+class LogEntry(_LogEntryBase, total=False):
+    table: InventoryTableData
+
+
+class AffordanceChip(TypedDict, total=False):
+    id: str
+    label: str
+    command: str
+    kind: str
+    insert_text: str
+    hint: str
+
+
+class AffordancesData(TypedDict):
+    enabled: bool
+    mode: str
+    chips: list[AffordanceChip]
 
 
 class GameSnapshot(TypedDict, total=False):
@@ -499,6 +563,8 @@ class GameSnapshot(TypedDict, total=False):
     minimap_position: str
     minimap_data: dict[str, Any]
     ui_mode: str
+    inventory_table: InventoryTableData
+    affordances: AffordancesData
 
 
 class MinimapConfigData(TypedDict, total=False):
@@ -584,6 +650,7 @@ SUPPORTED_CONDITIONS: set[str] = {
     "inventory",
     "resource",
     "hidden",
+    "dialogue_active",
     "tree_state",
     "time_of_day",
     "time_in_node",
@@ -971,6 +1038,12 @@ def _validate_condition(
                 isinstance(item_ref, str) and item_ref in object_ids,
                 f"{context}: Bedingung 'hidden' verweist auf unbekanntes Objekt '{item_ref}'.",
             )
+    elif condition_type == "dialogue_active":
+        if "value" in condition:
+            _require(
+                isinstance(condition.get("value"), bool),
+                f"{context}: Bedingung 'dialogue_active' benötigt 'value' als Boolean.",
+            )
     elif condition_type == "tree_state":
         tree_ref = condition.get("tree") or condition.get("id")
         _require(
@@ -1207,6 +1280,28 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 isinstance(settings_cfg["outdoor_dark_at_night"], bool),
                 "'settings.outdoor_dark_at_night' muss ein Boolean sein.",
             )
+        if "show_affordances" in settings_cfg and settings_cfg["show_affordances"] is not None:
+            _require(
+                isinstance(settings_cfg["show_affordances"], bool),
+                "'settings.show_affordances' muss ein Boolean sein.",
+            )
+        if (
+            "inventory_combinable_hint" in settings_cfg
+            and settings_cfg["inventory_combinable_hint"] is not None
+        ):
+            hint_mode = settings_cfg["inventory_combinable_hint"]
+            _require(
+                isinstance(hint_mode, str) and hint_mode in {"discovered", "all", "off"},
+                f"Ungültiger 'settings.inventory_combinable_hint': {hint_mode!r} "
+                "(erlaubt: 'discovered', 'all', 'off').",
+            )
+        if "inventory_show_weight" in settings_cfg and settings_cfg["inventory_show_weight"] is not None:
+            show_w = settings_cfg["inventory_show_weight"]
+            _require(
+                isinstance(show_w, bool) or show_w == "auto",
+                f"Ungültiger 'settings.inventory_show_weight': {show_w!r} "
+                "(erlaubt: bool oder 'auto').",
+            )
     knowledge_notes = config.get("knowledge_notes")
     if knowledge_notes is not None:
         _require(isinstance(knowledge_notes, dict), "'knowledge_notes' muss ein Dict sein.")
@@ -1438,6 +1533,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             "hide_container_tag",
             "visible_when_carried",
             "persist_across_chapters",
+            "combinable_hint",
             "light_source",
             "lit",
             "switchable",
@@ -2086,6 +2182,48 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     validate_effect_references(effect, h_ctx, has_context_npc=False)
 
     for npc in npcs:
+        if "knowledge" in npc and npc["knowledge"] is not None:
+            npc_knowledge = npc["knowledge"]
+            _require(
+                isinstance(npc_knowledge, list)
+                and all(isinstance(fact, str) and bool(fact.strip()) for fact in npc_knowledge),
+                f"NPC '{npc['id']}'.knowledge muss eine Liste nicht-leerer Strings sein.",
+            )
+        dialogue_states: list[tuple[str, dict[str, Any]]] = []
+        raw_dlg = npc.get("dialogue")
+        if isinstance(raw_dlg, dict):
+            for st_name, st_db in raw_dlg.items():
+                if isinstance(st_db, dict):
+                    dialogue_states.append((f"NPC '{npc['id']}'.dialogue['{st_name}']", st_db))
+        states_dict = npc.get("states")
+        if isinstance(states_dict, dict):
+            for state_name, state_def in states_dict.items():
+                if isinstance(state_def, dict) and isinstance(state_def.get("dialogue"), dict):
+                    dialogue_states.append(
+                        (f"NPC '{npc['id']}'.states['{state_name}'].dialogue", state_def["dialogue"])
+                    )
+        for d_ctx, d_db in dialogue_states:
+            if "greetings" in d_db and d_db["greetings"] is not None:
+                raw_greetings = d_db["greetings"]
+                _require(
+                    isinstance(raw_greetings, list),
+                    f"{d_ctx}.greetings muss eine Liste sein.",
+                )
+                for g_idx, g_entry in enumerate(raw_greetings):
+                    g_ctx = f"{d_ctx}.greetings[{g_idx}]"
+                    _require(isinstance(g_entry, dict), f"{g_ctx}: Eintrag muss ein Dict sein.")
+                    _require(
+                        isinstance(g_entry.get("text"), str) and bool(g_entry["text"].strip()),
+                        f"{g_ctx}: Eintrag benötigt nicht-leeren String 'text'.",
+                    )
+                    if "condition" in g_entry:
+                        _validate_condition(g_entry["condition"], g_ctx, refs=cond_refs)
+                    if "priority" in g_entry:
+                        prio = g_entry["priority"]
+                        _require(
+                            isinstance(prio, (int, float)) and not isinstance(prio, bool),
+                            f"{g_ctx}: 'priority' muss eine Zahl sein.",
+                        )
         _validate_npc_autonomy(npc["id"], npc, room_ids, cond_refs, f"NPC '{npc['id']}'")
         states_dict = npc.get("states")
         if isinstance(states_dict, dict):

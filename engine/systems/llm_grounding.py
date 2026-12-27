@@ -382,6 +382,14 @@ def build_world_context(
             )
     if share_quests:
         lines.extend(_quest_context_lines(game))
+    base_facts = [
+        _clip(str(fact), MAX_FACT_CHARS)
+        for fact in (npc.get("knowledge") or [])
+        if isinstance(fact, str) and fact.strip()
+    ]
+    if base_facts:
+        lines.append("Character background facts (immutable):")
+        lines.extend(f"- {fact}" for fact in base_facts[:MAX_LIST_ENTRIES])
     facts = [_clip(f, MAX_FACT_CHARS) for f in (known_facts or []) if f and f.strip()]
     if facts:
         lines.append("Known facts you may reference:")

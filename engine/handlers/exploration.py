@@ -166,16 +166,21 @@ class ExplorationHandler:
             for obj in local_objects:
                 if CommonHandler.is_open_container(obj):
                     content_str = CommonHandler.format_contents_recursive(game, obj[ATTR_ID])
-                    if content_str: 
+                    if content_str:
                         msg = (
-                            Texts.LOOK_ON_SURFACE.format(name=obj[ATTR_NAME], content=content_str)
+                            Texts.LOOK_ON_SURFACE.format(
+                                name=CommonHandler.format_surface_dative(obj),
+                                content=content_str,
+                            )
                             if obj.get('type') == TYPE_SURFACE
                             else Texts.LOOK_IN_OPEN.format(name=obj[ATTR_NAME], content=content_str)
                         )
                         game.log('info', msg)
                     else:
                         msg = (
-                            Texts.LOOK_NOTHING_ON.format(name=obj[ATTR_NAME])
+                            Texts.LOOK_NOTHING_ON.format(
+                                name=CommonHandler.format_surface_dative(obj)
+                            )
                             if obj.get('type') == TYPE_SURFACE
                             else Texts.LOOK_NOTHING_IN.format(name=obj[ATTR_NAME])
                         )
@@ -451,6 +456,7 @@ class ExplorationHandler:
                     game.effects.process(on_read)
                     game.events.update()
                     game.trees.update()
+                game.record_item_used(target, "read")
                 return
             ExplorationHandler.look(game, args)
         except ResolutionError as exc:
@@ -563,6 +569,7 @@ class ExplorationHandler:
                         return
 
                     if target_room_id:
+                        game.record_item_used(active_tool, "listen")
                         tool_bonus = float(active_tool.get("acoustic_boost", 0.0))
                         best_vol = 0.0
                         best_event = None

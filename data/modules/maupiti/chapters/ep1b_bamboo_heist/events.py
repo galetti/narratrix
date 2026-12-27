@@ -9,7 +9,7 @@ QUESTS: dict[str, QuestDefinitionData] = {
         "start_stage": 0,
         "stages": {
             0: "Sprich am Pier mit Chris oder suche an Bord der Bamboo nach einer Spur zum Einbrecher",
-            1: "Schließe Roys Schublade in seiner Kabine auf und sichere das Piratenbuch",
+            1: "Gelange in Roys Kabine, öffne seine Schublade und sichere das Piratenbuch",
             2: "Das Piratenbuch ist zurückerobert",
         },
         "transitions": {0: [1, 2], 1: [2]},
@@ -41,7 +41,14 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                         "to": "key_acquired",
                         "condition": {"type": "knowledge", "value": "ep1b_chris_helped"},
                         "quest_update": {"id": "ep1b_recover_book", "stage": 1},
-                        "message": "Mit Chris' Ersatzschlüssel kannst du nun Roys Schublade auf der Bamboo öffnen.",
+                        "message": "Mit Chris' Ersatzschlüssel kannst du nun Roys Kajütentür und Schublade auf der Bamboo öffnen.",
+                    },
+                    {
+                        "id": "hold_stealth_route",
+                        "priority": 75,
+                        "to": "key_acquired",
+                        "condition": {"type": "knowledge", "value": "ep1b_found_hold_hatch"},
+                        "quest_update": {"id": "ep1b_recover_book", "stage": 1},
                     },
                 ],
             },
@@ -87,5 +94,32 @@ EVENTS: list[EventData] = [
             {"type": "learn", "fact": "ep1b_started"},
             {"type": "quest_start", "id": "ep1b_recover_book"},
         ],
+    },
+    {
+        "id": "ep1b_porthole_recon_event",
+        "trigger": "condition",
+        "condition": {"type": "knowledge", "value": "ep1b_recon_porthole"},
+        "message": (
+            "Durch das trübe Bullauge fällt dein Blick auf Roys verschlossene Kajütenschublade – "
+            "an dem Messingschloss glänzen frische Kratzer."
+        ),
+    },
+    {
+        "id": "ep1b_hold_hatch_found",
+        "trigger": "condition",
+        "condition": {"type": "knowledge", "value": "ep1b_found_hold_hatch"},
+        "message": (
+            "Die rostige Wartungsluke lässt sich geräuschlos öffnen – dahinter führt ein schmaler Durchstieg "
+            "direkt hinauf in Roys Kabine."
+        ),
+    },
+    {
+        "id": "ep1b_bruce_distracted_log",
+        "trigger": "condition",
+        "condition": {"type": "knowledge", "value": "ep1b_bruce_distracted"},
+        "message": (
+            "Chris schlendert an Bruces Kajüte vorbei und ruft ihm laut zu, vorn bei Maguys Haus sei "
+            "eine Ladung gelöster Taue zu prüfen – Bruce verlässt knurrend seinen Posten."
+        ),
     },
 ]

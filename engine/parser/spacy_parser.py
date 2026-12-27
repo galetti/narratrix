@@ -31,6 +31,7 @@ class SpacyParser:
         "gehen": "move", "laufen": "move", "rennen": "move", "betreten": "move",
         "klettern": "climb", "erklimmen": "climb",
         "steigen": "climb", "kriechen": "climb", "wandern": "move",
+        "aufstehen": "stand", "stehen": "stand",
         "zurück": "back", "zurueck": "back", "back": "back", "retreat": "back", "umkehren": "back",
         
         # Exploration
@@ -50,7 +51,7 @@ class SpacyParser:
         # Mechanics
         "benutzen": "use", "verwenden": "use", "kombinieren": "use", "anwenden": "use", "nutzen": "use",
         "spielen": "play", "spiele": "play", "spiel": "play", "play": "play", "klimpern": "play", "musizieren": "play",
-        "öffnen": "open", "aufmachen": "open",
+        "öffnen": "open", "aufmachen": "open", "aufschließen": "open", "aufschliessen": "open", "entsperren": "open", "unlock": "open",
         "schließen": "close", "zumachen": "close", 
         "einschalten": "turn_on", "anschalten": "turn_on", "anmachen": "turn_on",
         "anzünden": "turn_on", "entzünden": "turn_on", "zünden": "turn_on",
@@ -325,5 +326,22 @@ class SpacyParser:
                 args.append(stripped)
         else:
             args = user_input.split()[1:]
+
+        if engine_cmd == "close" and main_verb_token is not None and args:
+            verb_lemma = self._safe_lemma(main_verb_token)
+            verb_raw = main_verb_token.text.lower()
+            if verb_lemma in {"schließen", "schliessen", "schließ", "schliess"} or verb_raw in {
+                "schließe",
+                "schliesse",
+                "schließen",
+                "schliessen",
+                "schließ",
+                "schliess",
+            }:
+                from engine.parser.rule_based import RuleBasedParser
+
+                resolved_lock = RuleBasedParser._resolve_separable_lock(args)
+                if resolved_lock is not None:
+                    engine_cmd, args = resolved_lock
 
         ActionDispatcher.dispatch(self.game, engine_cmd, args)

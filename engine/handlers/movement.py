@@ -522,3 +522,11 @@ class MovementHandler:
             MovementHandler._climb_target(game, target)
         except ResolutionError as e:
             game.log('error', str(e))
+
+    @staticmethod
+    def stand_up(game: GameState, args: list[str]) -> None:
+        """Steht aus einem Versteck auf oder bestätigt im Stehen eine klare Statusmeldung."""
+        if game.hidden_in:
+            MovementHandler.handle(game, ["raus"])
+            return
+        game.log("info", Texts.MOVE_ALREADY_STANDING)

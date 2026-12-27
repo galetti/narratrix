@@ -10,7 +10,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "outdoor": True,
         "desc": (
             "Verwitterte Holzplanken ächzen unter der Dünung in der Bucht von Maupiti. "
-            "Südlich liegt die Jacht Brisban vor Anker, westlich schaukelt der Fischkutter Bamboo. "
+            "Südlich liegt die Jacht Brisban vor Anker, westlich schaukelt der Fischkutter Bamboo mit seiner {bruce_cabin_door} und einem angelaufenen {roy_porthole} am Rumpf. "
             "Im Norden führt ein sandiger Pfad zu Maguys Haus, im Osten zweigt ein Weg in Maguys Garten ab."
         ),
         "desc_addons": [
@@ -46,8 +46,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "img": "maupiti_corridor",
         "desc": (
             "Ein schmaler, nach Teakholz und Salzwasser riechender Gang unter Deck der Brisban. "
-            "Unter der Sitzbank liegt das Schiffszubehör. Türen führen in die Kabinen von Jérôme, Bob und Anton. "
-            "Eine schmale Treppe führt hinab in den Maschinenraum."
+            "Unter der Sitzbank liegt das Schiffszubehör. Türen führen in die Kabinen von Jérôme ({jerome_cabin_door}), Bob ({bob_cabin_door}) und Anton ({anton_cabin_door}). "
+            "Nach Norden führt der Niedergang hinaus an den Pier, eine schmale Treppe hinab in den Maschinenraum."
         ),
         "exits": {
             "north": "pier",
@@ -81,8 +81,15 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "img": "maupiti_jerome_cabin",
         "desc": (
             "Deine bescheidene Passagierkabine auf der Brisban. "
-            "Neben der Koje stehen ein {jerome_dresser}, ein kleiner {jerome_cupboard} und eine robuste {storm_lantern}."
+            "Neben der Koje stehen ein {jerome_dresser} und ein kleiner {jerome_cupboard}. "
+            "Durch {jerome_cabin_door} gelangst du in den Korridor."
         ),
+        "desc_addons": [
+            {
+                "condition": {"type": "item_location", "item": "storm_lantern", "location": "jerome_cabin"},
+                "text": "Neben der Koje steht eine robuste {storm_lantern}.",
+            },
+        ],
         "exits": {"east": "corridor"},
         "acoustics": {"corridor": 0.4},
     },
@@ -95,7 +102,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "owner_caught_msg": "{npc} tritt zwischen dich und {target}: „Jérôme, Sie sind mein Freund – durchsuchen Sie nicht heimlich meine Kabine!“",
         "on_owner_caught": {"type": "learn", "fact": "maupiti_caught_by_bob"},
         "desc": (
-            "Die Kapitänskabine von Bob. Seekarten bedecken den Tisch, daneben stehen ein Schrank, eine Kommode und eine schwere Truhe."
+            "Die Kapitänskabine von Bob. Seekarten bedecken den Tisch, daneben stehen ein Schrank, eine Kommode und eine schwere Truhe. "
+            "{bob_cabin_door} führt hinaus in den Korridor."
         ),
         "exits": {"west": "corridor"},
         "acoustics": {"corridor": 0.4},
@@ -108,7 +116,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "private": True,
         "owner_caught_msg": "{npc} verschränkt die Arme vor {target}: „Solange ich in meiner Kajüte bin, schnüffelt hier niemand herum, Monsieur.“",
         "desc": (
-            "Die enge Koje des Ersten Offiziers Anton. Ein Seesack lehnt am Schreibtisch, darüber hängt ein einfacher Wandschrank."
+            "Die enge Koje des Ersten Offiziers Anton. Ein Seesack lehnt am Schreibtisch, darüber hängt ein einfacher Wandschrank. "
+            "{anton_cabin_door} führt zurück in den Korridor."
         ),
         "exits": {"north": "corridor"},
         "acoustics": {"corridor": 0.4},
@@ -121,8 +130,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "private": True,
         "owner_caught_msg": "{npc} fährt dich heiser an: „Finger weg von {target}! Das hier ist meine Kajüte, klar?!“",
         "desc": (
-            "Die verrauchte Kajüte von Kapitän Bruce. Auf dem Schreibtisch stapeln sich Papiere, "
-            "im Westen und Südwesten liegen die Kojen von Roy und Chris. Eine steile Leiter führt hinab in den Laderaum."
+            "Die verrauchte Kajüte von Kapitän Bruce, erreichbar durch die {bruce_cabin_door} vom Pier. Auf dem Schreibtisch stapeln sich Papiere, "
+            "während {roy_cabin_door} im Westen und {chris_cabin_door} im Südwesten zu den Kojen von Roy und Chris führen. Eine steile Leiter führt hinab in den Laderaum."
         ),
         "exits": {
             "east": "pier",
@@ -150,7 +159,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
             {"type": "move_player", "room": "bruce_cabin"},
         ],
         "desc": (
-            "Eine aufgeräumte Matrosenkoje auf der Bamboo. Ein kleines Bücherregal, eine Schublade und ein altes Radiogerät stehen bereit."
+            "Eine aufgeräumte Matrosenkoje auf der Bamboo. Ein kleines Bücherregal, eine Schublade und ein altes Radiogerät stehen bereit; "
+            "ein angelaufenes {roy_porthole} blickt hinaus zum Pier, und {roy_cabin_door} führt in Bruces Kajüte."
         ),
         "exits": {"east": "bruce_cabin"},
         "acoustics": {"bruce_cabin": 0.45},
@@ -164,7 +174,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "owner_caught_msg": "{npc} lehnt sich ruhig gegen den Türrahmen: „Bitte lassen Sie {target} unberührt, Monsieur Lange.“",
         "on_owner_caught": {"type": "learn", "fact": "maupiti_caught_by_chris"},
         "desc": (
-            "Die Kabine von Chris riecht nach kaltem Tabak. In den Regalen und im kleinen Schrank herrscht penible Ordnung."
+            "Die Kabine von Chris riecht nach kaltem Tabak. In den Regalen und im kleinen Schrank herrscht penible Ordnung. "
+            "Durch {chris_cabin_door} gelangst du zurück in Bruces Kajüte."
         ),
         "exits": {"northeast": "bruce_cabin"},
         "acoustics": {"bruce_cabin": 0.45},
@@ -179,7 +190,8 @@ COMMON_ROOMS: dict[str, RoomData] = {
             "tastest du dich zwischen klammen Planken und schweren Kisten nur blind voran."
         ),
         "desc": (
-            "Halbdunkel zwischen feuchten Holzkisten und Dieselgeruch. Der Rumpf der Bamboo hat im Sturm sichtlich gelitten."
+            "Halbdunkel zwischen feuchten Holzkisten und Dieselgeruch. Der Rumpf der Bamboo hat im Sturm sichtlich gelitten. "
+            "Eine steile Leiter führt zurück hinauf in Bruces Kajüte."
         ),
         "exits": {"up": "bruce_cabin"},
         "acoustics": {"bruce_cabin": 0.35},
@@ -197,7 +209,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         ],
         "outdoor": True,
         "desc": (
-            "Ein weiß getünchtes Kolonialhaus mit weitläufiger Veranda, umgeben von Palmen. "
+            "Ein weiß getünchtes Kolonialhaus mit weitläufiger Veranda und klarem {kitchen_window}, umgeben von Palmen. "
             "Im Norden liegt der Eingang zum Salon, südöstlich der Garten und westlich der Weg zu Justes Hütte."
         ),
         "desc_addons": [
@@ -274,7 +286,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "img": "maupiti_kitchen",
         "desc": (
             "Eine aufgeräumte Tropenküche mit robustem Tisch. Ein {kitchen_cupboard} birgt Geschirr "
-            "und Hausmittel, und vor dem Fenster hängt ein langer {kitchen_curtain}."
+            "und Hausmittel, und vor dem {kitchen_window} zur Veranda hängt ein langer {kitchen_curtain}."
         ),
         "desc_addons": [
             {
@@ -310,7 +322,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "img": "maupiti_marie_room",
         "desc": (
             "Maries Zimmer wirkt still und geheimnisvoll. Neben {marie_bed} stehen eine Kommode, "
-            "ein großes {marie_aquarium}, ein {marie_bookshelf} und ein eingeschlagenes {marie_window}. "
+            "ein großes {marie_aquarium}, ein {marie_bookshelf} und {marie_window} mit eingeschlagener Scheibe. "
             "Unter dem Bett fällt dir eine lockere {marie_floorboard} auf, und {marie_door} führt zurück in den Salon."
         ),
         "desc_addons": [
@@ -348,7 +360,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         "private": True,
         "owner_caught_msg": "{npc} hält erschrocken {target} fest: „Entschuldigen Sie, Monsieur Lange – das sind meine privaten Sachen!“",
         "desc": (
-            "Ein gepflegtes Zimmer mit {sue_bed}, einem Blumentopf auf der Fensterbank und einer Kommode. "
+            "Ein gepflegtes Zimmer mit {sue_bed}, einem breiten Gartenfenster ({sue_window}), einem Blumentopf auf der Fensterbank und einer Kommode. "
             "Durch {sue_door} erreichst du den Salon."
         ),
         "desc_addons": [
@@ -393,6 +405,7 @@ COMMON_ROOMS: dict[str, RoomData] = {
         ),
         "desc": (
             "Üppige tropische Pflanzen säumen einen gepflasterten Weg mit einer losen Steinplatte und einem großen Blumentopf. "
+            "An der Hauswand blicken {marie_window} und {sue_window} in den Garten hinaus. "
             "Im Westen liegt der Pier, im Nordwesten Maguys Veranda, während Küstenpfade nach Nordosten zum Nordstrand und nach Osten zum Südstrand führen."
         ),
         "desc_addons": [

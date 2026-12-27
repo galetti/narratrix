@@ -795,6 +795,152 @@ class GUIAndMinimapTests(unittest.TestCase):
             snap.name = "mutated"  # type: ignore[misc]
         theme.set_active_theme("default")
 
+    def test_gui_renders_inventory_table_in_classic_and_cinematic_without_wrapping(self) -> None:
+        import pygame
+        from main_gui import GameGUI
+
+        cfg = copy.deepcopy(self.ep0)
+        cfg["objects"]["flask"] = {
+            "id": "flask",
+            "name": "Sehr lange Sicherheits-Taschenlampe",
+            "aliases": ["taschenlampe"],
+            "location": "central_hub",
+            "type": "item",
+            "weight": 0.67,
+            "light_source": True,
+            "lit": True,
+            "fuel": 12,
+        }
+        game = GameState(validate_game_config(cfg))
+        parser = RuleBasedParser(game)
+        parser.parse("nimm sicherheits-taschenlampe")
+        parser.parse("wiege sicherheits-taschenlampe")
+        parser.parse("inventar")
+
+        snap = game.get_snapshot()
+        inv_table = snap["inventory_table"]
+        self.assertFalse(inv_table["empty"])
+        expected_table_rows = 3 + len(inv_table["rows"])  # title + header + divider + items
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            pygame.init()
+            try:
+                screen = pygame.display.set_mode((1200, 800))
+                gui = GameGUI.__new__(GameGUI)
+                gui.screen = screen
+                gui.font_log = pygame.font.SysFont("Consolas", 16)
+                gui.font_sensor = pygame.font.SysFont("Consolas", 13)
+                gui.renderer = RichTextRenderer(gui.font_log, theme.COLOR_TEXT)
+                gui.line_height = 22
+                gui.scroll_offset = 0.0
+                gui.selection_start_idx = None
+                gui.selection_end_idx = None
+                gui.rendered_line_rects = []
+                gui.all_render_rows = []
+                gui._log_pane_rect = pygame.Rect(0, 0, 0, 0)
+                gui._log_wrap_cache = None
+
+                # Keep only the inventory log entry so row counts measure table rendering directly
+                inv_only_snap = dict(snap)
+                inv_only_snap["logs"] = [entry for entry in snap["logs"] if "table" in entry][-1:]
+                self.assertEqual(len(inv_only_snap["logs"]), 1)
+
+                # Classic wide log pane
+                classic_rect = pygame.Rect(0, 260, 1200, 480)
+                gui.draw_log_area(classic_rect, inv_only_snap)  # type: ignore[arg-type]
+                self.assertEqual(len(gui.all_render_rows), expected_table_rows)
+
+                # Cinematic narrow 50% log pane: must not wrap table rows into extra lines
+                gui._log_wrap_cache = None
+                cinematic_rect = pygame.Rect(0, 152, 600, 588)
+                gui.draw_log_area(cinematic_rect, inv_only_snap)  # type: ignore[arg-type]
+                self.assertEqual(len(gui.all_render_rows), expected_table_rows)
+                self.assertEqual(len(gui.rendered_line_rects), expected_table_rows)
+                raw_joined = "\n".join(raw for _, _, raw in gui.rendered_line_rects)
+                self.assertIn("Sehr lange Sicherheits-Taschenlampe", raw_joined)
+            finally:
+                pygame.quit()
+
+    def test_gui_affordances_bar_layout_clicks_and_toggle(self) -> None:
+        import pygame
+        from main_gui import GameGUI
+
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}):
+            try:
+                gui = GameGUI(show_start_menu=False, ui_mode="classic")
+                if gui.is_processing:
+                    gui.result_queue.get(timeout=5)
+                    gui.handle_events()
+                    gui.is_processing = False
+                gui.game = GameState(copy.deepcopy(self.maupiti_ep1), silent=True)
+                gui.show_affordances = True
+
+                # 1. Classic layout places affordances strictly between log and input
+                gui.draw()
+                snap = gui.game.get_snapshot()
+                rects_classic = gui.compute_layout_rects(1024, 768, snap, has_image=True)
+                aff_rect = rects_classic.get("affordances")
+                log_rect = rects_classic["log"]
+                inp_rect = rects_classic["input"]
+                assert aff_rect is not None and log_rect is not None and inp_rect is not None
+                self.assertEqual(aff_rect.width, 1024)
+                self.assertEqual(aff_rect.top, log_rect.bottom)
+                self.assertEqual(aff_rect.bottom, inp_rect.top)
+                self.assertGreater(len(gui._affordance_chip_rects), 0)
+                for c_rect, _ in gui._affordance_chip_rects:
+                    self.assertTrue(aff_rect.contains(c_rect))
+
+                # 2. Left-click triggers parser command; right-click inserts insert_text into input
+                first_rect, first_chip = gui._affordance_chip_rects[0]
+                with patch.object(gui, "submit_command") as mock_submit:
+                    gui._trigger_affordance_chip(first_chip, insert_only=False)
+                    mock_submit.assert_called_once_with(first_chip["command"])
+
+                # Simulate pygame mouse events (left-click & right-click) via handle_events
+                target_rect, target_chip = gui._affordance_chip_rects[0]
+                gui.user_text = ""
+                gui.cursor_pos = 0
+                right_evt = pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN, {"button": 3, "pos": target_rect.center}
+                )
+                pygame.event.post(right_evt)
+                gui.handle_events()
+                self.assertIn(
+                    str(target_chip.get("insert_text") or target_chip["command"]),
+                    gui.user_text,
+                )
+
+                left_evt = pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": first_rect.center}
+                )
+                with patch.object(gui, "submit_command") as mock_submit:
+                    pygame.event.post(left_evt)
+                    gui.handle_events()
+                    mock_submit.assert_called_once_with(first_chip["command"])
+
+                # 3. Cinematic mode aligns affordances bar width to left split pane (512px)
+                gui.ui_mode_override = "cinematic"
+                gui.draw()
+                rects_cin = gui.compute_layout_rects(1024, 768, snap, has_image=True)
+                cin_aff = rects_cin.get("affordances")
+                cin_media = rects_cin.get("media")
+                assert cin_aff is not None and cin_media is not None
+                self.assertEqual(cin_aff.width, 512)
+                for c_rect, _ in gui._affordance_chip_rects:
+                    self.assertTrue(cin_aff.contains(c_rect))
+                    self.assertFalse(c_rect.colliderect(cin_media))
+
+                # 4. F3 toggles affordances visibility off cleanly
+                f3_evt = pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_F3})
+                pygame.event.post(f3_evt)
+                gui.handle_events()
+                self.assertFalse(gui.show_affordances)
+                rects_off = gui.compute_layout_rects(1024, 768, snap, has_image=True)
+                self.assertIsNone(rects_off.get("affordances"))
+                gui.draw()
+                self.assertEqual(gui._affordance_chip_rects, [])
+            finally:
+                pygame.quit()
 
 
 if __name__ == "__main__":

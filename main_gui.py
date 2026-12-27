@@ -35,7 +35,7 @@ from engine.handlers.system import SystemHandler
 from engine.llm_bridge import LLMBridge
 from engine.parser.rule_based import RuleBasedParser
 from engine.parser.spacy_parser import SpacyParser
-from engine.schema import GameSnapshot
+from engine.schema import AffordanceChip, GameSnapshot, InventoryTableData
 from engine.story_loader import StoryLoader
 from engine.strings import Texts
 import engine.theme as theme
@@ -118,6 +118,9 @@ class GameGUI:
         self.minimap_plus_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self._minimap_node_rects: dict[str, pygame.Rect] = {}
         self.show_quest_hud: bool = bool(SYS_CONFIG["system"].get("show_quest_hud", False))
+        self.show_affordances: bool = bool(SYS_CONFIG["system"].get("show_affordances", True))
+        self._affordance_chip_rects: list[tuple[pygame.Rect, AffordanceChip]] = []
+        self._affordances_pane_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self.default_ui_mode: str = str(SYS_CONFIG["system"].get("ui_mode", "classic")).lower()
         self.ui_mode_override: str | None = ui_mode.lower() if ui_mode else None
         self.input_scroll_line: int = 0
@@ -370,6 +373,19 @@ class GameGUI:
                         self.copy_selection_or_log()
                         continue
 
+                    # Klick auf Parser-Affordanz-Chip (Linksklick -> Befehl ausführen)
+                    clicked_chip = next(
+                        (
+                            chip
+                            for c_rect, chip in getattr(self, "_affordance_chip_rects", [])
+                            if c_rect.collidepoint(event.pos)
+                        ),
+                        None,
+                    )
+                    if clicked_chip is not None:
+                        self._trigger_affordance_chip(clicked_chip, insert_only=False)
+                        continue
+
                     # Klick in den Log-Bereich zur Textauswahl
                     clicked_idx = self._get_row_index_at_y(event.pos[1], event.pos[0])
                     if clicked_idx is not None:
@@ -379,6 +395,20 @@ class GameGUI:
                     else:
                         self.selection_start_idx = None
                         self.selection_end_idx = None
+
+                elif event.button == 3:
+                    # Rechtsklick auf Parser-Affordanz-Chip -> Text in Eingabefeld einfügen
+                    clicked_chip = next(
+                        (
+                            chip
+                            for c_rect, chip in getattr(self, "_affordance_chip_rects", [])
+                            if c_rect.collidepoint(event.pos)
+                        ),
+                        None,
+                    )
+                    if clicked_chip is not None:
+                        self._trigger_affordance_chip(clicked_chip, insert_only=True)
+                        continue
 
                 elif event.button == 4:
                     self.scroll_offset += theme.SCROLL_SPEED_MOUSE
@@ -421,6 +451,12 @@ class GameGUI:
                     self.ui_mode_override = next_mode
                     self.toast_msg = (
                         "UI-Modus: Cinematic" if next_mode == "cinematic" else "UI-Modus: Classic"
+                    )
+                    self.toast_timer = 90
+                elif event.key == pygame.K_F3:
+                    self.show_affordances = not getattr(self, "show_affordances", True)
+                    self.toast_msg = (
+                        "Affordanzen: AN" if self.show_affordances else "Affordanzen: AUS"
                     )
                     self.toast_timer = 90
                 elif event.key == pygame.K_LEFT:
@@ -548,6 +584,166 @@ class GameGUI:
         candidate = self.ui_mode_override or str(snap.get("ui_mode") or "") or self.default_ui_mode
         return "cinematic" if str(candidate).lower() == "cinematic" else "classic"
 
+    def _trigger_affordance_chip(
+        self, chip: AffordanceChip, *, insert_only: bool = False
+    ) -> None:
+        """Führt den Parser-Befehl eines Chips aus oder fügt ihn ins Eingabefeld ein."""
+        if getattr(self, "is_processing", False):
+            return
+        if insert_only:
+            snippet = str(chip.get("insert_text") or chip.get("command") or "").strip()
+            if not snippet:
+                return
+            cur_text = getattr(self, "user_text", "")
+            pos = max(0, min(len(cur_text), getattr(self, "cursor_pos", len(cur_text))))
+            before = cur_text[:pos]
+            after = cur_text[pos:]
+            prefix = " " if before and not before.endswith(" ") else ""
+            suffix = " " if (not after or not after.startswith(" ")) else ""
+            inserted = f"{prefix}{snippet}{suffix}"
+            new_text = f"{before}{inserted}{after}"
+            if len(new_text) < 1000:
+                self.user_text = new_text
+                self.cursor_pos = pos + len(inserted)
+                self.cursor_blink = 0
+            return
+
+        cmd = str(chip.get("command", "")).strip()
+        if not cmd:
+            return
+        if hasattr(self, "history"):
+            self.history.append(cmd)
+            self.history_index = len(self.history)
+        self.scroll_offset = 0
+        self.selection_start_idx = None
+        self.selection_end_idx = None
+        self.submit_command(cmd)
+
+    def _layout_affordance_chips(
+        self, snapshot: GameSnapshot, width: int
+    ) -> tuple[list[tuple[pygame.Rect, AffordanceChip]], int]:
+        """Berechnet relative Chip-Rechtecke (max. 2 Zeilen) und Gesamthöhe der Leiste."""
+        if not getattr(self, "show_affordances", True):
+            return [], 0
+        aff = snapshot.get("affordances")
+        if not isinstance(aff, dict) or not aff.get("enabled", True):
+            return [], 0
+        chips = aff.get("chips", [])
+        if not chips:
+            return [], 0
+
+        chip_font = (
+            getattr(self, "font_badge", None)
+            or getattr(self, "font_sensor", None)
+            or self.font_log
+        )
+        pad_x = theme.PADDING
+        pad_y = 6
+        chip_gap_x = 6
+        chip_gap_y = 5
+        chip_pad_x = 9
+        chip_h = max(22, chip_font.get_linesize() + 6)
+        max_rows = 2
+        avail_w = max(80, width - 2 * pad_x)
+        max_chip_w = min(220, avail_w)
+
+        placed: list[tuple[pygame.Rect, AffordanceChip]] = []
+        row_idx = 0
+        cur_x = pad_x
+        cur_y = pad_y
+        right_limit = pad_x + avail_w
+
+        for chip in chips:
+            raw_label = str(chip.get("label", ""))
+            if not raw_label:
+                continue
+            clipped = self._truncate_to_width(
+                chip_font, raw_label, max(24, max_chip_w - 2 * chip_pad_x)
+            )
+            chip_w = min(max_chip_w, chip_font.size(clipped)[0] + 2 * chip_pad_x)
+
+            if cur_x > pad_x and cur_x + chip_w > right_limit:
+                row_idx += 1
+                if row_idx >= max_rows:
+                    break
+                cur_x = pad_x
+                cur_y += chip_h + chip_gap_y
+
+            placed.append((pygame.Rect(cur_x, cur_y, chip_w, chip_h), chip))
+            cur_x += chip_w + chip_gap_x
+
+        if not placed:
+            return [], 0
+        rows_used = row_idx + 1
+        total_h = pad_y * 2 + rows_used * chip_h + max(0, rows_used - 1) * chip_gap_y
+        return placed, total_h
+
+    def draw_affordances_area(self, rect: pygame.Rect, snap: GameSnapshot) -> None:
+        """Zeichnet anklickbare Parser-Chips direkt oberhalb des Eingabefelds."""
+        self._affordances_pane_rect = rect
+        chip_rects: list[tuple[pygame.Rect, AffordanceChip]] = []
+        placed, _ = self._layout_affordance_chips(snap, rect.width)
+
+        pygame.draw.rect(self.screen, theme.COLOR_PANEL_BG, rect)
+        pygame.draw.line(
+            self.screen, theme.COLOR_UI_BORDER, (rect.left, rect.top), (rect.right, rect.top), 1
+        )
+        if not placed:
+            self._affordance_chip_rects = []
+            return
+
+        chip_font = (
+            getattr(self, "font_badge", None)
+            or getattr(self, "font_sensor", None)
+            or self.font_log
+        )
+        chip_pad_x = 9
+        mouse_pos = pygame.mouse.get_pos()
+        kind_borders: dict[str, theme.ColorTuple] = {
+            "exit": theme.COLOR_ACCENT,
+            "npc": theme.COLOR_DIALOGUE_BORDER,
+            "dialogue": theme.COLOR_DIALOGUE_BORDER,
+            "portal": (230, 190, 110),
+            "object": theme.COLOR_UI_BORDER,
+            "action": theme.COLOR_TEXT_DIM,
+        }
+
+        prev_clip = self.screen.get_clip()
+        self.screen.set_clip(rect)
+        try:
+            for rel_rect, chip in placed:
+                abs_rect = pygame.Rect(
+                    rect.x + rel_rect.x,
+                    rect.y + rel_rect.y,
+                    rel_rect.width,
+                    rel_rect.height,
+                )
+                hovered = abs_rect.collidepoint(mouse_pos)
+                kind = str(chip.get("kind", "object"))
+                base_border = kind_borders.get(kind, theme.COLOR_UI_BORDER)
+                border_col = theme.COLOR_ACCENT if hovered else base_border
+                fill_col = (36, 46, 62) if hovered else (22, 28, 38)
+                text_col = (255, 255, 255) if hovered else (
+                    theme.COLOR_ACCENT if kind == "exit" else theme.COLOR_TEXT
+                )
+
+                pygame.draw.rect(self.screen, fill_col, abs_rect, border_radius=5)
+                pygame.draw.rect(self.screen, border_col, abs_rect, 1, border_radius=5)
+
+                disp_lbl = self._truncate_to_width(
+                    chip_font,
+                    str(chip.get("label", "")),
+                    max(16, abs_rect.width - 2 * chip_pad_x),
+                )
+                lbl_surf = chip_font.render(disp_lbl, True, text_col)
+                text_y = abs_rect.y + max(0, (abs_rect.height - lbl_surf.get_height()) // 2)
+                self.screen.blit(lbl_surf, (abs_rect.x + chip_pad_x, text_y))
+                chip_rects.append((abs_rect, chip))
+        finally:
+            self.screen.set_clip(prev_clip)
+
+        self._affordance_chip_rects = chip_rects
+
     def compute_layout_rects(
         self, w: int, h: int, snapshot: GameSnapshot, has_image: bool
     ) -> dict[str, pygame.Rect | None]:
@@ -558,10 +754,19 @@ class GameGUI:
             split_x = w // 2
             header_h = max(140, int(h * 0.19))
             _, _, _, input_height, _ = self._compute_input_layout(split_x)
-            log_height = max(100, h - header_h - input_height)
+            _, aff_h = self._layout_affordance_chips(snapshot, split_x)
+            max_aff = max(0, h - header_h - input_height - 100)
+            aff_h = min(aff_h, max_aff) if max_aff >= 34 else 0
+            log_height = max(100, h - header_h - input_height - aff_h)
+            rect_aff = (
+                pygame.Rect(0, h - input_height - aff_h, split_x, aff_h)
+                if aff_h > 0
+                else None
+            )
             return {
                 "scene": pygame.Rect(0, 0, split_x, header_h),
                 "log": pygame.Rect(0, header_h, split_x, log_height),
+                "affordances": rect_aff,
                 "input": pygame.Rect(0, h - input_height, split_x, input_height),
                 "media": pygame.Rect(split_x, 0, w - split_x, h),
             }
@@ -572,10 +777,19 @@ class GameGUI:
             scene_height = max(108, int(h * 0.15))
 
         _, _, _, input_height, _ = self._compute_input_layout(w)
-        log_height = max(100, h - scene_height - input_height)
+        _, aff_h = self._layout_affordance_chips(snapshot, w)
+        max_aff = max(0, h - scene_height - input_height - 100)
+        aff_h = min(aff_h, max_aff) if max_aff >= 34 else 0
+        log_height = max(100, h - scene_height - input_height - aff_h)
+        rect_aff = (
+            pygame.Rect(0, h - input_height - aff_h, w, aff_h)
+            if aff_h > 0
+            else None
+        )
         return {
             "scene": pygame.Rect(0, 0, w, scene_height),
             "log": pygame.Rect(0, scene_height, w, log_height),
+            "affordances": rect_aff,
             "input": pygame.Rect(0, h - input_height, w, input_height),
             "media": None,
         }
@@ -609,6 +823,7 @@ class GameGUI:
         rects = self.compute_layout_rects(w, h, snapshot, has_image)
         rect_scene = rects["scene"]
         rect_log = rects["log"]
+        rect_aff = rects.get("affordances")
         rect_input = rects["input"]
         rect_media = rects["media"]
         assert rect_scene is not None and rect_log is not None and rect_input is not None
@@ -624,6 +839,11 @@ class GameGUI:
         if rect_media is not None:
             self.draw_scene_area(rect_scene, snapshot, False, render_media=False)
             self.draw_log_area(rect_log, snapshot)
+            if rect_aff is not None:
+                self.draw_affordances_area(rect_aff, snapshot)
+            else:
+                self._affordance_chip_rects = []
+                self._affordances_pane_rect = pygame.Rect(0, 0, 0, 0)
             self.draw_input_area(rect_input, snapshot)
             self.draw_cinematic_media_area(rect_media, snapshot, has_image)
             split_x = rect_media.x
@@ -637,6 +857,11 @@ class GameGUI:
         else:
             self.draw_scene_area(rect_scene, snapshot, has_image)
             self.draw_log_area(rect_log, snapshot)
+            if rect_aff is not None:
+                self.draw_affordances_area(rect_aff, snapshot)
+            else:
+                self._affordance_chip_rects = []
+                self._affordances_pane_rect = pygame.Rect(0, 0, 0, 0)
             self.draw_input_area(rect_input, snapshot)
             pygame.draw.line(
                 self.screen, border_col, (0, rect_scene.bottom), (w, rect_scene.bottom), 2
@@ -1420,6 +1645,150 @@ class GameGUI:
         btn_surf = self.font_badge.render(btn_text, True, theme.COLOR_TEXT if not is_hover else (255, 255, 255))
         self.screen.blit(btn_surf, (self.copy_btn_rect.x + 8, self.copy_btn_rect.y + 6))
 
+    def _build_table_render_rows(
+        self, table: InventoryTableData, max_text_width: int
+    ) -> list[list[dict[str, Any]]]:
+        """Formatiert eine strukturierte Inventartabelle pixelgenau für das Log-Panel."""
+        columns = table.get("columns", [])
+        rows = table.get("rows", [])
+        if not columns or not rows:
+            return []
+
+        sensor_font = getattr(self, "font_sensor", None)
+        table_font = sensor_font if (max_text_width < 680 and sensor_font is not None) else self.font_log
+        col_gap = 12
+        total_gaps = col_gap * max(0, len(columns) - 1)
+        avail_w = max(80, max_text_width - total_gaps)
+
+        natural_widths: list[int] = []
+        for col in columns:
+            c_key = col["key"]
+            width = table_font.size(col["label"])[0]
+            for row in rows:
+                width = max(width, table_font.size(str(row.get(c_key, "")))[0])
+            natural_widths.append(width)
+
+        if sum(natural_widths) <= avail_w:
+            col_widths = list(natural_widths)
+        else:
+            min_map = {"item": 90, "found_at": 70, "weight": 56, "combinable": 52, "used": 48}
+            mins = [min(nw, min_map.get(col["key"], 50)) for col, nw in zip(columns, natural_widths)]
+            compact_keys = {"weight", "combinable", "used"}
+            compact_total = 0
+            flex_indices: list[int] = []
+            col_widths = [0] * len(columns)
+            for idx, col in enumerate(columns):
+                if col["key"] in compact_keys:
+                    w = max(mins[idx], min(natural_widths[idx], table_font.size(col["label"])[0] + 8))
+                    col_widths[idx] = w
+                    compact_total += w
+                else:
+                    flex_indices.append(idx)
+
+            remaining = max(0, avail_w - compact_total)
+            if not flex_indices:
+                scale = avail_w / max(1, sum(col_widths))
+                col_widths = [max(24, int(w * scale)) for w in col_widths]
+            elif len(flex_indices) == 1:
+                col_widths[flex_indices[0]] = max(40, remaining)
+            else:
+                flex_nat = [max(1, natural_widths[i]) for i in flex_indices]
+                nat_sum = sum(flex_nat)
+                allocated = 0
+                for pos, idx in enumerate(flex_indices):
+                    if pos == len(flex_indices) - 1:
+                        col_widths[idx] = max(30, remaining - allocated)
+                    else:
+                        ratio = 0.58 if columns[idx]["key"] == "item" else flex_nat[pos] / nat_sum
+                        reserve = 30 * (len(flex_indices) - 1 - pos)
+                        w = max(30, min(max(30, remaining - allocated - reserve), int(remaining * ratio)))
+                        col_widths[idx] = w
+                        allocated += w
+
+            if sum(col_widths) > avail_w:
+                scale = avail_w / max(1, sum(col_widths))
+                col_widths = [max(20, int(w * scale)) for w in col_widths]
+
+        col_offsets: list[int] = []
+        cursor_x = 0
+        for w in col_widths:
+            col_offsets.append(cursor_x)
+            cursor_x += w + col_gap
+
+        title_str = f"{table.get('title', Texts.INV_TABLE_TITLE)}:"
+        render_rows: list[list[dict[str, Any]]] = [
+            [
+                {
+                    "text": title_str,
+                    "raw": title_str,
+                    "color": theme.COLOR_ACCENT,
+                    "width": table_font.size(title_str)[0],
+                    "x_offset": 0,
+                    "font": table_font,
+                }
+            ]
+        ]
+
+        header_segs: list[dict[str, Any]] = []
+        for idx, (col, col_w, col_x) in enumerate(zip(columns, col_widths, col_offsets)):
+            lbl = self._truncate_to_width(table_font, col["label"], col_w)
+            lbl_w = table_font.size(lbl)[0]
+            x_off = col_x + (max(0, col_w - lbl_w) if col.get("align") == "right" else 0)
+            header_segs.append(
+                {
+                    "text": lbl,
+                    "raw": col["label"] if idx == 0 else f" | {col['label']}",
+                    "color": theme.COLOR_ACCENT,
+                    "width": lbl_w,
+                    "x_offset": x_off,
+                    "font": table_font,
+                }
+            )
+        render_rows.append(header_segs)
+
+        render_rows.append(
+            [
+                {
+                    "text": "",
+                    "raw": "-" * 40,
+                    "divider": True,
+                    "color": theme.COLOR_UI_BORDER,
+                    "width": max_text_width,
+                }
+            ]
+        )
+
+        dim_values = {Texts.INV_WEIGHT_UNKNOWN, Texts.INV_FOUND_UNKNOWN, Texts.INV_BOOL_NO}
+        for row in rows:
+            row_segs: list[dict[str, Any]] = []
+            for idx, (col, col_w, col_x) in enumerate(zip(columns, col_widths, col_offsets)):
+                c_key = col["key"]
+                cell_full = str(row.get(c_key, ""))
+                cell_disp = self._truncate_to_width(table_font, cell_full, col_w)
+                cell_w = table_font.size(cell_disp)[0]
+                x_off = col_x + (max(0, col_w - cell_w) if col.get("align") == "right" else 0)
+                if c_key == "item":
+                    col_color = theme.COLOR_ACCENT if row.get("is_lit") else theme.COLOR_TEXT
+                elif cell_full in dim_values:
+                    col_color = theme.COLOR_TEXT_DIM
+                elif cell_full == Texts.INV_BOOL_YES:
+                    col_color = theme.COLOR_ACCENT if c_key == "combinable" else theme.COLOR_INFO
+                else:
+                    col_color = theme.COLOR_INFO
+                row_segs.append(
+                    {
+                        "text": cell_disp,
+                        "raw": cell_full if idx == 0 else f" | {cell_full}",
+                        "color": col_color,
+                        "width": cell_w,
+                        "x_offset": x_off,
+                        "font": table_font,
+                    }
+                )
+            render_rows.append(row_segs)
+
+        return render_rows
+
     def draw_log_area(self, rect: pygame.Rect, snap: GameSnapshot) -> None:
         self._log_pane_rect = rect
         padding_x = theme.PADDING
@@ -1449,6 +1818,12 @@ class GameGUI:
                 "info": theme.COLOR_INFO,
             }
             for log in logs:
+                table_payload = log.get("table")
+                if isinstance(table_payload, dict) and not table_payload.get("empty"):
+                    render_rows.extend(
+                        self._build_table_render_rows(table_payload, max_text_width)  # type: ignore[arg-type]
+                    )
+                    continue
                 base_color = log_colors.get(log.get("type", ""), theme.COLOR_TEXT)
                 wrapped_lines = self.renderer.parse_and_wrap(
                     str(log.get("text", "")), max_text_width, base_color
@@ -1492,12 +1867,37 @@ class GameGUI:
                     # 2. Textsegmente zeichnen
                     cur_x = rect.x + padding_x
                     for segment in row:
+                        if segment.get("divider"):
+                            line_y = row_y + self.line_height // 2
+                            pygame.draw.line(
+                                self.screen,
+                                segment.get("color", theme.COLOR_UI_BORDER),
+                                (rect.x + padding_x, line_y),
+                                (rect.x + padding_x + max_text_width, line_y),
+                                1,
+                            )
+                            continue
                         seg_text = segment.get("text", "")
                         if seg_text:
-                            seg_color = (255, 255, 255) if (has_selection and min_sel <= row_idx <= max_sel) else segment.get("color", theme.COLOR_TEXT)
-                            text_surf = self.font_log.render(seg_text, True, seg_color)
-                            self.screen.blit(text_surf, (cur_x, row_y))
-                            cur_x += segment.get("width", 0)
+                            seg_color = (
+                                (255, 255, 255)
+                                if (has_selection and min_sel <= row_idx <= max_sel)
+                                else segment.get("color", theme.COLOR_TEXT)
+                            )
+                            seg_font = segment.get("font") or self.font_log
+                            text_surf = seg_font.render(seg_text, True, seg_color)
+                            draw_x = (
+                                rect.x + padding_x + int(segment["x_offset"])
+                                if "x_offset" in segment
+                                else cur_x
+                            )
+                            draw_y = (
+                                row_y + max(0, (self.line_height - seg_font.get_linesize()) // 2)
+                                if seg_font is not self.font_log
+                                else row_y
+                            )
+                            self.screen.blit(text_surf, (draw_x, draw_y))
+                            cur_x = draw_x + segment.get("width", text_surf.get_width())
         finally:
             self.screen.set_clip(prev_clip)
 

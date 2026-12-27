@@ -236,11 +236,11 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                         "Das alte Kurzwellenradio ist noch warm vom Betrieb. Die Skala steht "
                                         "auf einer markierten Seefunkfrequenz, und ein Fetzen Störgeräusch "
                                         "knistert nach der verschlüsselten Durchsage."
-                                    )
+                                    ),
+                                    "on_examine": [{"type": "learn", "fact": "ep2_roy_radio_active"}],
                                 },
                             },
                             {"type": "learn", "fact": "ep2_murder_clues_spawned"},
-                            {"type": "learn", "fact": "ep2_roy_radio_active"},
                         ],
                     },
                 ],
@@ -290,7 +290,8 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                     "desc": (
                                         "Bei Ebbe liegt der Grund des Gezeitenteichs fast trocken: "
                                         "Am Uferfels zeichnet sich die Inschrift „Walassou“ ab."
-                                    )
+                                    ),
+                                    "read_text": "Die in den Uferfels geschlagene Inschrift lautet schlicht: ‚Walassou‘.",
                                 },
                             },
                             {"type": "spawn_item", "item": "strongbox", "location": "pond"},

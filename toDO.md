@@ -16,19 +16,16 @@
 - [x] **Abschluss-Verifikation:** Visuelle Stichprobe, Format-/Transparenz-Check aller 36 PNGs (`27×` `256×192` `Format24bppRgb`, `9×` `256×256` `Format32bppArgb` mit `cornerAlpha=0`), Headless-`AssetLoader`-Test (`36/36` geladen), `python -m tools.validator --all` sowie `SDL_VIDEODRIVER=dummy python -m unittest discover tests` (`162 tests OK`).
 
 ### 2. Offene Audit-Befunde (Playtester & NPC-Audit)
-- [ ] **Privaträume & Schlüssel-Verstecke ab Start absichern (Design-Entscheidung):** `bob_cabin`, `maguy_room`, `anita_room` und `sue_room` stehen ab Turn 2–8 offen (Sequence Break auf *Bobs Notgroschen*, *Briefe der 'Lady in Black'*, *Schlüssel zu Lucies Zimmer*, *Alter Eisenschlüssel*). Entweder Türen sperren oder per `owner`/`private`-Beobachtungslogik/Wissensbedingung absichern.
-- [ ] **Timing & Pacing von `ep1_roy_breakin` (`start_approach`):** Feuert derzeit mitten im Dialog mit Bob; Roy erreicht `marie_room` nach ~4 Turns. Optionalen Vorlauf/Puffer prüfen, damit Spieler nicht unvorbereitet beim Betreten abgefangen werden.
-- [ ] **LLM-Router-`intent`s, `knowledge`-Grounding & restliche Keyword-Kanten (`ep1_disappearance/npcs.py`):**
-  - 4 deutsche `intent`-Texte (`maguy.show_pirates_book`, `anita.show_garden_paper`, `bob.show_bob_letter`, `bruce.show_bullet`) an den englischen Standard angleichen.
-  - Englische `intent`-Beschreibungen für wichtige `hidden: True`-Topics (und ggf. kompaktes `knowledge`-Feld mit unveränderlichen Eckdaten pro NPC) ergänzen.
-  - Identische `_after`-`label`s differenzieren (`maguy`, `sue`, `bob`, `anton`).
-  - Restliche punktuelle P→H-Überlappungen und fehlende Alltags-Fallbacks nachschärfen (z. B. Maguy nach Briefing *„Was ist mit Marie passiert?“*, Bob *„Wo warst du gestern Abend?“*, Chris *„Was weißt du über den Einbruch?“*, `maguy.briefing` `"zimmer"` vs. `"anitas zimmer"`, `juste.confront_wig` `"nordstrand"`/`"netz"`).
-- [ ] **Text-, Grammatik- & Status-Polish:**
-  - Doppeltes Sprecher-Präfix bei Bobs Reaktion auf `Briefe der 'Lady in Black'` (`Bob: "Bob weicht deinem Blick aus …"`).
-  - Wiederkehrende Start-Begrüßung bei Maguy auch nach Briefing/Einbruch durch `state`-/`condition`-abhängige Begrüßung ersetzen.
-  - `[VERSCHLOSSEN]` vs. nur geschlossen bei unverschlossenen Containern in `schaue` (z. B. `Wandschrank` in `jerome_cabin`).
-  - Artikel-/Genus-Glitches: *„Auf dem Fensterbank“* (`sue_windowsill`), *„Auf dem Maries Kommode“* (`marie_dresser`), fehlender Artikel bei `SHOW_NO_REACTION` (*„wirft einen Blick auf Brief an Jérôme“*).
-  - `stehe auf` im Stehen (besseres Feedback statt *„Funktion steht nicht zur Verfügung“*) sowie Stage-0-Ziel *„an Deck“* vs. direkter Ausgang `corridor` → `pier`.
+- [x] **Privaträume & Schlüssel-Verstecke ab Start absichern (Design-Entscheidung):** Besitzer-Präsenz in den EP1-Routinen deutlich erhöht (`bob_cabin`, `maguy_room`, `anita_room`, `sue_room`) und Zimmertüren standardmäßig geschlossen (unverschlossen); bei freiem Raum bleiben die Items weiterhin direkt erreichbar.
+- [x] **Timing & Pacing von `ep1_roy_breakin` (`start_approach`):** Feuert nicht mehr mitten im Dialog mit Bob (`{"type": "dialogue_active", "not": True}`), sondern nach Dialogende; Priority-`110`-Staging-Puffer (`ep1_roy_stage_veranda` für `time_in_node < 4` in `in_front_of_maguys`) sowie `missed_outside`-Schwelle `>= 6` geben Zeit, Maries Zimmer zu erreichen.
+- [x] **LLM-Router-`intent`s, `knowledge`-Grounding & restliche Keyword-Kanten (`ep1_disappearance/npcs.py`):**
+  - Alle 3 verbliebenen deutschen `intent`-Texte (`maguy.show_pirates_book`, `bob.show_bob_letter`, `bruce.show_bullet`) auf Englisch angeglichen und sämtliche `hidden: True`-Topics aller 9 NPCs mit kompakten englischen `intent`-Beschreibungen sowie unveränderlichem `knowledge`-Grundstock versehen.
+  - Identische `_after`-`label`s über alle NPCs differenziert (`maguy`, `sue`, `bob`, `anton`).
+  - Punktuelle P→H-Überlappungen und Alltags-Fallbacks nachgeschärft (Maguy nach Briefing *„Was ist mit Marie passiert?“*, Bob *„Wo warst du gestern Abend?“*, Chris *„Was weißt du über den Einbruch?“*, `maguy.briefing` ohne generisches `"zimmer"`, `juste.confront_wig` ohne generisches `"nordstrand"`/`"netz"`).
+- [x] **Text-, Grammatik- & Status-Polish:**
+  - Zustandsabhängige Begrüßungen (`greetings`-Liste in `DialogueSystem` inkl. Schema/Doku) für Maguy und Bob eingeführt.
+  - Unverschlossene Container zeigen `[GESCHLOSSEN]` (nur `is_locked=True` zeigt `[VERSCHLOSSEN]`), Genus-/Dativ-Helper `CommonHandler.format_surface_dative` (*„Auf der Fensterbank“*, *„Auf Maries Kommode“*) und `SHOW_NO_REACTION` mit `„{item}“` im Engine-Kern umgesetzt.
+  - `stehe auf` / `aufstehen` sauber als `MovementHandler.stand_up` verdrahtet (steht aus Verstecken auf bzw. meldet *„Du stehst bereits auf den Beinen.“* statt `ORACLE_DISABLED`) sowie Stage-0-Ziel und Korridor-Text um den Weg nach Norden zum Pier präzisiert.
 
 ---
 
@@ -57,17 +54,17 @@
 - [x] **Nachtdunkelheit in `ep2_night` & Sturm-Blackout in `ep3_finale`:** In `ep2_night` `settings.outdoor_dark_at_night = True` aktivieren (beleuchtete Außenpunkte wie `pier`/`in_front_of_maguys` gezielt via `dark: False` ausnehmen); in `ep3_parlor_lockdown` optionalen Sturm-Stromausfall (`set_room_dark`) vor dem Abschlussplädoyer prüfen.
 
 ### Paket 2 — Multi-Channel `ConnectionSystem` & *Bamboo*-Türen
-- [ ] **Fenster zu Detektiv-Portalen (`connects_to`) ausbauen:**
-  - `marie_window` (`marie_room` ↔ `garden`, bereits eingeschlagen): `two_way: True`, `sight: "clear"`, `acoustic_open: 0.9` (optional `pass_items: True`).
-  - `kitchen_window` (`kitchen` ↔ `in_front_of_maguys`): `transparent: True`, `sight: "clear"` zur Veranda-Überwachung (`ep1`-Annäherung, `ep2`-Anitas Gang zum Brunnen).
-  - Fenster in `sue_room` (`sue_room` ↔ `garden`, `openable: True`): Spähen und Lauschen beim nächtlichen Treffen von Anton & Sue (`ep2_night`).
-- [ ] **Kabinentüren & Bullauge auf der *Bamboo* nachrüsten:** Fehlende `linked_exit`-Türen für alle 6 Kabinen (`jerome_cabin`, `bob_cabin`, `anton_cabin`, `bruce_cabin`, `roy_cabin`, `chris_cabin`) ergänzen (inkl. Sicht-/Akustikdämpfung) sowie ein `sight: "peek"`-Bullauge/Türspalt zu `roy_cabin` (oder `bamboo_hold`).
+- [x] **Fenster zu Detektiv-Portalen (`connects_to`) ausbauen:**
+  - `marie_window` (`marie_room` ↔ `garden`, bereits eingeschlagen): `two_way: True`, `sight: "clear"`, `acoustic_open: 0.9`, `pass_items: True` (`passable: False` / `broken_passable: False`, `light_spill: "spill"`).
+  - `kitchen_window` (`kitchen` ↔ `in_front_of_maguys`): `transparent: True`, `sight: "clear"`, `openable: True` zur Veranda-Überwachung (`ep1`-Annäherung, `ep2`-Anitas Gang zum Brunnen).
+  - `sue_window` in `sue_room` (`sue_room` ↔ `garden`, `openable: True`, `sight: "clear"`): Spähen und Lauschen beim nächtlichen Treffen von Anton & Sue (`ep2_night`).
+- [x] **Kabinentüren & Bullauge auf der *Bamboo* nachrüsten:** Alle 6 `linked_exit`-Kabinentüren (`jerome_cabin_door`, `bob_cabin_door`, `anton_cabin_door`, `bruce_cabin_door`, `roy_cabin_door`, `chris_cabin_door`) inkl. Sicht-/Akustikdämpfung sowie das `sight: "peek"`-Bullauge `roy_porthole` (`pier` ↔ `roy_cabin`) ergänzt.
 
 ### Paket 3 — Story-, Stealth- & KI-Feinschliff
-- [ ] **`concealed_name`-Overrides in `ep2_night`:** Zeit- und zustandsgesteuerte `overrides` (z. B. *„Eine dunkle Gestalt“*) für Roys nächtlichen Klavierdiebstahl (`23:00`), das Mord-Zeitfenster und die Gezeitenteich-Bergung (`05:30`) nutzen, um Spoiler-Klarnamen im Dunkeln zu vermeiden.
-- [ ] **Zwischenspiel `ep1b_bamboo_heist` vertiefen:** Aktuell nur 1 Event und statische Schedules; mit verschlossener `roy_cabin`-Tür, dunklem `bamboo_hold`, patrouillierendem Bruce/Chris, Bullaugen-Aufklärung und alternativer Schleich-/Ablenkungsroute zu einer vollwertigen Mini-Episode ausbauen.
-- [ ] **Durchgängige NPC-`orders`-Kontinuität & spätere Beziehungs-Anbindung:** `orders.enabled: True` für Bob (und nach Vertrauensgewinn ggf. Chris) über `ep1b`/`ep2`/`ep3` fortführen; Perspektivisch die 5 Bestechungen (`bribe_bob/anita/sue/anton/juste`) an die geplanten `relationships`- & `clocks`-Systeme koppeln.
-- [ ] **QS-Abnahme nach Umsetzung:** Abgleich mit `Maupiti_Island_2017.xlsx` (`maupiti-blueprint-audit`, strikt ohne `teleport_npc`), `narratrix-object-audit`, `narratrix-map-audit`, `narratrix-playtester`, `tools.validator --all` und `tests/test_module_maupiti.py`.
+- [x] **`concealed_name`-Overrides in `ep2_night`:** Zeit- und zustandsgesteuerte `overrides` (*„Eine dunkle Gestalt“*) für Roys nächtlichen Klavierdiebstahl (`23:00` + Rückzug), das Mord-Zeitfenster (`01:15–02:15`) und die Gezeitenteich-Bergung (`05:30` + Rückzug) ergänzt.
+- [x] **Zwischenspiel `ep1b_bamboo_heist` vertiefen:** Mit verschlossener `roy_cabin_door` (`persist_across_chapters: False`), `roy_porthole`-Aufklärung, `bamboo_ship_bell`-Lärmablenkung, Bruces `guard`-Patrouille & Chris-Ablenkung sowie der dunklen `bamboo_hold`-Route (`bamboo_hold_hatch` + `bamboo_crowbar`) zur vollwertigen Mini-Episode ausgebaut.
+- [x] **Durchgängige NPC-`orders`-Kontinuität & spätere Beziehungs-Anbindung:** `orders.enabled: True` für Bob und Chris über `ep1b`/`ep2`/`ep3` fortgeführt (EP3 automatisch bis `ep3_body_reported` begrenzt); Kopplung der 5 Bestechungen (`bribe_bob/anita/sue/anton/juste`) bleibt für das geplante `relationships`-/`clocks`-System in der Engine-Evolution vorgemerkt.
+- [x] **QS-Abnahme nach Umsetzung:** Vollständiger Audit (`maupiti-blueprint-audit`, `narratrix-object-audit`, `narratrix-map-audit`, `cli_debug`-Playtests) ohne `teleport_npc` durchgeführt; P1-Befunde (`schließe ... auf`-Parserfix, Ep3-`show_medaillon`/`show_diamond` & `hidden_body`/`chris_identify_lucie`-Gating, blonde Perücke Ep1↔Ep3, `strongbox`-Transfer-Guard, `ep2_roy_radio_active` über `on_examine`, `jerome_cabin`-`storm_lantern`-Addon, fehlende Szenerie/Aliase & `pond_water.read_text`) behoben sowie via `tools.validator --all` und `unittest discover tests` abgenommen.
 
 ---
 
@@ -102,12 +99,12 @@
 - [ ] **Live-Welt- & Graph-Inspektor (`tools/world_inspector.py`):** *(Vorlage: Bardic VSCode-Extension mit Live-`visjs`-Story-Graph)* — Lokales Entwicklungs-Dashboard auf Basis von `engine/analysis.py` und `ConnectionSystem` mit Live-Reload für Raumnetz (inkl. Sicht-/Schall-/Portal-Kanäle), `narrative_trees`, `quests` und NPC-`schedule`-Timelines.
 
 ### 3. UI-Komfort & Frontend-Entkopplung (Rez- & Bardic-Vorlagen)
-- [ ] **Tabellarische Inventar-Ansicht (`inventar` / `i`):** Strukturierte 5-Spalten-Tabelle in `InventoryHandler.inventory()` + `GameSnapshot["inventory_table"]` (alle Texte zentral in `engine/strings.py`), rendert sauber im Pygame-UI (`main_gui.py` Classic & Cinematic ohne Umbruch-Chaos) sowie als ausgerichtete Texttabelle in Log/`tools/cli_debug.py`:
+- [x] **Tabellarische Inventar-Ansicht (`inventar` / `i`):** Strukturierte 5-Spalten-Tabelle in `InventoryHandler.inventory()` + `GameSnapshot["inventory_table"]` (alle Texte zentral in `engine/strings.py`), rendert sauber im Pygame-UI (`main_gui.py` Classic & Cinematic ohne Umbruch-Chaos) sowie als ausgerichtete Texttabelle in Log/`tools/cli_debug.py`:
   - **Item:** Name inkl. Ressourcen-Menge (`35x Dollarnoten`), Behälter-Inhalt (`[OFFEN]`/`[GESCHLOSSEN]`) und aktivem Licht-/Brennstoff-Tag (`[LEUCHTET]`).
   - **Fundort (Screen):** Raumname (optional inkl. Behälter), an dem das Item erstmals aufgenommen/erhalten wurde (`found_room_id`/`found_room_name`, Startbesitz z. B. `Startbesitz`).
   - **Gewicht (ohne Rohwert-Spoiler):** Gestufte Anzeige: `—` (ungewogen), qualitatives Hand-Gefühl (`~leicht`/`~schwer` bzw. `weight_hint`) nach `wiege <item>`, exakter Wert (`0,67 kg`) nach Einzelmessung auf einer funktionsfähigen Waage (`is_scale: True`, nicht Zero-G); Spalte adaptiv/konfigurierbar, sobald Waagen/Wiegen im Kapitel genutzt werden oder mind. ein Item gewogen wurde.
   - **Kombinierbar (Anti-Spoiler):** Konfigurierbar über `settings.inventory_combinable_hint` — `"discovered"` (Standard: `Ja` nur bei bekanntem `blueprint`/Hinweis oder explizitem `combinable_hint: True`), `"all"` (automatisch aus `game.combinations`), `"off"` (ausgeblendet).
   - **Eingesetzt:** Tracking (`ever_used` / `used_actions`), ob das Item bereits erfolgreich angewendet wurde (Crafting/Rezepte, Schlüssel/`open`, `show`/`give`-Reaktion, `play`, `read` mit `read_text`, `turn_on`, `listen ... mit <tool>`, Waage) → zeigt ungenutzte Indizien/Werkzeuge auf einen Blick.
   - **Persistenz & Doku:** Rückwärtskompatible Speicherung der Item-Metadaten (`item_meta`) in Save/Load v2 und Episoden-Transfer (`export_transfer_state`/`apply_transfer_state`) inkl. Updates für `engine/schema.py` und `docs/module_authoring_guide.md`.
-- [ ] **Klickbare Parser-Affordanzen:** *(Vorlage: Rez `@card`-Interaktionslinks & Bardic `@render`/Choice-Buttons)* — Interaktive Chips/Hotspots für sichtbare Ausgänge, Objekte, Portale und NPCs im UI, die reguläre deutsche Parser-Befehle erzeugen (Spieler *können* frei tippen oder klicken; der Parser bleibt die alleinige Semantikschicht).
+- [x] **Klickbare Parser-Affordanzen:** *(Vorlage: Rez `@card`-Interaktionslinks & Bardic `@render`/Choice-Buttons)* — Interaktive Chips/Hotspots (`GameSnapshot["affordances"]`) für sichtbare Ausgänge, Objekte, geschlossene Türen/Portale, NPCs, Dialogoptionen und Disambiguierung in `main_gui.py` (Classic & Cinematic, Linksklick sendet reguläre deutsche Parser-Befehle, Rechtsklick fügt ins Eingabefeld ein, `F3`-Toggle/`settings.show_affordances`); der Parser bleibt die alleinige Semantikschicht.
 - [ ] **Headless-JSON-/WebSocket-Bridge & schlankes Web-Frontend:** *(Vorlage: Bardic Frontend-agnostisches JSON-Kompilat + FastAPI/React/NiceGUI-Templates & Rez Browser-Auslieferung)* — Dünne Transport-Schicht über `GameState.get_snapshot()` und `ActionDispatcher` als optionaler Browser-Client für schnelles Playtesting, Teilen ohne Python-Setup und moderne Typografie/Barrierefreiheit.

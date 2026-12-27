@@ -79,6 +79,8 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                 {"type": "time_of_day", "from": "16:00", "to": "17:00"},
                                 {"type": "inventory", "item": "strongbox", "not": True},
                                 {"type": "knowledge", "value": "ep2_roy_took_strongbox", "not": True},
+                                {"type": "knowledge", "value": "ep2_player_took_strongbox", "not": True},
+                                {"type": "knowledge", "value": "ep3_strongbox_opened", "not": True},
                             ],
                         },
                         "message": (
@@ -93,7 +95,8 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                     "desc": (
                                         "Bei Ebbe liegt der Grund des Gezeitenteichs trocken: "
                                         "Auf dem Uferfels steht klar lesbar die Inschrift „Walassou“."
-                                    )
+                                    ),
+                                    "read_text": "Die in den Uferfels geschlagene Inschrift lautet schlicht: ‚Walassou‘.",
                                 },
                             },
                             {"type": "spawn_item", "item": "strongbox", "location": "pond"},
@@ -116,7 +119,8 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                     "desc": (
                                         "Bei Ebbe liegt der Grund des Gezeitenteichs trocken: "
                                         "Auf dem Uferfels steht klar lesbar die Inschrift „Walassou“."
-                                    )
+                                    ),
+                                    "read_text": "Die in den Uferfels geschlagene Inschrift lautet schlicht: ‚Walassou‘.",
                                 },
                             },
                             {"type": "learn", "fact": "ep3_low_tide_walassou"},
@@ -151,7 +155,8 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                     "desc": (
                                         "Bei Ebbe liegt der Grund des Gezeitenteichs trocken: "
                                         "Auf dem Uferfels steht klar lesbar die Inschrift „Walassou“."
-                                    )
+                                    ),
+                                    "read_text": "Die in den Uferfels geschlagene Inschrift lautet schlicht: ‚Walassou‘.",
                                 },
                             },
                             {"type": "learn", "fact": "ep3_low_tide_walassou"},
@@ -167,6 +172,8 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                 {"type": "time_of_day", "from": "16:00", "to": "17:00"},
                                 {"type": "inventory", "item": "strongbox", "not": True},
                                 {"type": "knowledge", "value": "ep2_roy_took_strongbox", "not": True},
+                                {"type": "knowledge", "value": "ep2_player_took_strongbox", "not": True},
+                                {"type": "knowledge", "value": "ep3_strongbox_opened", "not": True},
                             ],
                         },
                         "message": (
@@ -181,7 +188,8 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                                     "desc": (
                                         "Bei Ebbe liegt der Grund des Gezeitenteichs trocken: "
                                         "Auf dem Uferfels steht klar lesbar die Inschrift „Walassou“."
-                                    )
+                                    ),
+                                    "read_text": "Die in den Uferfels geschlagene Inschrift lautet schlicht: ‚Walassou‘.",
                                 },
                             },
                             {"type": "spawn_item", "item": "strongbox", "location": "pond"},

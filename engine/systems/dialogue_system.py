@@ -48,7 +48,7 @@ class DialogueSystem:
             # Begrüßung
             current_state = npc.get('state', 'default')
             dialogue_db = self._get_dialogue_db(npc, current_state)
-            greeting = dialogue_db.get('greeting', "...")
+            greeting = self._select_greeting(dialogue_db)
 
             self.game.log('event', Texts.DIALOGUE_HEADER.format(npc=npc[ATTR_NAME].upper()))
 
@@ -166,6 +166,20 @@ class DialogueSystem:
         mode = str(settings.get("dialogue_mode") or "menu").strip().lower()
         return mode if mode in {"menu", "hybrid", "freeform"} else "menu"
 
+    def _select_greeting(self, dialogue_db: dict[str, Any]) -> DialogueEntry:
+        """Wählt eine zustandsabhängige Begrüßung oder fällt auf ``greeting`` zurück."""
+        raw_greetings = dialogue_db.get("greetings")
+        if isinstance(raw_greetings, list) and raw_greetings:
+            candidates = sorted(
+                (entry for entry in raw_greetings if isinstance(entry, dict) and entry.get("text")),
+                key=lambda entry: float(entry.get("priority", 0)),
+                reverse=True,
+            )
+            for entry in candidates:
+                if self._check_condition_wrapper(entry):  # type: ignore[arg-type]
+                    return entry  # type: ignore[return-value]
+        return dialogue_db.get("greeting", "...")  # type: ignore[return-value]
+
     def get_all_unlocked_topics(
         self, npc: NPCData
     ) -> list[tuple[str, DialogueEntry]]:
@@ -174,7 +188,7 @@ class DialogueSystem:
         dialogue_db = self._get_dialogue_db(npc, current_state)
         unlocked: list[tuple[str, DialogueEntry]] = []
         for topic, entry in dialogue_db.items():
-            if topic in ("greeting", "default", "caught_stealing", "caught_snooping"):
+            if topic in ("greeting", "greetings", "default", "caught_stealing", "caught_snooping"):
                 continue
             if not self._check_condition_wrapper(entry):
                 continue

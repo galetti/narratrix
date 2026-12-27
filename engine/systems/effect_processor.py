@@ -199,8 +199,19 @@ class EffectProcessor:
             obj = self._find_object(item_id)
             if not obj:
                 raise EffectProcessingError(f"Item '{item_id}' nicht gefunden.")
+            prev_loc = obj.get("location")
             location = effect.get("location", LOC_INVENTORY)
             obj["location"] = location
+            if location in self.game.objects:
+                self.game.invalidate_container_weight(location)
+            if location == LOC_INVENTORY or CommonHandler.is_held_by_player(self.game, obj):
+                src_loc = (
+                    prev_loc
+                    if isinstance(prev_loc, str)
+                    and (prev_loc in self.game.rooms or prev_loc in self.game.objects)
+                    else self.game.location
+                )
+                self.game.record_item_found(obj, source_location=src_loc)
             if location == LOC_INVENTORY:
                 self.game.log("success", Texts.EFFECT_ITEM_RECEIVED.format(name=obj["name"]))
             return

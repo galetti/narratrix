@@ -354,6 +354,9 @@ class EventManager:
                 result = self.game.hidden_in == target_id
             else:
                 result = bool(self.game.hidden_in)
+        elif condition_type == "dialogue_active":
+            expected = bool(condition.get("value", True))
+            result = bool(self.game.dialogue_active) == expected
         elif condition_type == "tree_state":
             tree_id = condition.get("tree") or condition.get("id")
             tree_state = (

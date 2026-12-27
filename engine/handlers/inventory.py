@@ -37,44 +37,11 @@ class InventoryHandler:
 
     @staticmethod
     def inventory(game: GameState, args: list[str]) -> None:
-        items = [o for o in game.objects.values() if o['location'] == LOC_INVENTORY]
-        
-        display_list: list[str] = []
-        normal_items: list[ObjectData] = []
-        resources: dict[str, dict[str, Any]] = {}
-        
-        for item in items:
-            if item.get('is_resource'):
-                r_id = item.get('resource_id', item[ATTR_ID])
-                count = item.get('count', 1)
-                
-                if r_id in resources:
-                    resources[r_id]['count'] += count
-                else:
-                    resources[r_id] = {
-                        'name': item[ATTR_NAME],
-                        'count': count,
-                        'obj': item
-                    }
-            else:
-                normal_items.append(item)
-                
-        for res in resources.values():
-            display_list.append(f"{res['count']}x {res['name']}")
-            
-        for item in normal_items:
-            name = item[ATTR_NAME]
-            if CommonHandler.is_open_container(item):
-                content_str = CommonHandler.format_contents_recursive(game, item[ATTR_ID])
-                if content_str: name += Texts.INV_CONTAINS.format(content_str)
-                else: name += Texts.INV_EMPTY_CONTAINER_LABEL
-            elif item.get('type') == TYPE_CONTAINER: name += Texts.INV_CLOSED_CONTAINER_LABEL
-            if game.is_object_emitting_light(item):
-                name += Texts.LIGHT_TAG_LIT
-            display_list.append(name)
-            
-        if not display_list: game.log('info', Texts.INV_EMPTY)
-        else: game.log('info', Texts.INV_LIST.format(', '.join(display_list)))
+        table = game.build_inventory_table()
+        if table["empty"]:
+            game.log('info', Texts.INV_EMPTY)
+        else:
+            game.log('info', table["text"], table=table)
 
     @staticmethod
     def take(game: GameState, args: list[str]) -> None:
@@ -117,17 +84,21 @@ class InventoryHandler:
                     skipped_observed.append(item)
                     continue
 
-                affected_scales.extend(CommonHandler.get_scale_ancestors(game, item.get('location')))
+                old_loc = item.get('location')
+                game.invalidate_container_weight(old_loc)
+                affected_scales.extend(CommonHandler.get_scale_ancestors(game, old_loc))
 
                 if item.get('is_resource'):
                     existing = InventoryHandler._find_resource_in_inventory(game, item[ATTR_ID])
                     if existing:
                         existing['count'] = existing.get('count', 1) + item.get('count', 1)
-                        item['location'] = LOC_VOID 
+                        item['location'] = LOC_VOID
+                        game.record_item_found(existing, source_location=old_loc)
                         taken.append(f"{item.get('count',1)}x {item[ATTR_NAME]}")
                         continue
                 
                 item['location'] = LOC_INVENTORY
+                game.record_item_found(item, source_location=old_loc)
                 taken.append(item[ATTR_NAME])
                 
             if taken:
@@ -171,6 +142,7 @@ class InventoryHandler:
                 item_level = int(target.get('level', 0))
                 player_level = game.elevation
                 is_reachable = is_directly_reachable(game, target, upward_reach=1)
+                used_reach_tool: ObjectData | None = None
                 
                 if not is_reachable:
                     _, root_loc, blocked_by_container = _root_entity_and_location(game, target)
@@ -197,6 +169,7 @@ class InventoryHandler:
                                 upward_reach=max(1, reach),
                                 allow_below=True,
                             ):
+                                used_reach_tool = tool
                                 game.log(
                                     'info',
                                     Texts.TOOL_USE_TO_REACH.format(
@@ -246,14 +219,19 @@ class InventoryHandler:
                 if not CommonHandler.check_observed_action(game, target, "take"):
                     return
 
-                old_scales = CommonHandler.get_scale_ancestors(game, target.get('location'))
+                old_loc = target.get('location')
+                old_scales = CommonHandler.get_scale_ancestors(game, old_loc)
+                game.invalidate_container_weight(old_loc)
 
                 if target.get('is_resource'):
                     existing = InventoryHandler._find_resource_in_inventory(game, target[ATTR_ID])
                     if existing:
                         amount = target.get('count', 1)
                         existing['count'] = existing.get('count', 1) + amount
-                        target['location'] = LOC_VOID 
+                        target['location'] = LOC_VOID
+                        game.record_item_found(existing, source_location=old_loc)
+                        if used_reach_tool is not None:
+                            game.record_item_used(used_reach_tool, "reach")
                         game.log(
                             'success',
                             Texts.TAKE_RESOURCE_SUCCESS.format(
@@ -267,6 +245,9 @@ class InventoryHandler:
                         return
 
                 target['location'] = LOC_INVENTORY
+                game.record_item_found(target, source_location=old_loc)
+                if used_reach_tool is not None:
+                    game.record_item_used(used_reach_tool, "reach")
                 game.log('success', Texts.TAKE_SUCCESS.format(item=target[ATTR_NAME]))
                 
                 # Items IN target auch mitnehmen?
@@ -275,6 +256,7 @@ class InventoryHandler:
                     names: list[str] = []
                     for item in contents:
                         item['location'] = LOC_INVENTORY
+                        game.record_item_found(item, source_location=old_loc)
                         names.append(item[ATTR_NAME])
                     if names: game.log('info', Texts.TAKE_STORED_ALSO.format(', '.join(names)))
                 
@@ -389,6 +371,7 @@ class InventoryHandler:
                 was_lit = not game.is_room_dark(game.location)
                 transaction = game.crafting.perform_between(item, npc, "use")
                 if transaction.success:
+                    game.record_item_used(item, "give")
                     game.log('success', transaction.message)
                     game.tick(1)
                     if was_lit and game.is_room_dark(game.location):
@@ -430,6 +413,7 @@ class InventoryHandler:
                     game.log('character', Texts.GIVE_REFUSED.format(npc=npc[ATTR_NAME]))
                     return
 
+                game.record_item_used(item, "give")
                 game.log(
                     'success',
                     Texts.GIVE_SUCCESS.format(item=item[ATTR_NAME], npc=npc[ATTR_NAME]),
@@ -455,6 +439,7 @@ class InventoryHandler:
                     game.log('info', Texts.LIGHT_ROOM_NOW_DARK)
 
                 was_dialogue_active = game.dialogue_active
+                game.record_item_used(item, "show")
                 game.dialogue_active = True
                 game.dialogue_partner = npc
                 game.dialogue_system._conversation_history.clear()
@@ -568,6 +553,7 @@ class InventoryHandler:
                     return
 
                 was_dialogue_active = game.dialogue_active
+                game.record_item_used(item, "show")
                 game.dialogue_active = True
                 game.dialogue_partner = npc
                 if not was_dialogue_active:
@@ -654,10 +640,14 @@ class InventoryHandler:
                 break
             ancestor = game.objects[parent_id]
 
-        old_scales = CommonHandler.get_scale_ancestors(game, target.get('location'))
+        old_loc = target.get('location')
+        old_scales = CommonHandler.get_scale_ancestors(game, old_loc)
+        game.invalidate_container_weight(old_loc)
+        game.invalidate_container_weight(container[ATTR_ID])
         target['location'] = container[ATTR_ID]
         target['floating'] = False
         target['level'] = container.get('level', 0)
+        game.record_item_found(target, source_location=old_loc)
         game.log(
             'success',
             Texts.LIQUID_CAPTURE_SUCCESS.format(

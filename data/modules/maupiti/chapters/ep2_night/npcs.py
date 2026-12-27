@@ -475,6 +475,102 @@ NPCS: list[NPCData] = [
             "you are either openly hostile toward Jerome or feign innocence. "
             "Never confess to stealing Marie's book or attacking Jerome, and never reveal your plans for tonight."
         ),
+        "overrides": [
+            {
+                "id": "ep2_roy_piano_heist_override",
+                "priority": 90,
+                "concealed_name": "Eine dunkle Gestalt",
+                "target": "saloon",
+                "condition": {
+                    "type": "all",
+                    "conditions": [
+                        {"type": "time_of_day", "from": "23:00", "to": "23:30"},
+                        {"type": "knowledge", "value": "ep2_roy_stole_code1", "not": True},
+                        {"type": "knowledge", "value": "ep2_roy_missed_code1", "not": True},
+                    ],
+                },
+            },
+            {
+                "id": "ep2_roy_piano_retreat_override",
+                "priority": 85,
+                "concealed_name": "Eine dunkle Gestalt",
+                "target": "pier",
+                "condition": {
+                    "type": "all",
+                    "conditions": [
+                        {"type": "time_of_day", "from": "23:00", "to": "23:35"},
+                        {
+                            "type": "any",
+                            "conditions": [
+                                {"type": "knowledge", "value": "ep2_roy_stole_code1"},
+                                {"type": "knowledge", "value": "ep2_roy_missed_code1"},
+                            ],
+                        },
+                        {
+                            "type": "any",
+                            "conditions": [
+                                {"type": "npc_location", "npc": "roy", "location": "saloon"},
+                                {"type": "npc_location", "npc": "roy", "location": "in_front_of_maguys"},
+                            ],
+                        },
+                    ],
+                },
+            },
+            {
+                "id": "ep2_roy_murder_approach",
+                "priority": 90,
+                "concealed_name": "Eine dunkle Gestalt",
+                "target": "in_front_of_justes",
+                "condition": {"type": "time_of_day", "from": "01:15", "to": "01:45"},
+            },
+            {
+                "id": "ep2_roy_murder_beach_cleanup",
+                "priority": 85,
+                "concealed_name": "Eine dunkle Gestalt",
+                "target": "north_beach",
+                "condition": {"type": "time_of_day", "from": "01:45", "to": "02:15"},
+            },
+            {
+                "id": "ep2_roy_pond_heist",
+                "priority": 90,
+                "concealed_name": "Eine dunkle Gestalt",
+                "target": "pond",
+                "condition": {
+                    "type": "all",
+                    "conditions": [
+                        {"type": "time_of_day", "from": "05:30", "to": "06:30"},
+                        {"type": "knowledge", "value": "ep2_roy_took_strongbox", "not": True},
+                        {"type": "knowledge", "value": "ep2_player_took_strongbox", "not": True},
+                    ],
+                },
+            },
+            {
+                "id": "ep2_roy_pond_retreat",
+                "priority": 85,
+                "concealed_name": "Eine dunkle Gestalt",
+                "target": "pier",
+                "condition": {
+                    "type": "all",
+                    "conditions": [
+                        {"type": "time_of_day", "from": "05:30", "to": "06:40"},
+                        {
+                            "type": "any",
+                            "conditions": [
+                                {"type": "knowledge", "value": "ep2_roy_took_strongbox"},
+                                {"type": "knowledge", "value": "ep2_player_took_strongbox"},
+                            ],
+                        },
+                        {
+                            "type": "any",
+                            "conditions": [
+                                {"type": "npc_location", "npc": "roy", "location": "pond"},
+                                {"type": "npc_location", "npc": "roy", "location": "in_front_of_justes"},
+                            ],
+                        },
+                    ],
+                },
+            },
+        ],
         "schedule": [
             {
                 "id": "ep2_roy_piano_heist",
@@ -787,6 +883,20 @@ NPCS: list[NPCData] = [
             "You are Chris, crewman on the Bamboo. You watch Roy closely at night. "
             "Keep your replies brief and cautious, and do not invent events or clues outside what you observed."
         ),
+        "orders": {
+            "enabled": True,
+            "condition": {
+                "type": "any",
+                "conditions": [
+                    {"type": "knowledge", "value": "ep1b_chris_helped"},
+                    {"type": "tree_state", "tree": "ep1b_bamboo_recovery", "outcome": "recovered_from_bamboo"},
+                    {"type": "knowledge", "value": "ep2_juste_murdered"},
+                ],
+            },
+            "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "accept_msg": "{npc} mustert kurz die Dunkelheit und nickt: 'Gut, Monsieur Lange. Ich komme mit.'",
+            "refuse_msg": "{npc} schüttelt ruhig den Kopf: 'Ich mische mich heute Nacht nicht ohne Grund ein.'",
+        },
         "schedule": [
             {
                 "id": "ep2_chris_routine",
@@ -1430,6 +1540,11 @@ NPCS: list[NPCData] = [
             "You are Bob, captain of the Brisban, pacing nervously through the night while worrying about Marie. "
             "Stay focused on finding Marie and never invent new suspects or evidence."
         ),
+        "orders": {
+            "enabled": True,
+            "allowed": ["move", "goto", "follow", "stay", "dismiss"],
+            "accept_msg": "{npc} nickt entschlossen: 'In dieser Nacht lasse ich Sie nicht allein, Jérôme.'",
+        },
         "schedule": [
             {
                 "id": "ep2_bob_routine",

@@ -8,7 +8,7 @@ QUESTS: dict[str, QuestDefinitionData] = {
         "desc": "Nach dem Zyklon liegt die Brisban in der Bucht von Maupiti. Sieh dich an Bord und an Land um.",
         "start_stage": 0,
         "stages": {
-            0: "Gehe an Deck und an Land, um dich nach dem Sturm umzusehen (sprich mit Bob oder Maguy)",
+            0: "Verlasse deine Kabine und gehe über den Korridor an Land zum Pier, um dich nach dem Sturm umzusehen (sprich mit Bob oder Maguy)",
             1: "Untersuche Maries Zimmer nach Spuren ihres Verschwindens",
             2: "Befrage die Bewohner im Haus und am Pier nach den Geschehnissen des Vorabends",
             3: "Beobachte den Eindringling in Maries Zimmer und sichere mögliche Spuren",
@@ -43,6 +43,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                             "conditions": [
                                 {"type": "quest_state", "quest": "ep1_investigation", "stage": 2},
                                 {"type": "knowledge", "value": "ep1_bob_contradicted"},
+                                {"type": "dialogue_active", "not": True},
                                 {"type": "location", "value": "marie_room", "not": True},
                             ],
                         },
@@ -181,7 +182,7 @@ NARRATIVE_TREES: dict[str, NarrativeTreeData] = {
                             "conditions": [
                                 {"type": "location", "value": "marie_room", "not": True},
                                 {"type": "npc_location", "npc": "roy", "location": "marie_room"},
-                                {"type": "time_in_node", "op": ">=", "value": 1},
+                                {"type": "time_in_node", "op": ">=", "value": 6},
                             ],
                         },
                         "message": (

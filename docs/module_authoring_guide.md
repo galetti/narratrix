@@ -61,6 +61,9 @@ MODULE_CONFIG: dict[str, Any] = {
         "allow_oracle": True,                 # Set False to disable the debug `oracle`/`orakel` command
         "llm_share_quests": True,             # Set False to keep unreleased quest stages out of NPC LLM context
         "llm_share_hidden_inventory": True,   # Set False to hide carried secrets unless visible_when_carried=True
+        "inventory_combinable_hint": "discovered",  # "discovered" (default, blueprint/combinable_hint only), "all", or "off"
+        "inventory_show_weight": "auto",      # "auto" (default: shown when chapter has scales or item was weighed), True, or False
+        "show_affordances": True,             # Clickable parser chips in GameSnapshot["affordances"] & Pygame GUI (F3 toggles at runtime)
         "ambient_silence_text": "...",        # Optional custom silence text for `lausche` / HUD ambient sensor
         "map_header": "SEKTIONEN",            # Optional custom minimap header label
     },
@@ -177,6 +180,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `desc_addons` | `list[dict]` | `[]` | Condition-gated extra inspection paragraphs (`{"condition", "text", "priority"}`). |
 | `hide_container_tag` | `bool` | `False` | Omits `[OFFEN]`/`[VERSCHLOSSEN]` from `{object_id}` placeholders in room descriptions. |
 | `persist_across_chapters` | `bool` | `False` | Preserves this object's state (`is_open`, `is_locked`, `state`, `desc`, `location`, etc.) across `load_chapter` transitions. |
+| `combinable_hint` | `bool` | — | Optional anti-spoiler override for the `Kombinierbar` column in `inventar` (`True` marks combinable even without a learned blueprint; `False` hides it even when `"all"` is active). |
 | `visible_when_carried` | `bool` | `True` (unless `llm_share_hidden_inventory: False`) | Explicitly marks carried items as visible to NPCs in LLM dialogue grounding when hidden-inventory privacy is enabled. |
 | `on_examine` / `on_read` / `on_open` / `on_play` / `on_turn_on` / `on_turn_off` | `EffectData \| list[EffectData]` | — | Declarative action hook effects fired automatically when the player examines, reads, opens, plays, turns on, or turns off the object. |
 | `light_source` | `bool` | `False` | Marks an object as a light source (portable flashlight, lantern, candle, room lamp). Illuminates its current room unless inside an opaque closed container (`transparent: False`). |
@@ -250,6 +254,8 @@ Windows, wall holes, peepholes, grates, shutters, and skylights connect rooms wi
 - **Income & containers**: Additional money/currency stacks can share `"resource_id": "dollars"` and start inside containers (`"type": "container"`, `"is_open": False`, `"is_locked": False`). The player opens the container, takes the stack, and resource recipes/conditions treat all such stacks as one pooled amount. This keeps bribes and shops funded without a separate wallet system; `"resource"` conditions sum the pool. `give` first tries matching transaction recipes (consuming their declared `ingredients`); only the legacy `received_<item>` gift fallback decrements a resource stack by one unit.
 - **Scales (`is_scale: True`)**: Set `"is_scale": True` and `"type": "surface"` (or `"container"`); combine with `"scale_weight"` event conditions. Scales are immovable by default (unless `"movable": True`), report live display updates on `put`/`take` (optionally formatted via `"scale_display_fmt"` using `{scale}`/`{weight}`, e.g. for antique beam balances), and stop working when `state` is `"broken"` or `"sabotaged"` or when room `gravity == 0.0` (measured weight equals `mass * room.gravity`).
 - **Qualitative Hand-Weighing (`wiege`/`weigh`)**: Estimates a liftable object's felt weight (`mass * gravity`, or custom `weight_hint`) or compares two objects (`wiege A gegen B`). Exact measurements require `lege <item> auf <waage>`.
+- **Tabular Inventory (`inventar`/`i`)**: Displays held items in a 5-column table (`Item`, `Fundort`, `Gewicht`, `Kombinierbar`, `Eingesetzt`) plus `GameSnapshot["inventory_table"]`. Discovery room, tiered weight (`—` → qualitative feel via `wiege` → exact kg via single-item `is_scale` measurement), discovered combinability (`settings.inventory_combinable_hint`), and usage state persist in `item_meta` across Save/Load v2 and episode transfers.
+- **Clickable Parser Affordances (`GameSnapshot["affordances"]`)**: Dynamically exposes safe, spoiler-free clickable chips for visible exits, NPCs, closed doors/portals, visible room objects (`schaue <item>`), unlocked dialogue topics, disambiguation choices, and utility commands (`schaue`, `inventar`, `notizen`, `lausche`, `warte`). Left-clicking a chip submits its regular German parser command; right-clicking inserts its entity/command text into the input line (disable via `settings.show_affordances = False` or toggle in the GUI with `F3`).
 - **Systemic Gravity & Zero-G**: Rooms default to `"gravity": 1.0` and can be changed via `set_gravity`. At `gravity == 0.0`, all unblocked elevations in the room are directly reachable (`hoch`/`runter` float between levels), `drop` leaves items floating, and `MATTER_LIQUID` objects in open containers escape into the room (`floating: True`)—players can recapture them via `fange <liquid> mit <open_container>`, whereas restoring gravity while a liquid is floating permanently destroys it (`LOC_VOID`).
 
 ```python
@@ -301,6 +307,7 @@ Windows, wall holes, peepholes, grates, shutters, and skylights connect rooms wi
 | `overrides` | `list[dict]` | Condition-triggered mandatory overrides (`condition`, `target`, `priority`, optional `concealed_name`) that take precedence over schedules and reactive AI. `concealed_name` masks the NPC's name in room movement broadcasts, room presence (`look`/room entry/GUI HUD), and hidden-spot sightlines (and omits the portrait in GUI snapshots) while the override is active. |
 | `remote_comms` | `bool` | If `True` (with `location: LOC_VOID`), NPC is reachable via `talk` from anywhere without appearing in physical room NPC lists. |
 | `personality` | `str` | English character description for LLM dialogue grounding. For onboard AIs/robots, phrase as a telemetry/operations interface (avoid phrasing that triggers `"As an AI..."` refusals). |
+| `knowledge` | `list[str]` | Optional compact list of immutable character background facts exposed in LLM dialogue grounding (`build_world_context()`). |
 | `img` | `str` | Portrait image key (must be a PNG with transparent background). |
 
 ### Weighted Schedules & Situation Overrides
@@ -373,6 +380,7 @@ Use `initial_state` + `states` to swap `behavior`, `visuals`, and `dialogue` cle
                     # Optional: "llm_secret": True (withholds fact from NPC LLM knowledge prompt)
                     # Optional: "transaction": "recipe_id" (executes a COMBINATIONS recipe when chosen)
                     # Special reserved dialogue keys: "caught_stealing" and "caught_snooping" (hidden from menus/router; triggered when this NPC catches the player taking/opening their private property, supporting {target} and {npc})
+                    # Optional conditional greeting list per dialogue state: "greetings": [{"priority": 10, "condition": ..., "text": "..."}] (highest-priority matching entry overrides static "greeting")
                 },
             },
         },
@@ -513,6 +521,7 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"inventory"` | `item: str` (alias: `value`) | Shorthand for `item` in `"inventory"`. |
 | `"resource"` | `item` / `resource` / `id: str`, `amount: int \| float`, optional `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`) | Sums matching inventory stacks by object id or `resource_id` and compares the total against `amount` (default `op=">="`). Use for affordability gates. |
 | `"hidden"` | Optional `value` or `item` (`object_id`) | True if player is hidden (or hidden in that specific object). |
+| `"dialogue_active"` | Optional `value: bool` (default `True`) | True if a conversation with an NPC is currently active (e.g. `{"type": "dialogue_active", "not": True}` to defer events until dialogue ends). |
 | `"object_state"` | `item` (or `id`), optional `state`, `is_open`, `is_locked`, `lit` | Matches object properties (falls back to NPC lookup if ID is an NPC). |
 | `"scale_weight"` | `item` / `id` / `target` / `container`, `value: float`, optional `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares measured weight (`mass * room.gravity`) on an operational non-zero-G scale against `value` (default `op="=="`, `tolerance=0.001` kg). |
 | `"gravity"` | `value: float`, optional `room: str`, `op` (`"==" \| ">=" \| "<=" \| ">" \| "<"`), `tolerance: float` | Compares room gravity (default current room) against `value`. |
