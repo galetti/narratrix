@@ -622,6 +622,13 @@ CLOCKS = {
 - **Automatic Coupling:** `tick_on_time` accumulates elapsed minutes cleanly across `GameState.tick()`, `tick_on_noise` listens to `AISystem.notify_noise()`, and `tick_on_witness` triggers via `CommonHandler.check_observed_action()` (opt out per object/room via `"clock_impact": False`).
 - **Persistence:** Clock states (`current`, `active`, `completed`, `fired_thresholds`, `time_acc`) are saved atomically in Save/Load v2 (backward compatible with saves lacking `"clocks"`) and transferred across `load_chapter` when `carry_over: True`.
 
+### Declarative Prototypes & Presets (`archetypes` / `extends` / `template: True`)
+Rooms, objects, and NPCs can inherit defaults from built-in presets or module/chapter `"archetypes"` via `"extends": "<name>"` or `"extends": ["<base_a>", "<base_b>"]` (expanded automatically by `StoryLoader` and `validate_game_config()` before reference validation):
+
+- **Built-in Object Archetypes:** `oil_lantern`, `flashlight`, `glass_window`, `wooden_door`, `heavy_door`, `porthole`, `locked_cabinet`, `open_surface`, `hiding_spot`, `listening_tool`, `scale`, `readable_note`.
+- **Built-in Room & NPC Archetypes:** `outdoor_room`, `dark_interior`, `zero_g_room`, `routine_npc`, `guard_npc`, `remote_ai`.
+- **Custom Presets & Templates:** Define `"archetypes": {"objects": {...}, "rooms": {...}, "npcs": {...}}` in `COMMON_CONFIG` or `CHAPTER_CONFIG` (chapter overrides common), or mark any local entry with `"template": True` to use it as a reusable prototype without spawning it at runtime. Nested dicts (e.g. `orders`) merge recursively; `"extends"` and `"template"` are stripped after expansion.
+
 ---
 
 ## 8. Branching Quests & Episode Chaining

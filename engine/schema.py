@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, TypedDict
 
+from engine.archetypes import expand_config_archetypes
 from engine.constants import LOC_INVENTORY, LOC_VOID
 
 
@@ -154,6 +155,8 @@ class RoomData(TypedDict, total=False):
     on_owner_caught: EffectData | list[EffectData]
     on_witness_caught: EffectData | list[EffectData]
     allow_when_observed_if: ConditionSpec
+    extends: str | list[str]
+    template: bool
     _editor: EditorPositionData
 
 
@@ -257,6 +260,8 @@ class ObjectData(TypedDict, total=False):
     on_owner_caught: EffectData | list[EffectData]
     on_witness_caught: EffectData | list[EffectData]
     allow_when_observed_if: ConditionSpec
+    extends: str | list[str]
+    template: bool
     _orig_desc: str
 
 
@@ -423,6 +428,8 @@ class NPCData(TypedDict, total=False):
     schedule: list[NPCScheduleEntryData]
     overrides: list[NPCOverrideData]
     stay_until: int
+    extends: str | list[str]
+    template: bool
     _pending_stay: int
     _state_managed_keys: list[str]
     _state_base_values: dict[str, Any]
@@ -678,6 +685,7 @@ class GameConfigData(TypedDict, total=False):
     minimap: bool | MinimapConfigData
     ui_mode: str
     vocabulary: VocabularyData
+    archetypes: dict[str, Any]
     rooms: dict[str, RoomData]
     objects: dict[str, ObjectData]
     npcs: list[NPCData]
@@ -1540,6 +1548,11 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
     _require(isinstance(rooms, dict) and rooms, "Kapitel benötigt mindestens einen Raum.")
     _require(isinstance(objects, dict), "'objects' muss ein Dict sein.")
     _require(isinstance(npcs, list), "'npcs' muss eine Liste sein.")
+    expand_config_archetypes(config)
+    rooms = config.get("rooms")
+    objects = config.get("objects")
+    npcs = config.get("npcs")
+    _require(isinstance(rooms, dict) and rooms, "Kapitel benötigt mindestens einen Raum.")
     if "ui_mode" in config and config["ui_mode"] is not None:
         ui_mode = config["ui_mode"]
         _require(

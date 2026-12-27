@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from engine.archetypes import merge_archetype_registries
 from engine.schema import (
     ConfigurationError,
     ModuleConfigData,
@@ -23,6 +24,7 @@ DEFAULT_MODULES_DIR: Path = PROJECT_ROOT / "data" / "modules"
 
 def _empty_common_config() -> dict[str, Any]:
     return {
+        "archetypes": {},
         "rooms": {},
         "objects": {},
         "npcs": [],
@@ -241,6 +243,11 @@ class StoryLoader:
             quests = copy.deepcopy(common_data.get("quests", {}))
             quests.update(copy.deepcopy(chapter_data.get("quests", {})))
 
+            archetypes = merge_archetype_registries(
+                common_data.get("archetypes"),
+                chapter_data.get("archetypes"),
+            )
+
             clocks = copy.deepcopy(common_data.get("clocks", {}))
             clocks.update(copy.deepcopy(chapter_data.get("clocks", {})))
 
@@ -327,6 +334,7 @@ class StoryLoader:
                     or "de"
                 ),
                 "vocabulary": vocabulary,
+                "archetypes": archetypes,
                 "rooms": rooms,
                 "objects": objects,
                 "combinations": combinations,

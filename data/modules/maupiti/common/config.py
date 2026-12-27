@@ -7,6 +7,14 @@ from .npcs import COMMON_NPCS
 from .rooms import COMMON_ROOMS
 
 COMMON_CONFIG: GameConfigData = {
+    "archetypes": {
+        "objects": {
+            "bamboo_cabin_door": {
+                "extends": "wooden_door",
+                "persist_across_chapters": True,
+            },
+        },
+    },
     "rooms": COMMON_ROOMS,
     "objects": COMMON_ITEMS,
     "npcs": COMMON_NPCS,
