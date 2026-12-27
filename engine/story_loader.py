@@ -37,6 +37,9 @@ def _empty_common_config() -> dict[str, Any]:
         "quests": {},
         "narrative_trees": {},
         "snippets": {},
+        "dsl": [],
+        "dsl_files": [],
+        "narrative_trees_dsl": [],
     }
 
 
@@ -123,12 +126,33 @@ class StoryLoader:
         try:
             module = importlib.import_module(common_source)
             module = importlib.reload(module)
-            return copy.deepcopy(module.COMMON_CONFIG)
+            data = copy.deepcopy(module.COMMON_CONFIG)
+            mod_file = getattr(module, "__file__", None)
+            if mod_file:
+                StoryLoader._resolve_dsl_files(data, Path(mod_file).resolve().parent)
+            return data
         except ImportError as exc:
             if raise_on_error:
                 raise
             logger.warning("StoryLoader: Common-Layer '%s' nicht verfügbar: %s", common_source, exc)
             return _empty_common_config()
+
+    @staticmethod
+    def _resolve_dsl_files(data: dict[str, Any], base_dir: Path) -> None:
+        raw_files = data.get("dsl_files")
+        if not isinstance(raw_files, list):
+            return
+        resolved: list[str] = []
+        for entry in raw_files:
+            if isinstance(entry, str) and entry.strip():
+                cand = Path(entry)
+                if not cand.is_absolute() and (base_dir / cand).is_file():
+                    resolved.append(str((base_dir / cand).resolve()))
+                else:
+                    resolved.append(entry)
+            else:
+                resolved.append(entry)
+        data["dsl_files"] = resolved
 
     @staticmethod
     def _load_chapter_data(chapter_source: str) -> tuple[dict[str, Any], str]:
@@ -138,11 +162,16 @@ class StoryLoader:
             with open(chapter_source, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
             module_id = os.path.abspath(chapter_source)
+            StoryLoader._resolve_dsl_files(data, Path(module_id).resolve().parent)
             return data, module_id
 
         module = importlib.import_module(chapter_source)
         module = importlib.reload(module)
-        return copy.deepcopy(module.CHAPTER_CONFIG), chapter_source
+        data = copy.deepcopy(module.CHAPTER_CONFIG)
+        mod_file = getattr(module, "__file__", None)
+        if mod_file:
+            StoryLoader._resolve_dsl_files(data, Path(mod_file).resolve().parent)
+        return data, chapter_source
 
     @staticmethod
     def _merge_by_id(base: list[dict[str, Any]], overlay: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -264,6 +293,23 @@ class StoryLoader:
             if isinstance(chapter_data.get("snippets"), dict):
                 snippets.update(copy.deepcopy(chapter_data["snippets"]))
 
+            def _collect_str_list(val: Any) -> list[str]:
+                if isinstance(val, str):
+                    return [val]
+                if isinstance(val, list):
+                    return list(val)
+                return []
+
+            dsl_blocks = _collect_str_list(common_data.get("dsl")) + _collect_str_list(
+                chapter_data.get("dsl")
+            )
+            dsl_files = _collect_str_list(common_data.get("dsl_files")) + _collect_str_list(
+                chapter_data.get("dsl_files")
+            )
+            trees_dsl_blocks = _collect_str_list(
+                common_data.get("narrative_trees_dsl")
+            ) + _collect_str_list(chapter_data.get("narrative_trees_dsl"))
+
             meta = copy.deepcopy(chapter_data.get("meta", {}))
             meta["module"] = module_id
             StoryLoader._process_links(chapter_data.get("links", []), rooms)
@@ -359,6 +405,12 @@ class StoryLoader:
                 "narrative_trees": narrative_trees,
                 "snippets": snippets,
             }
+            if dsl_blocks:
+                full_config["dsl"] = dsl_blocks
+            if dsl_files:
+                full_config["dsl_files"] = dsl_files
+            if trees_dsl_blocks:
+                full_config["narrative_trees_dsl"] = trees_dsl_blocks
             if raw_ui_mode is not None:
                 full_config["ui_mode"] = raw_ui_mode
             return validate_game_config(full_config)

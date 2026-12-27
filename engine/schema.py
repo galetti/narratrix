@@ -440,6 +440,7 @@ class NPCData(TypedDict, total=False):
     incapacitated: bool
     img: str
     dialogue: dict[str, dict[str, DialogueEntry | list[DialogueGreetingData]]]
+    dialogue_dsl: str | dict[str, str]
     orders: NPCOrderConfigData
     active_order: NPCActiveOrderData | None
     schedule: list[NPCScheduleEntryData]
@@ -723,6 +724,9 @@ class GameConfigData(TypedDict, total=False):
     quests: dict[str, QuestDefinitionData]
     narrative_trees: dict[str, NarrativeTreeData]
     snippets: dict[str, str | SnippetData]
+    dsl: str | list[str]
+    dsl_files: list[str]
+    narrative_trees_dsl: str | list[str]
     links: list[dict[str, str]]
     language: str
     show_knowledge_notifications: bool
@@ -1580,6 +1584,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
     _require(isinstance(objects, dict), "'objects' muss ein Dict sein.")
     _require(isinstance(npcs, list), "'npcs' muss eine Liste sein.")
     expand_config_archetypes(config)
+    from engine.narrative_dsl import DSLCompileError, expand_config_dsl
+
+    try:
+        expand_config_dsl(config)
+    except DSLCompileError as exc:
+        raise ConfigurationError(str(exc)) from exc
     rooms = config.get("rooms")
     objects = config.get("objects")
     npcs = config.get("npcs")

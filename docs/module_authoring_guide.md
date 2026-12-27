@@ -779,6 +779,38 @@ Narratrix supports lightweight declarative inline templates across room descript
 - **Glue (`<>`):** Joins adjacent lines across whitespace/newlines while keeping a single space when written next to `<>` on the non-newline side (e.g., `"Satz 1. <>\nSatz 2."` -> `"Satz 1. Satz 2."`, `"Wort<>\nende"` -> `"Wortende"`).
 - **Reusable `snippets` (Common + Chapter merge):** Define `snippets` in `common/config.py` or chapter configs as plain strings or `{"text": "...", "defaults": {"tone": "neutral"}}`, invoke with `@include name(tone="ruhig")` or `{snippet:name(tone="ruhig")}`, and let `validate_game_config()` catch syntax errors, unknown predicates, missing snippets, or include cycles automatically.
 
+### Optional Dialogue & Narrative-Tree DSL (`engine/narrative_dsl.py` / `.ndsl`)
+For prose-heavy NPC dialogues and multi-stage `narrative_trees`, authors can optionally write Bardic-inspired declarative text blocks via per-NPC `dialogue_dsl` (`str` or `{state: dsl}`), chapter/common `dsl` strings, `narrative_trees_dsl`, or external `.ndsl` files referenced in `dsl_files`. Everything compiles strictly into canonical `schema.py` dicts prior to `validate_game_config()` and remains 100% compatible with `tools.validator` and save/load persistence.
+
+```text
+:: macro island_tip(topic_id, label="Tipp")
+  + {topic_id} "{label}" keywords="tipp, hinweis":
+    Halte am Pier die Augen offen.
+    > learn heard_{topic_id}
+
+:: dialogue bob.default
+  greeting: Ahoi, Detektiv!
+  greeting priority=25 if rel:bob.trust >= 25: Willkommen zurück ({time})!
+  default: Gerade nicht.
+  @include island_tip(topic_id="pier_hint", label="Tipp zum Pier")
+  * secret_key "Ersatzschlüssel" if rel:bob.trust >= 10:
+    Nimm diesen Schlüssel mit.
+    > receive_item brass_key
+    > rel bob trust +15 attitude=friendly
+
+:: tree ep1_patrol title="Rundgang" auto_start carry_over
+  :: node idle
+    -> alerted id=spot priority=100 if knows:alarm and not in:saloon
+      message: Schritte nähern sich!
+      > clock suspicion +1
+  :: node alerted terminal outcome="caught"
+    on_enter:
+      message: Du wurdest entdeckt.
+```
+
+- **Sticky (`+`) vs. one-time (`*`) topics:** `+` stays repeatable; `*` automatically adds a `knowledge` guard + `learn` effect so the option disappears permanently after selection and persists cleanly in saves.
+- **Declarative effects (`> ...`):** Supports `learn`, `forget`, `rel`, `clock`, `quest`, `tree`, `state`/`set_state`, `room_state`, `weather`, `room_dark`, `light`, `move_npc`/`teleport_npc`, `move_player`/`teleport_player`, `receive_item`/`spawn_item`, `update_object`, `update_room`, `trigger_event`, `damage_stability`, `load_chapter`, `message`, `game_over`. `@py:`/`@python`/`@exec` blocks are strictly rejected.
+
 ---
 
 ## 9. Validation, Tools & Testing Checklist

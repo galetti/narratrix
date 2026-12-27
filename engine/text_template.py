@@ -259,6 +259,19 @@ def _compile_predicate(
             return _compile_comparison_condition(
                 {"type": "gravity", "value": float(num_val)}, op
             )
+        if low == "time_in_node":
+            if op is None or rhs is None or op not in _COMPARISON_OPS:
+                raise TemplateSyntaxError(
+                    "Bedingung 'time_in_node' benötigt Operator und Zahl (z. B. 'time_in_node >= 5')."
+                )
+            num_val = _parse_scalar_token(rhs)
+            if isinstance(num_val, bool) or not isinstance(num_val, (int, float)) or float(num_val) < 0:
+                raise TemplateSyntaxError(
+                    f"'time_in_node' erwartet eine Zahl >= 0, erhalten: {rhs!r}"
+                )
+            return _compile_comparison_condition(
+                {"type": "time_in_node", "value": float(num_val)}, op
+            )
         raise TemplateSyntaxError(
             f"Unbekanntes Bedingungs-Prädikat '{atom}' (erwartet Prefix wie knows:, has:, dark, rel:, clock:, ...)."
         )
@@ -485,6 +498,18 @@ def _compile_predicate(
             raise TemplateSyntaxError(f"'gravity' erwartet Zahl >= 0, erhalten: {rhs!r}")
         return _compile_comparison_condition(
             {"type": "gravity", "room": rest.strip(), "value": float(num_val)}, op
+        )
+
+    if prefix_low == "time_in_node":
+        if op is None or rhs is None or op not in _COMPARISON_OPS:
+            raise TemplateSyntaxError(
+                f"'{atom}' benötigt Operator und Zahl (z. B. 'time_in_node:{rest} >= 5')."
+            )
+        num_val = _parse_scalar_token(rhs)
+        if isinstance(num_val, bool) or not isinstance(num_val, (int, float)) or float(num_val) < 0:
+            raise TemplateSyntaxError(f"'time_in_node' erwartet Zahl >= 0, erhalten: {rhs!r}")
+        return _compile_comparison_condition(
+            {"type": "time_in_node", "tree": rest.strip(), "value": float(num_val)}, op
         )
 
     if prefix_low == "resource":
