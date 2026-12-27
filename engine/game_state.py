@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 import logging
 import random
-import re
 import threading
 from collections import deque
 from typing import Any
@@ -153,7 +152,7 @@ class GameState:
         if not self.silent:
             intro = config.get("meta", {}).get("intro")
             if isinstance(intro, str) and intro.strip():
-                self.log("story", intro.strip())
+                self.log("story", self.render_text(intro.strip()))
             self.events.update()
             self.trees.update()
 
@@ -294,6 +293,18 @@ class GameState:
 
             if hasattr(self, "relationships") and "relationships" in transfer_state:
                 self.relationships.apply_transfer_data(transfer_state.get("relationships"))
+
+            if hasattr(self, "clocks") and "clocks" in transfer_state:
+                self.clocks.load_definitions(
+                    self.config.get("clocks", {}),
+                    transfer_clocks=transfer_state.get("clocks"),
+                )
+
+            if hasattr(self, "trees") and "trees" in transfer_state:
+                self.trees.load_definitions(
+                    self.config.get("narrative_trees", {}),
+                    transfer_trees=transfer_state.get("trees"),
+                )
 
     def _is_object_held_at_init(self, obj: ObjectData) -> bool:
         loc = obj.get("location")
@@ -1851,9 +1862,13 @@ class GameState:
                 self.quests.load_save_data(raw_quests)
                 if "relationships" in data and data.get("relationships") is not None:
                     self.relationships.load_save_data(data["relationships"])
+                else:
+                    self.relationships.reset_to_defaults()
                 if "clocks" in data and data.get("clocks") is not None:
                     validated_clocks = self.clocks.validate_serialized(data["clocks"])
                     self.clocks.load_save_data(validated_clocks)
+                else:
+                    self.clocks.load_definitions(self.config.get("clocks", {}))
                 validated_trees = self.trees.validate_serialized(data.get("trees", {}))
                 self.trees.load_save_data(validated_trees)
 
@@ -1885,6 +1900,7 @@ class GameState:
                 self.dialogue_partner = None
                 self.logs.clear()
                 self.dialogue_system._conversation_history.clear()
+                self.dialogue_system.last_route_info = None
 
                 for event in self.events.events:
                     saved = saved_events.get(event.get("id"))

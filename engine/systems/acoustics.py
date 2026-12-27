@@ -3,11 +3,8 @@ from __future__ import annotations
 import heapq
 from typing import TYPE_CHECKING, Iterable
 
-from engine.access import _root_entity_and_location, get_exit_doors
+from engine.access import _root_entity_and_location
 from engine.constants import (
-    ACOUSTIC_CLOSED_DOOR,
-    ACOUSTIC_OPEN_AIR,
-    ACOUSTIC_OPEN_DOOR,
     ATTR_NAME,
     LOC_INVENTORY,
     STATE_BROKEN,

@@ -279,22 +279,6 @@ class DialogueSystem:
                             best = max(best, len(norm_kw))
         return best
 
-    @staticmethod
-    def matches_topic_input(
-        topic: str,
-        entry: DialogueEntry,
-        text: str,
-        *,
-        include_topic_and_label: bool = True,
-    ) -> bool:
-        """Prüft, ob eine Benutzereingabe zu einem Topic-Key, Label oder Keyword passt."""
-        return (
-            DialogueSystem.match_score(
-                topic, entry, text, include_topic_and_label=include_topic_and_label
-            )
-            > 0
-        )
-
     def show_topics(self, npc: NPCData) -> None:
         visible, _ = self.get_visible_topics(npc)
         

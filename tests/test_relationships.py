@@ -385,6 +385,39 @@ class RelationshipSystemTests(unittest.TestCase):
         obeys, _ = OrderHandler.is_npc_obedient(ep1b_game, bob, "follow")
         self.assertFalse(obeys)
 
+    def test_legacy_v2_save_resets_relationships_and_privacy_impact_validation(self) -> None:
+        cfg = _minimal_rel_config(
+            clocks={"alert": {"title": "Alert", "max": 4, "initial": 0}}
+        )
+        cfg["objects"]["locked_box"] = {
+            "id": "locked_box",
+            "name": "Kassette",
+            "location": "saloon",
+            "type": TYPE_CONTAINER,
+            "private": True,
+            "rel_impact": False,
+            "clock_impact": False,
+        }
+        game = GameState(validate_game_config(cfg), silent=True)
+        # Mutate state and capture a legacy-like save without relationships/clocks keys
+        legacy_save = game.serialize_state()
+        legacy_save.pop("relationships", None)
+        legacy_save.pop("clocks", None)
+
+        game.relationships.modify("bob", trust_delta=50)
+        game.clocks.tick("alert", delta=3)
+        self.assertEqual(game.relationships.get("bob")["trust"], 65)
+        self.assertEqual(game.clocks.get_state("alert")["current"], 3)  # type: ignore[index]
+
+        self.assertTrue(game.deserialize_state(legacy_save, allow_chapter_mismatch=False))
+        self.assertEqual(game.relationships.get("bob")["trust"], 15)
+        self.assertEqual(game.clocks.get_state("alert")["current"], 0)  # type: ignore[index]
+
+        bad_cfg = copy.deepcopy(cfg)
+        bad_cfg["objects"]["locked_box"]["rel_impact"] = "yes"
+        with self.assertRaises(ConfigurationError):
+            validate_game_config(bad_cfg)
+
 
 if __name__ == "__main__":
     unittest.main()

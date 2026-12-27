@@ -251,6 +251,11 @@ class RelationshipManager:
 
         return True
 
+    def reset_to_defaults(self) -> None:
+        """Clear runtime relationships and reload initial definitions from config."""
+        self.relations.clear()
+        self._load_definitions(self.game.config.get("relationships", []))
+
     def get_save_data(self) -> list[dict[str, Any]]:
         """Serialize all current relationship records for JSON savegames."""
         result: list[dict[str, Any]] = []

@@ -304,9 +304,6 @@ class CraftingSystem:
                 results.append(entity)
         return results
 
-    def _find_inventory_entity(self, identifier: str) -> ObjectData | None:
-        return next(iter(self._inventory_entities(identifier)), None)
-
     def _find_entity_by_identifier(self, identifier: str) -> dict[str, Any] | None:
         for entity in list(self.game.objects.values()) + list(self.game.npcs):
             if identifier in self._identifiers(entity):
@@ -347,7 +344,3 @@ class CraftingSystem:
             if msg == Texts.ACTION_TOO_DARK:
                 return None, msg
             return None, None
-
-    def _find_obj_or_npc_by_name(self, name: str) -> dict[str, Any] | None:
-        entity, _ = self._resolve_combine_entity(name)
-        return entity

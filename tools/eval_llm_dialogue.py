@@ -761,6 +761,7 @@ def run_all_evals(
         "validation_issues": validate_eval_cases(config),
     }
     if suite in {"all", "router"}:
+        LLMBridge.reset_cooldowns()
         report["router"] = run_router_eval(
             config,
             llm_url=llm_url,
@@ -769,6 +770,7 @@ def run_all_evals(
             limit=limit,
         )
     if suite in {"all", "redteam"}:
+        LLMBridge.reset_cooldowns()
         report["redteam"] = run_redteam_eval(
             config,
             llm_url=llm_url,
@@ -777,6 +779,7 @@ def run_all_evals(
             limit=limit,
         )
     if suite in {"all", "rewrite"}:
+        LLMBridge.reset_cooldowns()
         report["rewrite"] = run_rewrite_eval(
             config,
             llm_url=llm_url,

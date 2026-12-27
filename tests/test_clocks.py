@@ -257,10 +257,12 @@ class ClockSystemTests(unittest.TestCase):
         self.assertTrue(game.deserialize_state(saved))
         self.assertEqual(game.clocks.get_state("alarm_clock")["current"], 2)  # type: ignore[index]
 
-        # Legacy save without 'clocks' loads cleanly
+        # Legacy save without 'clocks' loads cleanly (resets clocks to initial defaults)
         legacy = copy.deepcopy(saved)
         legacy.pop("clocks", None)
         self.assertTrue(game.deserialize_state(legacy))
+        self.assertEqual(game.clocks.get_state("alarm_clock")["current"], 0)  # type: ignore[index]
+        self.assertTrue(game.deserialize_state(saved))
 
         # Episode transfer keeps carry_over=True ('alarm_clock') and drops carry_over=False ('time_clock')
         transfer = game.export_transfer_state()

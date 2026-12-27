@@ -267,41 +267,6 @@ class LLMBridge:
         return None
 
     @staticmethod
-    def check_availability(
-        api_url: str | None = None,
-        *,
-        api_key: str | None = None,
-        fallback_url: str | None = None,
-        fallback_api_key: str | None = None,
-        providers: list[dict[str, Any]] | None = None,
-    ) -> bool:
-        if requests is None:
-            return False
-        chain = LLMBridge.resolve_providers(
-            api_url=api_url,
-            api_key=api_key,
-            fallback_url=fallback_url,
-            fallback_api_key=fallback_api_key,
-            providers=providers,
-        )
-        for spec in chain:
-            url = spec["url"]
-            headers: dict[str, str] = {}
-            if spec.get("api_key"):
-                headers["Authorization"] = f"Bearer {spec['api_key']}"
-            try:
-                response = requests.get(
-                    LLMBridge._build_models_url(url),
-                    headers=headers,
-                    timeout=1,
-                )
-                if response.ok:
-                    return True
-            except requests.RequestException:
-                continue
-        return False
-
-    @staticmethod
     def _build_models_url(chat_url: str) -> str:
         if chat_url.endswith("/chat/completions"):
             return chat_url[: -len("/chat/completions")] + "/models"

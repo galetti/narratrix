@@ -5,6 +5,8 @@ from typing import Any
 import unittest
 
 from engine.game_state import GameState
+from engine.handlers.common import CommonHandler
+from engine.handlers.exploration import ExplorationHandler
 from engine.schema import ConfigurationError, validate_game_config
 from engine.text_template import (
     TemplateSyntaxError,
@@ -329,6 +331,55 @@ class TestTextTemplates(unittest.TestCase):
             render_text_template(game, "Mail an info@example.com im {room}"),
             "Mail an info@example.com im Alter Steg",
         )
+
+    def test_listen_caught_reaction_and_meta_intro_render_templates(self) -> None:
+        cfg = _base_config()
+        cfg["meta"]["intro"] = "@if weather:rain: Regen trommelt um {time} auf den {room}.@endif"
+        cfg["rooms"]["dock"]["exits"] = {"north": "cabin"}
+        cfg["objects"]["cabin_door"] = {
+            "id": "cabin_door",
+            "name": "Kajütentür",
+            "type": "fixture",
+            "location": "dock",
+            "linked_exit": "north",
+            "is_open": True,
+            "openable": True,
+        }
+        cfg["objects"]["crate"] = {
+            "id": "crate",
+            "name": "Frachtkiste",
+            "type": "container",
+            "location": "dock",
+            "private": True,
+            "owner": "bob",
+            "is_open": False,
+        }
+        cfg["npcs"][0]["dialogue"]["default"]["caught_snooping"] = {
+            "text": "@if weather:rain: Finger weg von {target} bei diesem Sauwetter ({time})!@endif"
+        }
+        cfg["events"].append(
+            {
+                "id": "cabin_noise",
+                "trigger": "condition",
+                "condition": {"type": "knowledge", "value": "listen_active"},
+                "origin_id": "cabin",
+                "volume": 0.9,
+                "sound_msg": "Im Nebenraum flüstert man bei {weather} ({time}).",
+            }
+        )
+        game = GameState(validate_game_config(cfg), silent=False)
+        self.assertIn("Regen trommelt um 08:00 auf den Alter Steg.", game.get_logs()[0]["text"])
+
+        game.add_knowledge("listen_active")
+        start_idx = len(game.get_logs())
+        ExplorationHandler.listen(game, [])
+        listen_logs = [entry["text"] for entry in game.get_logs()[start_idx:]]
+        self.assertTrue(any("Im Nebenraum flüstert man bei rain (08:00)." in line for line in listen_logs))
+
+        start_idx = len(game.get_logs())
+        CommonHandler.check_observed_action(game, game.objects["crate"], "open")
+        caught_logs = [entry["text"] for entry in game.get_logs()[start_idx:]]
+        self.assertTrue(any("Finger weg von Frachtkiste bei diesem Sauwetter" in line for line in caught_logs))
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import unittest
 
 from engine.constants import LOC_INVENTORY, STATE_BROKEN, TYPE_ITEM
 from engine.game_state import GameState
+from engine.handlers.exploration import ExplorationHandler
 from engine.schema import ConfigurationError, validate_game_config
 from engine.story_loader import StoryLoader
 from engine.systems.llm_grounding import build_world_context
@@ -289,6 +290,36 @@ class PassiveEffectSystemTests(unittest.TestCase):
         ctx = build_world_context(game, maguy)
         self.assertIn("Observable player traits:", ctx)
         self.assertIn("sharp lamp kerosene", ctx)
+
+    def test_passive_effect_acoustic_boost_works_with_listen_door(self) -> None:
+        cfg = _minimal_passive_cfg()
+        cfg["rooms"]["hub"]["acoustics"] = {}
+        cfg["objects"]["oak_door"] = {
+            "id": "oak_door",
+            "name": "Eichentür",
+            "type": "fixture",
+            "location": "hub",
+            "linked_exit": "north",
+            "openable": True,
+            "is_open": False,
+            "acoustic_damping": 0.15,
+        }
+        cfg["objects"]["earpiece"]["location"] = LOC_INVENTORY
+        cfg["events"] = [
+            {
+                "id": "vault_whisper",
+                "trigger": "condition",
+                "condition": {"type": "location", "value": "hub"},
+                "origin_id": "dark_vault",
+                "volume": 0.8,
+                "sound_msg": "Geheimes Flüstern hinter der Tür.",
+            }
+        ]
+        game = GameState(validate_game_config(cfg), silent=False)
+        start_idx = len(game.get_logs())
+        ExplorationHandler.listen(game, ["an", "Eichentür", "mit", "Hörverstärker"])
+        logs = [entry["text"] for entry in game.get_logs()[start_idx:]]
+        self.assertTrue(any("Geheimes Flüstern hinter der Tür." in line for line in logs))
 
 
 if __name__ == "__main__":

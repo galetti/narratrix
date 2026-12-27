@@ -12,7 +12,6 @@ from engine.constants import (
     ACOUSTIC_CLOSED_DOOR,
     ACOUSTIC_OPEN_AIR,
     ACOUSTIC_OPEN_DOOR,
-    ATTR_ID,
     STATE_BROKEN,
 )
 from engine.schema import EntityData, ObjectData
@@ -106,20 +105,6 @@ class ConnectionSystem:
                 if target == self.game.previous_location:
                     return True
         return False
-
-    def is_room_portal(self, obj: EntityData, room_id: str) -> bool:
-        target = obj.get("connects_to")
-        if not isinstance(target, str) or target not in self.game.rooms:
-            return False
-        loc = obj.get("location")
-        if loc == room_id:
-            return True
-        return (
-            target == room_id
-            and obj.get("two_way", True) is not False
-            and isinstance(loc, str)
-            and loc in self.game.rooms
-        )
 
     def get_portal_target_room(
         self, obj: EntityData, from_room_id: str

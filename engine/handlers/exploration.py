@@ -12,7 +12,6 @@ from engine.access import (
 )
 from engine.resolver import Resolver, ResolutionError
 from engine.constants import (
-    ATTR_DESC,
     ATTR_ID,
     ATTR_MATTER,
     ATTR_NAME,
@@ -468,6 +467,27 @@ class ExplorationHandler:
             game.log("error", str(exc))
 
     @staticmethod
+    def _effective_tool_acoustic_boost(game: GameState, obj: dict[str, Any]) -> float:
+        """Return an item's effective acoustic_boost including its active passive_effects."""
+        if obj.get("state") in {STATE_BROKEN, STATE_SABOTAGED}:
+            return 0.0
+        best = max(0.0, float(obj.get("acoustic_boost", 0.0)))
+        entries = obj.get("passive_effects")
+        if isinstance(entries, list):
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("require_lit") and not game.is_object_emitting_light(obj):
+                    continue
+                cond = entry.get("condition")
+                if cond is not None and not game.events.evaluate_condition(cond):
+                    continue
+                p_boost = entry.get("acoustic_boost")
+                if isinstance(p_boost, (int, float)) and not isinstance(p_boost, bool):
+                    best = max(best, float(p_boost))
+        return max(0.0, min(1.0, best))
+
+    @staticmethod
     def _volume_through_neighbor(
         game: GameState,
         source_id: str,
@@ -527,8 +547,7 @@ class ExplorationHandler:
             (
                 obj
                 for obj in game.objects.values()
-                if float(obj.get("acoustic_boost", 0.0)) > 0.0
-                and obj.get("state") != STATE_BROKEN
+                if ExplorationHandler._effective_tool_acoustic_boost(game, obj) > 0.0
                 and CommonHandler.is_held_by_player(game, obj)
             ),
             None,
@@ -564,7 +583,14 @@ class ExplorationHandler:
                     if active_tool.get("state") == STATE_BROKEN:
                         game.log("error", Texts.TOOL_BROKEN_ERROR.format(tool=active_tool[ATTR_NAME]))
                         return
-                    if float(active_tool.get("acoustic_boost", 0.0)) <= 0.0:
+                    item_boost = ExplorationHandler._effective_tool_acoustic_boost(game, active_tool)
+                    passive_boost = (
+                        game.passive_effects.get_acoustic_boost()
+                        if hasattr(game, "passive_effects")
+                        else 0.0
+                    )
+                    effective_boost = max(item_boost, passive_boost)
+                    if effective_boost <= 0.0:
                         game.log(
                             "info",
                             Texts.LISTEN_TOOL_NO_BOOST.format(
@@ -575,7 +601,7 @@ class ExplorationHandler:
 
                     if target_room_id:
                         game.record_item_used(active_tool, "listen")
-                        tool_bonus = float(active_tool.get("acoustic_boost", 0.0))
+                        tool_bonus = effective_boost
                         best_vol = 0.0
                         best_event = None
                         for ev in game.events.get_active_sound_sources():
@@ -596,7 +622,7 @@ class ExplorationHandler:
                                 Texts.LISTEN_CLEAR_VOICES.format(
                                     tool=active_tool[ATTR_NAME],
                                     target=target[ATTR_NAME],
-                                    message=best_event["sound_msg"],
+                                    message=game.render_text(str(best_event["sound_msg"])),
                                 ),
                             )
                             source_event = (
@@ -702,7 +728,7 @@ class ExplorationHandler:
                     heard_volume < 0.3
                     or (bool(event.get("listen_effects")) and origin != game.location)
                 )
-                sound_text = (
+                sound_text = game.render_text(
                     str(event["muffled_msg"]) if use_muffled else str(event["sound_msg"])
                 )
                 dir_txt = direction[0].upper() + direction[1:] if direction else Texts.LISTEN_SOMEWHERE

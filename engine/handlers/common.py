@@ -494,10 +494,13 @@ class CommonHandler:
                     else str(reaction)
                 )
                 if raw_text:
+                    rendered_reaction = game.render_text(
+                        str(raw_text), context_npc=owner_npc
+                    )
                     game.log(
                         "character",
                         Texts.DIALOGUE_LINE.format(
-                            npc=owner_name, text=_format_msg(str(raw_text), owner_name)
+                            npc=owner_name, text=_format_msg(rendered_reaction, owner_name)
                         ),
                     )
                 if isinstance(reaction, dict):

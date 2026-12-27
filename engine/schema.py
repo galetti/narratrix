@@ -156,6 +156,8 @@ class RoomData(TypedDict, total=False):
     on_owner_caught: EffectData | list[EffectData]
     on_witness_caught: EffectData | list[EffectData]
     allow_when_observed_if: ConditionSpec
+    rel_impact: bool
+    clock_impact: bool
     passive_effects: list[PassiveEffectData]
     extends: str | list[str]
     template: bool
@@ -276,6 +278,8 @@ class ObjectData(TypedDict, total=False):
     on_owner_caught: EffectData | list[EffectData]
     on_witness_caught: EffectData | list[EffectData]
     allow_when_observed_if: ConditionSpec
+    rel_impact: bool
+    clock_impact: bool
     passive_effects: list[PassiveEffectData]
     extends: str | list[str]
     template: bool
@@ -2560,6 +2564,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 _require(isinstance(entity[msg_key], str), f"{ctx}: '{msg_key}' muss ein String sein.")
         if "allow_when_observed_if" in entity and entity["allow_when_observed_if"] is not None:
             _validate_condition(entity["allow_when_observed_if"], f"{ctx}.allow_when_observed_if", refs=cond_refs)
+        for bool_privacy_key in ("rel_impact", "clock_impact"):
+            if bool_privacy_key in entity and entity[bool_privacy_key] is not None:
+                _require(
+                    isinstance(entity[bool_privacy_key], bool),
+                    f"{ctx}: '{bool_privacy_key}' muss ein Boolean sein.",
+                )
         for hook_key in ("on_owner_caught", "on_witness_caught"):
             if hook_key in entity and entity[hook_key] is not None:
                 hook_effects = entity[hook_key]
@@ -2904,6 +2914,8 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                     eff.get("reason"),
                     f"{eff_ctx}.effect[{e_idx}].reason",
                 )
+
+    _check_template(meta.get("intro"), "meta.intro")
 
     for room_id, room in rooms.items():
         _check_template(room.get("desc"), f"Raum '{room_id}'.desc")
