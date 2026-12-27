@@ -138,6 +138,9 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertEqual(game.objects["listening_glass"]["location"], "inventory")
         parser.parse("o")
 
+        anita = next(n for n in game.npcs if n["id"] == "anita")
+        anita["location"] = "anita_room"
+        anita["path"] = []
         start_idx = len(game.logs)
         parser.parse("lausche an anitas zimmertür mit trinkglas")
         listen_logs = [e["text"] for e in game.logs[start_idx:]]
@@ -2327,6 +2330,65 @@ class MaupitiModuleTests(unittest.TestCase):
         g.logs.clear()
         p.parse("schaue")
         self.assertTrue(any("Auf Maries Kommode" in e["text"] for e in g.logs))
+
+    def test_maupiti_ep1_listen_anti_spoiler_and_open_container_dative(self) -> None:
+        g = GameState(copy.deepcopy(self.maupiti_ep1))
+        p = RuleBasedParser(g)
+        g.add_knowledge("ep1_started")
+
+        # Even with listening_glass in inventory and anita_door open, bare `lausche` in marie_room
+        # must only emit muffled whispering and never leak the piano hint.
+        anita = next(n for n in g.npcs if n["id"] == "anita")
+        anita["location"] = "anita_room"
+        g.objects["listening_glass"]["location"] = LOC_INVENTORY
+        g.objects["anita_door"]["is_open"] = True
+        g.location = "marie_room"
+        g.logs.clear()
+        p.parse("lausche")
+        marie_logs = [e["text"] for e in g.logs]
+        self.assertTrue(
+            any("gedämpftes, erregtes Flüstern" in msg for msg in marie_logs),
+            f"Erwartete gedämpftes Flüstern in Maries Zimmer, erhalten: {marie_logs}",
+        )
+        self.assertFalse(any("Klavierfach" in msg or "Münze" in msg for msg in marie_logs))
+        self.assertNotIn("ep1_overheard_piano_hint", g.knowledge)
+
+        # If Anita is outside anita_room, the whispering stops completely
+        anita["location"] = "saloon"
+        anita["stay_timer"] = 5
+        g.logs.clear()
+        p.parse("lausche")
+        self.assertFalse(any("Flüstern" in e["text"] or "Klavierfach" in e["text"] for e in g.logs))
+
+        # Targeted listening at anita_door with listening_glass while Anita is in anita_room works
+        anita["location"] = "anita_room"
+        g.objects["anita_door"]["is_open"] = False
+        g.location = "saloon"
+        g.logs.clear()
+        p.parse("lausche an anitas zimmertür mit trinkglas")
+        self.assertTrue(any("Klavierfach" in e["text"] for e in g.logs))
+        self.assertIn("ep1_overheard_piano_hint", g.knowledge)
+
+        # Open empty feminine containers use proper German dative grammar
+        g.location = "marie_room"
+        g.objects["marie_floorboard"]["is_open"] = True
+        g.objects["old_coin"]["location"] = LOC_INVENTORY
+        g.logs.clear()
+        p.parse("schaue")
+        self.assertTrue(
+            any("In der offenen Bodenplanke ist nichts." in e["text"] for e in g.logs)
+        )
+
+        g.location = "garden"
+        g.objects["garden_stone_slab"]["is_open"] = True
+        for obj in g.objects.values():
+            if obj.get("location") == "garden_stone_slab":
+                obj["location"] = LOC_VOID
+        g.logs.clear()
+        p.parse("schaue")
+        self.assertTrue(
+            any("In der offenen losen Steinplatte ist nichts." in e["text"] for e in g.logs)
+        )
 
 
 if __name__ == "__main__":

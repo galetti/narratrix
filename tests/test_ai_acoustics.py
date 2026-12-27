@@ -225,6 +225,24 @@ class AcousticsSystemTests(unittest.TestCase):
         self.assertAlmostEqual(vol_49, 0.94, places=2)
         self.assertAlmostEqual(vol_50, 0.95, places=2)
 
+    def test_bare_listen_uses_muffled_msg_and_does_not_leak_listen_effects(self) -> None:
+        cfg = copy.deepcopy(StoryLoader.load_chapter(EP0, raise_on_error=True))
+        assert cfg is not None
+        game = GameState(cfg)
+        game.location = "central_hub"
+        game.objects["soundproof_door"]["is_open"] = True
+        game.objects["amplifying_glass"]["location"] = LOC_INVENTORY
+
+        game.logs.clear()
+        ExplorationHandler.listen(game, [])
+        listen_msgs = [e["text"] for e in game.logs]
+        self.assertTrue(
+            any("Gedämpfte Stimmen" in msg for msg in listen_msgs),
+            f"Erwartete gedämpfte Meldung, erhalten: {listen_msgs}",
+        )
+        self.assertFalse(any("Sabotage ist beschlossene Sache" in msg for msg in listen_msgs))
+        self.assertNotIn("sabotage_plan_uncovered", game.knowledge)
+
     @staticmethod
     def _base_config() -> dict[str, Any]:
         return {

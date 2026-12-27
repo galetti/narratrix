@@ -1727,6 +1727,14 @@ NPCS: list[NPCData] = [
         ],
         "schedule": [
             {
+                "id": "ep1_anita_morning_room",
+                "start_time": 0,
+                "end_time": 30,
+                "target": "anita_room",
+                "mandatory": True,
+                "priority": 10,
+            },
+            {
                 "id": "ep1_anita_lunch",
                 "start_time": 180,
                 "end_time": 210,

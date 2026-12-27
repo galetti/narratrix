@@ -335,12 +335,18 @@ EVENTS: list[EventData] = [
             "conditions": [
                 {"type": "knowledge", "value": "ep1_started"},
                 {"type": "knowledge", "value": "ep1_piano_opened", "not": True},
+                {"type": "npc_location", "npc": "anita", "location": "anita_room"},
+                {"type": "location", "value": "anita_room", "not": True},
             ],
         },
         "origin_id": "anita_room",
         "volume": 0.75,
-        "sound_msg": "Die alte Münze öffnet das Klavierfach – der erste Code liegt bald darin!",
-        "muffled_msg": "Aus Anitas Zimmer dringen gedämpfte Stimmen.",
+        "sound_msg": (
+            "… sprich leiser! Solange niemand das verborgene Klavierfach im Salon kennt, "
+            "sind wir sicher. Ohne eine alte Münze oder etwas Flaches klemmt die Blende ohnehin – "
+            "der Zettel muss dort bleiben, bis heute Nacht alles vorbei ist."
+        ),
+        "muffled_msg": "gedämpftes, erregtes Flüstern hinter einer geschlossenen Tür.",
         "listen_effects": [{"type": "learn", "fact": "ep1_overheard_piano_hint"}],
     },
     {

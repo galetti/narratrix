@@ -104,6 +104,68 @@ class CommonHandler:
         return f"dem {name}"
 
     @staticmethod
+    def format_open_container_dative(obj: dict[str, Any]) -> str:
+        """Formatiert einen offenen Behälter im korrekten deutschen Dativ ('Im offenen ...' / 'In der offenen ...')."""
+        name = str(obj.get(ATTR_NAME, "")).strip()
+        if not name:
+            return ""
+        explicit = obj.get("article_dat")
+        if isinstance(explicit, str):
+            art = explicit.strip().lower()
+            if art == "der":
+                return f"In der offenen {name}"
+            if art == "dem":
+                return f"Im offenen {name}"
+            if not art:
+                return f"In {name} (offen)"
+            return f"In {art} {name}"
+
+        fem_suffixes = (
+            "planke",
+            "diele",
+            "lade",
+            "schublade",
+            "kommode",
+            "truhe",
+            "kiste",
+            "platte",
+            "kassette",
+            "tasche",
+            "box",
+            "dose",
+            "kanne",
+            "flasche",
+            "urne",
+            "schatulle",
+            "klappe",
+            "luke",
+            "nische",
+            "tüte",
+            "hülle",
+            "mappe",
+            "vitrine",
+            "röhre",
+            "kammer",
+            "zelle",
+        )
+        words = name.split()
+        is_fem = words[-1].lower().endswith(fem_suffixes)
+        is_possessive = (
+            len(words) >= 2
+            and words[0].lower().endswith(("s", "'", "’"))
+            and words[0].lower() not in {"das", "des", "dieses", "ein", "eine"}
+        )
+        if is_possessive:
+            adj_form = "offener" if is_fem else "offenem"
+            return f"In {words[0]} {adj_form} {' '.join(words[1:])}"
+        if is_fem:
+            if len(words) >= 2 and words[0].endswith("e"):
+                adj = f"{words[0][0].lower()}{words[0][1:]}n"
+                return f"In der offenen {adj} {' '.join(words[1:])}"
+            return f"In der offenen {name}"
+        return f"Im offenen {name}"
+
+    @staticmethod
     def is_contained_in(game: GameState, obj: dict[str, Any], target_location: str) -> bool:
         """Prüft rekursiv, ob sich ein Objekt innerhalb einer Ziel-Location/eines Containers befindet."""
         current: dict[str, Any] = obj

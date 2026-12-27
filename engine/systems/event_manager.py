@@ -445,7 +445,7 @@ class EventManager:
 
             if origin and origin != self.game.location:
                 propagated, direction = self.game.acoustics.get_audibility_info(
-                    origin, self.game.location
+                    origin, self.game.location, use_player_tools=False
                 )
                 heard_volume = min(1.0, propagated * source_volume)
                 if heard_volume > 0.05:
@@ -457,9 +457,13 @@ class EventManager:
                         if direction
                         else Texts.LISTEN_SOMEWHERE
                     )
+                    use_muffled = "muffled_msg" in payload and (
+                        heard_volume < 0.3
+                        or (bool(payload.get("listen_effects")) and origin != self.game.location)
+                    )
                     msg = (
                         payload["muffled_msg"]
-                        if heard_volume < 0.3 and "muffled_msg" in payload
+                        if use_muffled
                         else payload["sound_msg"]
                     )
                     self.game.log(

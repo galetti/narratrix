@@ -173,7 +173,10 @@ class ExplorationHandler:
                                 content=content_str,
                             )
                             if obj.get('type') == TYPE_SURFACE
-                            else Texts.LOOK_IN_OPEN.format(name=obj[ATTR_NAME], content=content_str)
+                            else Texts.LOOK_IN_OPEN.format(
+                                container=CommonHandler.format_open_container_dative(obj),
+                                content=content_str,
+                            )
                         )
                         game.log('info', msg)
                     else:
@@ -182,7 +185,9 @@ class ExplorationHandler:
                                 name=CommonHandler.format_surface_dative(obj)
                             )
                             if obj.get('type') == TYPE_SURFACE
-                            else Texts.LOOK_NOTHING_IN.format(name=obj[ATTR_NAME])
+                            else Texts.LOOK_NOTHING_IN.format(
+                                container=CommonHandler.format_open_container_dative(obj)
+                            )
                         )
                         game.log('info', msg)
                 
@@ -683,7 +688,7 @@ class ExplorationHandler:
         for event in game.events.get_active_sound_sources():
             origin = event["origin_id"]
             vol, direction = game.acoustics.get_audibility_info(
-                origin, game.location, use_player_tools=bool(inventory_boost_tool)
+                origin, game.location, use_player_tools=False
             )
             heard_volume = min(1.0, vol * float(event.get("volume", 1.0)))
             if heard_volume > 0.05:
@@ -693,11 +698,18 @@ class ExplorationHandler:
                     if heard_volume < 0.3
                     else (Texts.LISTEN_PREFIX_LOUD if heard_volume > 0.8 else "")
                 )
+                use_muffled = bool(event.get("muffled_msg")) and (
+                    heard_volume < 0.3
+                    or (bool(event.get("listen_effects")) and origin != game.location)
+                )
+                sound_text = (
+                    str(event["muffled_msg"]) if use_muffled else str(event["sound_msg"])
+                )
                 dir_txt = direction[0].upper() + direction[1:] if direction else Texts.LISTEN_SOMEWHERE
                 game.log(
                     "event",
                     Texts.LISTEN_HEAR_SOUND.format(
-                        direction=dir_txt, prefix=prefix, sound=event["sound_msg"]
+                        direction=dir_txt, prefix=prefix, sound=sound_text
                     ),
                 )
 
