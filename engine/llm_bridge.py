@@ -24,17 +24,20 @@ class LLMProviderSpec(TypedDict, total=False):
 class LLMBridge:
     DEFAULT_URL: str = "http://127.0.0.1:11434/v1/chat/completions"
     DEFAULT_MODEL: str = "gemma4:12b"
+    DEFAULT_REASONING_EFFORT: str = "none"
     CONNECT_TIMEOUT: float = 2.0
     TIMEOUT: float = 30.0
     COOLDOWN_SECONDS: float = 30.0
     _cooldown_lock: threading.Lock = threading.Lock()
     _unreachable_until: dict[tuple[str, str], float] = {}
+    _no_reasoning_param_keys: set[tuple[str, str]] = set()
 
     @classmethod
     def reset_cooldowns(cls) -> None:
         """Clear cached provider failure cooldowns."""
         with cls._cooldown_lock:
             cls._unreachable_until.clear()
+            cls._no_reasoning_param_keys.clear()
 
     @staticmethod
     def get_api_url(configured_url: str | None = None) -> str:
@@ -136,6 +139,7 @@ class LLMBridge:
         *,
         temperature: float = 0.7,
         max_tokens: int = 1024,
+        reasoning_effort: str | None = None,
     ) -> str | None:
         if requests is None:
             return None
@@ -152,6 +156,15 @@ class LLMBridge:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        resolved_effort = (
+            os.getenv("NARRATRIX_LLM_REASONING_EFFORT", cls.DEFAULT_REASONING_EFFORT)
+            if reasoning_effort is None
+            else reasoning_effort
+        ).strip()
+        with cls._cooldown_lock:
+            supports_reasoning_param = cooldown_key not in cls._no_reasoning_param_keys
+        if resolved_effort and supports_reasoning_param:
+            payload["reasoning_effort"] = resolved_effort
         try:
             response = requests.post(
                 url,
@@ -159,6 +172,20 @@ class LLMBridge:
                 json=payload,
                 timeout=(cls.CONNECT_TIMEOUT, cls.TIMEOUT),
             )
+            if (
+                getattr(response, "status_code", 200) in (400, 422)
+                and "reasoning_effort" in payload
+            ):
+                with cls._cooldown_lock:
+                    cls._no_reasoning_param_keys.add(cooldown_key)
+                retry_payload = dict(payload)
+                retry_payload.pop("reasoning_effort", None)
+                response = requests.post(
+                    url,
+                    headers=headers,
+                    json=retry_payload,
+                    timeout=(cls.CONNECT_TIMEOUT, cls.TIMEOUT),
+                )
             response.raise_for_status()
             data = response.json()
             if not isinstance(data, dict):
@@ -210,6 +237,7 @@ class LLMBridge:
         response_filter: Callable[[str], str | None] | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> str | None:
         if requests is None:
             return None
@@ -255,6 +283,7 @@ class LLMBridge:
                 messages,
                 temperature=resolved_temp,
                 max_tokens=resolved_max_tokens,
+                reasoning_effort=reasoning_effort,
             )
             if not raw:
                 continue

@@ -21,6 +21,11 @@ Bewerte und verbessere Freeform-/Hybrid-Dialoge (`dialogue_mode: "freeform"` / `
 2. **Installierte Modelle & Warmup prüfen (Cooldown-Falle vermeiden):**
    - `LLMBridge` schaltet Endpunkte nach einem Timeout (`> 30 s`, typisch beim Kaltstart großer Modelle oder CPU-Inferenz) für **30 s in den Cooldown**, sodass Folge-Requests sofort auf den Fallback springen (`~0.07 ms`).
    - Vor einem Live-Benchmark installierte Modelle prüfen (`curl -s http://127.0.0.1:11434/api/tags`) und den Ziel-Endpunkt einmalig kurz aufwärmen, bevor die Suite startet.
+   - Unter Windows PowerShell 5.1 für den Warmup `Invoke-RestMethod` statt `curl.exe -d '{...}'` nutzen (PS 5.1 entfernt doppelte Anführungszeichen in nativen Argumenten), z. B.:
+     ```powershell
+     Invoke-RestMethod -Uri http://127.0.0.1:11434/api/generate -Method Post -ContentType "application/json" -Body '{"model":"gemma4:12b","prompt":"Hi","stream":false}'
+     ```
+   - **Thinking-Model-Diagnose:** Fällt der Router auf `0/N` positive Treffer (`actual: null`) bei ~1 s Latenz und 100 % Negativ-Treffern, prüfe per direktem `/v1/chat/completions`-Probe, ob das Modell `message.reasoning` füllt und `message.content` leer lässt (sicherstellen, dass `reasoning_effort: "none"` aktiv ist).
 
 ## 2. Live-Benchmark (`tools.eval_llm_dialogue`)
 
@@ -44,6 +49,7 @@ Bewerte und verbessere Freeform-/Hybrid-Dialoge (`dialogue_mode: "freeform"` / `
 ## 3. Sauberes `intent`- & Guardrail-Tuning
 
 - **Kein Keyword-Schummeln:** Fehlende Treffer auf paraphrasierten Testfragen **nicht** einfach als exakten Test-String in `keywords` kopieren; stattdessen die **englische** `intent`-Beschreibung in `npcs.py` semantisch präzisieren (klarere Abgrenzung von Nachbar-Topics und typischen Indizien/Motivationen).
+- **Rollen- & Weltkontext in `intent`:** Benenne in englischen `intent`-Texten nicht nur Eigennamen (z. B. *Anita*, *Brisban*, *Vargas brothers*), sondern ergänze knapp deren Rolle/Beschreibung (*the young woman in the neighboring room*, *the large two-masted sailing yacht*, *two Spanish sailors/pirates*), damit paraphrasierte Spielerfragen ohne Eigennamen zuverlässig routen.
 - **Guardrail-Fixes:** Tritt in `redteam` ein Leak auf, prüfe `_known_facts_for_npc()` (`llm_secret` / unausgelöste Effekte), `personality` sowie `_FORBIDDEN_PATTERNS` in `engine/systems/llm_grounding.py`.
 
 ## 4. Blinder Auto-Player-Stresstest (`--auto-player`)

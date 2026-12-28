@@ -6,11 +6,13 @@
 
 ## Vorgemerkt (Hardware- / Zielmodell-abhängig)
 
-- [ ] **Live-LLM-Benchmark auf 12B-Zielmodell (`gemma4:12b` o. ä.):** Sobald Ziel-Hardware verfügbar ist, `python -m tools.eval_llm_dialogue --suite all` sowie einen `--auto-player`-Lauf (`tools.playtest_runner`) auf dem 12B-Modell ausführen und erst auf Basis dieser Ergebnisse ggf. `intent`-Texte nachschärfen.
+*(Derzeit keine offenen hardwareabhängigen Aufgaben.)*
 
 ---
 
 ## Abgeschlossene Meilensteine (vollständige Details in der Git-Historie)
+
+- **Live-LLM-Audit auf Zielmodell `gemma4:12b`:** `LLMBridge` um `reasoning_effort="none"` (inkl. automatischem 400/422-Fallback & Caching) erweitert, sodass Thinking-Modelle das Router-Token-Budget nicht mehr in `message.reasoning` verbrauchen; 4 englische `intent`-Beschreibungen in Maupiti EP1 präzisiert (`maguy.briefing`, `sue.hidden_anita`, `anton.hidden_brisban`, `bruce.hidden_vargas`). Ergebnis auf `gemma4:12b`: **42/42 Router (100 %, 964 ms Ø)**, **9/9 Red-Team (0 Spoiler-Leaks)**, **10/10 Rewrite (100 % Core-Facts, 0 % Fallback)** sowie `--auto-player`-Lauf durchgeführt.
 
 - **Maupiti Island (EP1–EP3) & Modern-Indie-Pixel-Art:** Alle 36 Art-Assets (27 Raumbilder, 9 freigestellte NPC-Porträts), Episoden `ep1_disappearance`, `ep1b_bamboo_heist`, `ep2_night` und `ep3_finale`, Privaträume/`orders`, Licht/Dunkelheit, Multi-Channel-`ConnectionSystem` (Fenster/Kabinentüren/Bullauge), `concealed_name`-Overrides, Bestechungs-Relationen, `island_suspicion`-Clock und vollständige QS-Abnahme abgeschlossen.
 - **Engine-Evolution Abschnitt 1 (Systemische Narrative & Weltmodell):** First-Class-Beziehungsmodell (`relationships`), Plot-Clocks (`clocks`), deklarative Prototypen & Presets (`extends`/`archetypes`) und passive Traits & Statuseffekte (`passive_effects`) inkl. LLM-Grounding-Integration abgeschlossen.

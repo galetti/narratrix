@@ -401,6 +401,49 @@ class LLMGroundingAndDialogueTests(unittest.TestCase):
         self.assertEqual(calls, 0)
         LLMBridge.reset_cooldowns()
 
+    def test_llm_bridge_reasoning_effort_default_and_400_fallback(self) -> None:
+        from types import SimpleNamespace
+        from engine.llm_bridge import LLMBridge
+
+        self.addCleanup(LLMBridge.reset_cooldowns)
+        LLMBridge.reset_cooldowns()
+        seen_payloads: list[dict[str, Any]] = []
+
+        def fake_post(_url: str, *, json: dict[str, Any], **_kwargs: Any) -> Any:
+            seen_payloads.append(dict(json))
+            if "reasoning_effort" in json:
+                return SimpleNamespace(
+                    status_code=400,
+                    raise_for_status=lambda: None,
+                    json=lambda: {"error": "unsupported"},
+                )
+            return SimpleNamespace(
+                status_code=200,
+                raise_for_status=lambda: None,
+                json=lambda: {"choices": [{"message": {"content": "briefing"}}]},
+            )
+
+        with patch("engine.llm_bridge.requests.post", side_effect=fake_post):
+            first = LLMBridge.call(
+                "sys",
+                "usr",
+                api_url="http://127.0.0.1:11434/v1/chat/completions",
+                model="strict-openai",
+            )
+            second = LLMBridge.call(
+                "sys",
+                "usr",
+                api_url="http://127.0.0.1:11434/v1/chat/completions",
+                model="strict-openai",
+            )
+        self.assertEqual(first, "briefing")
+        self.assertEqual(second, "briefing")
+        self.assertEqual(len(seen_payloads), 3)
+        self.assertEqual(seen_payloads[0].get("reasoning_effort"), "none")
+        self.assertNotIn("reasoning_effort", seen_payloads[1])
+        self.assertNotIn("reasoning_effort", seen_payloads[2])
+        LLMBridge.reset_cooldowns()
+
     def test_llm_grounding_regex_truncation_and_normalized_facts(self) -> None:
         self.assertIsNotNone(sanitize_reply("There was an air leak in sector 2."))
         self.assertIsNotNone(sanitize_reply("Das liegt als Kiste im Raum."))

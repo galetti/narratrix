@@ -94,7 +94,7 @@ NPCS: list[NPCData] = [
                 },
                 "briefing": {
                     "label": "Was ist hier geschehen? Wobei brauchen Sie meine Hilfe?",
-                    "intent": "Ask Maguy what happened to Marie, how you can help investigate, or ask for access/permission to enter Marie's room.",
+                    "intent": "Ask Maguy why she needs your help or detective services, what happened to Marie, how you can assist with the investigation, or ask for access/permission to enter Marie's room.",
                     "keywords": [
                         "was ist passiert",
                         "was ist geschehen",
@@ -729,7 +729,7 @@ NPCS: list[NPCData] = [
                 "hidden_anita": {
                     "label": "Nach Anita fragen",
                     "hidden": True,
-                    "intent": "Ask Sue about Anita.",
+                    "intent": "Ask Sue about her friend Anita (the young woman staying in the neighboring room) and what she thinks of her.",
                     "keywords": ["anita"],
                     "text": (
                         "Anita ist meine beste Freundin! Sie regt sich ständig über Politik und reiche Männer auf, "
@@ -2110,7 +2110,7 @@ NPCS: list[NPCData] = [
                 "hidden_brisban": {
                     "label": "Nach der Brisban und der Wache fragen",
                     "hidden": True,
-                    "intent": "Ask Anton about the Brisban and his night watch.",
+                    "intent": "Ask Anton about the sailing yacht Brisban (the large two-masted vessel), its safety/condition, or his night watch aboard.",
                     "condition": {"type": "knowledge", "value": "ep1_bribed_anton", "not": True},
                     "keywords": ["brisban", "jacht", "yacht", "wache"],
                     "text": (
@@ -2286,7 +2286,7 @@ NPCS: list[NPCData] = [
                 "hidden_vargas": {
                     "label": "Bruce nach den Vargas-Brüdern fragen",
                     "hidden": True,
-                    "intent": "Ask Bruce about the Vargas brothers and their treasure cave.",
+                    "intent": "Ask Bruce about the legend of the Vargas brothers (two Spanish sailors/pirates) and their hidden treasure cave.",
                     "keywords": ["vargas", "brüder", "brueder", "schatzhöhle", "schatzhoehle"],
                     "text": (
                         "Bruce erstarrt kurz und winkt dann ab: 'Altes Seemannsgarn nach zu viel Rum! "
