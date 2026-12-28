@@ -360,6 +360,31 @@ def _build_player_prompts(
     return system_prompt, user_prompt
 
 
+def _format_live_turn(rec: dict[str, Any]) -> str:
+    """Format a single turn record for real-time terminal observation."""
+    header = (
+        f"\n[Turn {rec.get('turn', 0)} | {rec.get('time_display', '--:--')} | "
+        f"{rec.get('room_name', '?')}] > {rec.get('input', '')}"
+    )
+    route_tag = ""
+    dpath = rec.get("dialogue_path")
+    if dpath:
+        topic = rec.get("matched_topic")
+        route_tag = f"  [{dpath} -> {topic}]" if topic else f"  [{dpath}]"
+    lines = [header + route_tag]
+    for line in rec.get("responses") or []:
+        lines.append(f"  {line}")
+    new_knowledge = rec.get("new_knowledge") or []
+    if new_knowledge:
+        lines.append(f"  [+Wissen: {', '.join(new_knowledge)}]")
+    for qtr in rec.get("quest_transitions") or []:
+        lines.append(f"  [Quest {qtr.get('quest')}: {qtr.get('from')} -> {qtr.get('to')}]")
+    chap_tr = rec.get("chapter_transition")
+    if isinstance(chap_tr, dict):
+        lines.append(f"  [Kapitelwechsel: {chap_tr.get('from')} -> {chap_tr.get('to')}]")
+    return "\n".join(lines)
+
+
 def run_auto_player(
     runner: BlindPlaytestRunner,
     *,
@@ -368,6 +393,7 @@ def run_auto_player(
     player_url: str | None = None,
     player_model: str | None = None,
     player_api_key: str | None = None,
+    live: bool = False,
 ) -> dict[str, Any]:
     """Run an autonomous LLM player over ``BlindPlaytestRunner`` with stuck detection."""
     initial_view = runner.get_blind_player_view(runner.game.logs[-6:])
@@ -378,6 +404,14 @@ def run_auto_player(
     records: list[dict[str, Any]] = []
 
     current_view = initial_view
+    if live:
+        print(
+            f"=== Live Auto-Player Start | {current_view.get('room_name', '?')} "
+            f"({current_view.get('time_display', '--:--')}) ===",
+            flush=True,
+        )
+        for entry in current_view.get("recent_logs", []):
+            print(f"  {entry.get('text', '')}", flush=True)
     for _ in range(max(1, int(max_turns))):
         if runner.game.game_over:
             break
@@ -405,6 +439,8 @@ def run_auto_player(
 
         rec = runner.step(cmd)
         records.append(rec)
+        if live:
+            print(_format_live_turn(rec), flush=True)
         history.append((cmd, rec["responses"]))
         current_view = rec["blind_view"]
 
@@ -437,6 +473,8 @@ def run_auto_player(
             )
             break
 
+    if live and stuck_events:
+        print(f"\n[STUCK] {stuck_events[-1].get('reason', '')}", flush=True)
     return _summarize_run(runner, records, stuck_events=stuck_events)
 
 
@@ -493,6 +531,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--stuck-window", type=int, default=10, help="Stagnations-Fenster für Stuck-Abbruch")
     parser.add_argument("--player-model", help="Optionales LLM-Modell für --auto-player")
     parser.add_argument("--player-url", help="Optionale LLM-URL für --auto-player")
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Gibt jeden Zug im Auto-Player-Modus sofort live im Terminal aus",
+    )
     parser.add_argument("--json", action="store_true", help="Zusammenfassung als JSON ausgeben")
     return parser.parse_args(argv)
 
@@ -517,6 +560,7 @@ def main(argv: list[str] | None = None) -> int:
                 stuck_window=args.stuck_window,
                 player_url=args.player_url,
                 player_model=args.player_model,
+                live=bool(args.live),
             )
         else:
             commands: list[str] = []

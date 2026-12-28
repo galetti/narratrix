@@ -166,11 +166,19 @@ class TestLLMEvalAndPlaytest(unittest.TestCase):
 
         try:
             runner.game.add_knowledge("secret_internal_spoiler_flag_xyz")
-            with patch.object(LLMBridge, "call", side_effect=fake_player_llm):
-                summary = run_auto_player(runner, max_turns=12, stuck_window=5)
+            import io
+            from contextlib import redirect_stdout
+
+            live_buf = io.StringIO()
+            with patch.object(LLMBridge, "call", side_effect=fake_player_llm), redirect_stdout(live_buf):
+                summary = run_auto_player(runner, max_turns=12, stuck_window=5, live=True)
 
             self.assertTrue(summary["stuck"])
             self.assertTrue(summary["stuck_events"])
+            live_out = live_buf.getvalue()
+            self.assertIn("Live Auto-Player Start", live_out)
+            self.assertIn("[Turn 1 |", live_out)
+            self.assertIn("[STUCK]", live_out)
             for prompt in seen_prompts:
                 self.assertNotIn("secret_internal_spoiler_flag_xyz", prompt)
         finally:
