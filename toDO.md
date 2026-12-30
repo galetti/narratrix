@@ -4,6 +4,10 @@
 
 *(Derzeit keine offenen Code- oder Content-Aufgaben.)*
 
+## Backlog
+
+- **Optionale `rapidfuzz`-Integration für Resolver & Disambiguierung:** Leichtgewichtiges, optionales Fuzzy-Matching (`rapidfuzz` mit Fallback auf `difflib`) für `engine/resolver.py` und `ActionDispatcher._handle_disambiguation`, um deutsche Komposita, Tippfehler und vertauschte Wortreihenfolge (z. B. `lampe messing` ↔ `Messinglampe`, `maguy tuer` ↔ `Maguys Zimmertür`) per `token_set_ratio`/`partial_ratio` noch fehlertoleranter abzufangen.
+
 ## Vorgemerkt (Hardware- / Zielmodell-abhängig)
 
 *(Derzeit keine offenen hardwareabhängigen Aufgaben.)*

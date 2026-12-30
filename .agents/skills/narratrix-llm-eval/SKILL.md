@@ -59,7 +59,10 @@ Bewerte und verbessere Freeform-/Hybrid-Dialoge (`dialogue_mode: "freeform"` / `
   /home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.playtest_runner \
     --module maupiti \
     --llm --llm-model <modell> \
-    --auto-player --max-turns 80 \
+    --auto-player --max-turns 80 --player-timeout 120 \
     --transcript auto_run.jsonl --json
   ```
-- Analysiere im JSONL-Transkript `dialogue_path` (`keyword` vs. `llm_router` vs. `fallback`), `llm_fallback_used`, `new_knowledge`, `quest_transitions` und gemeldete `stuck_events`.
+- **Timeouts & Großzügigkeit bei lokaler CPU-Hardware:** Für langsame lokale Modelle `--player-timeout` (Default `120.0` s) bzw. `NARRATRIX_LLM_TIMEOUT` ausreichend hoch setzen und bei langen Lösungsläufen `--stuck-window` sowie `--repeat-limit` anpassen.
+- **`--no-llm` + `freeform`-Falle:** Wird das NPC-LLM per `--no-llm` abgeschaltet, bleibt `dialogue_mode: "freeform"` im reinen Keyword-Modus ohne Menü, wodurch kleine Modelle an Paraphrasen hängenbleiben. Für `--no-llm`-Läufe gezielt `--dialogue-mode hybrid` am Runner setzen (**niemals** `module.py` des Spiels verändern); für authentische `freeform`-Tests `--llm` mit ausreichendem Timeout fahren.
+- **Streng blinde Modus-Regeln:** Im Auto-Player-Prompt nur generische Spielregeln ohne Story-Spoiler vermitteln (`tschüss` zum Beenden von Gesprächen, `1`/`2`/`stop` bei Disambiguierung, `raus` aus Verstecken, `öffne <tür>` bei versperrten Türen).
+- Analysiere im JSONL-Transkript `dialogue_path` (`keyword` vs. `llm_router` vs. `fallback`), `llm_fallback_used`, `new_knowledge`, `quest_transitions`, `elapsed_seconds` und gemeldete `stuck_events`.
