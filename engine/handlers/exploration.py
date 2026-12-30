@@ -198,10 +198,12 @@ class ExplorationHandler:
 
                 # Geschlossene Nicht-Tür-Container anzeigen
                 elif obj.get('type') == TYPE_CONTAINER:
-                    state_tag = (
-                        Texts.STATE_TAG_LOCKED if obj.get('is_locked') else Texts.STATE_TAG_CLOSED
-                    )
-                    label = CommonHandler.format_with_elevation(game, obj) + state_tag
+                    label = CommonHandler.format_with_elevation(game, obj)
+                    if not CommonHandler.should_hide_closed_container_state(obj):
+                        state_tag = (
+                            Texts.STATE_TAG_LOCKED if obj.get('is_locked') else Texts.STATE_TAG_CLOSED
+                        )
+                        label += state_tag
                     if game.is_object_emitting_light(obj):
                         label += Texts.LIGHT_TAG_LIT
                     visible_objs.append(label)
@@ -282,19 +284,22 @@ class ExplorationHandler:
 
                 # Container Status
                 if target.get('type') in [TYPE_CONTAINER, TYPE_SURFACE]:
-                    if target.get('type') == TYPE_CONTAINER and target.get('is_locked'): 
-                        status.append(Texts.LOOK_LOCKED)
+                    if target.get('type') == TYPE_CONTAINER and target.get('is_locked'):
+                        if not CommonHandler.should_hide_closed_container_state(target):
+                            status.append(Texts.LOOK_LOCKED)
                     elif CommonHandler.is_open_container(target):
                         content_str = CommonHandler.format_contents_recursive(game, target[ATTR_ID])
                         if content_str: status.append(Texts.LOOK_CONTENT.format(content_str))
                         else: status.append(Texts.LOOK_EMPTY_CONTAINER)
                     elif target.get('type') == TYPE_CONTAINER:
-                        if target.get('linked_exit'):
-                            status.append(Texts.LOOK_OPEN if target.get('is_open') else Texts.LOOK_CLOSED)
-                        else:
-                            status.append(Texts.LOOK_CLOSED)
+                        if not CommonHandler.should_hide_closed_container_state(target):
+                            if target.get('linked_exit'):
+                                status.append(Texts.LOOK_OPEN if target.get('is_open') else Texts.LOOK_CLOSED)
+                            else:
+                                status.append(Texts.LOOK_CLOSED)
                 elif target.get("openable"):
-                    status.append(Texts.LOOK_OPEN if target.get("is_open") else Texts.LOOK_CLOSED)
+                    if not CommonHandler.should_hide_closed_container_state(target):
+                        status.append(Texts.LOOK_OPEN if target.get("is_open") else Texts.LOOK_CLOSED)
                 
                 # Lichtquellen-Status
                 if target.get("light_source"):
@@ -405,7 +410,10 @@ class ExplorationHandler:
                 continue
             label = str(obj[ATTR_NAME])
             if obj.get("type") == TYPE_CONTAINER:
-                label += Texts.CONTAINER_OPEN if obj.get("is_open") else Texts.CONTAINER_CLOSED
+                if obj.get("is_open"):
+                    label += Texts.CONTAINER_OPEN
+                elif not CommonHandler.should_hide_closed_container_state(obj):
+                    label += Texts.CONTAINER_CLOSED
             if game.is_object_emitting_light(obj):
                 label += Texts.LIGHT_TAG_LIT
             visible_items.append(label)

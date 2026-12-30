@@ -283,11 +283,29 @@ class CraftingSystem:
 
         effects = recipe.get("effects", recipe.get("effect"))
         if effects:
+            effect_list = effects if isinstance(effects, list) else [effects]
+            tamper_targets: list[ObjectData] = []
+            for eff in effect_list:
+                if not isinstance(eff, dict) or eff.get("type") != "update_object":
+                    continue
+                updates = eff.get("updates")
+                target_id = eff.get("target")
+                if (
+                    isinstance(updates, dict)
+                    and isinstance(target_id, str)
+                    and any(k in updates for k in self.game._TAMPER_FIELDS)
+                    and target_id in self.game.objects
+                ):
+                    target_obj = self.game.objects[target_id]
+                    self.game.record_player_tamper(target_obj)
+                    tamper_targets.append(target_obj)
             context_npc = next(
                 (entity for entity in interacting_items if entity in self.game.npcs),
                 None,
             )
             self.game.effects.process(effects, context_npc)  # type: ignore[arg-type]
+            for target_obj in tamper_targets:
+                self.game.prune_restored_tamper(target_obj)
 
         message = recipe.get("message")
         if not message and result_name:

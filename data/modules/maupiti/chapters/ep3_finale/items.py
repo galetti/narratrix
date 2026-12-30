@@ -51,6 +51,7 @@ ITEMS: dict[str, ObjectData] = {
         "type": TYPE_CONTAINER,
         "is_open": False,
         "is_locked": False,
+        "hide_container_tag": True,
         "persist_across_chapters": True,
         "playable": True,
         "play_text": (

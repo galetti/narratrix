@@ -5,7 +5,7 @@ import logging
 import random
 import threading
 from collections import deque
-from typing import Any
+from typing import Any, Mapping
 
 from engine.access import get_connecting_doors, get_connecting_portals, get_exit_doors
 from engine.constants import (
@@ -18,6 +18,7 @@ from engine.constants import (
     LOC_VOID,
     MATTER_SOLID,
     STATE_BROKEN,
+    STATE_NORMAL,
     STATE_SABOTAGED,
     TYPE_CONTAINER,
     TYPE_FIXTURE,
@@ -63,6 +64,8 @@ SAVE_SCHEMA_VERSION: int = 2
 
 
 class GameState:
+    _TAMPER_FIELDS: tuple[str, ...] = ("is_open", "is_locked", "state", "lit")
+
     def __init__(
         self,
         config: dict[str, Any],
@@ -93,6 +96,7 @@ class GameState:
         self.dialogue_partner: NPCData | None = None
         self.knowledge: set[str] = set()
         self.item_meta: dict[str, ItemMetaData] = {}
+        self.tamper_tracker: dict[str, dict[str, Any]] = {}
 
         self.rooms: dict[str, RoomData] = copy.deepcopy(config["rooms"])
         self.npcs: list[NPCData] = copy.deepcopy(config["npcs"])
@@ -313,6 +317,38 @@ class GameState:
             visited.add(loc)
             loc = self.objects[loc].get("location")
         return loc == LOC_INVENTORY
+
+    @staticmethod
+    def snapshot_tamper_state(obj: Mapping[str, Any]) -> dict[str, Any]:
+        """Erstellt einen Vergleichs-Schnappschuss der manipulierbaren Objektzustände."""
+        return {
+            "is_open": bool(obj.get("is_open", False)),
+            "is_locked": bool(obj.get("is_locked", False)),
+            "state": str(obj.get("state", STATE_NORMAL)),
+            "lit": bool(obj.get("lit", False)),
+        }
+
+    def record_player_tamper(self, obj: Mapping[str, Any]) -> None:
+        """Speichert den Ausgangszustand eines vom Spieler veränderten Objekts."""
+        with self.lock:
+            obj_id = obj.get(ATTR_ID)
+            if not isinstance(obj_id, str) or not obj_id or obj.get("linked_exit"):
+                return
+            if obj_id not in self.tamper_tracker:
+                self.tamper_tracker[obj_id] = {
+                    "baseline": self.snapshot_tamper_state(obj),
+                    "reported_signature": None,
+                }
+
+    def prune_restored_tamper(self, obj: Mapping[str, Any]) -> None:
+        """Entfernt den Tracker-Eintrag, wenn der Spieler den Ausgangszustand wiederhergestellt hat."""
+        with self.lock:
+            obj_id = obj.get(ATTR_ID)
+            if not isinstance(obj_id, str) or obj_id not in self.tamper_tracker:
+                return
+            entry = self.tamper_tracker[obj_id]
+            if self.snapshot_tamper_state(obj) == entry.get("baseline"):
+                self.tamper_tracker.pop(obj_id, None)
 
     def _init_starting_item_meta(self) -> None:
         with self.lock:
@@ -536,7 +572,7 @@ class GameState:
                         name += Texts.INV_CONTAINS.format(content_str)
                     else:
                         name += Texts.INV_EMPTY_CONTAINER_LABEL
-                elif item.get("type") == TYPE_CONTAINER:
+                elif item.get("type") == TYPE_CONTAINER and not CommonHandler.should_hide_closed_container_state(item):
                     name += Texts.INV_TAG_CLOSED
                 if self.is_object_emitting_light(item):
                     fuel = item.get("fuel")
@@ -1415,7 +1451,11 @@ class GameState:
                     if hasattr(self, "connections")
                     else None
                 )
-                if portal.get("openable") and not portal.get("is_open", True):
+                if (
+                    portal.get("openable")
+                    and not portal.get("is_open", True)
+                    and not CommonHandler.should_hide_closed_container_state(portal)
+                ):
                     cmd = f"{Texts.AFFORDANCE_CMD_OPEN} {p_name}"
                     label = Texts.AFFORDANCE_PREFIX_OPEN.format(name=p_name)
                 elif conn is not None and conn.can_peek:
@@ -1754,6 +1794,7 @@ class GameState:
                 "events": copy.deepcopy(self.events.events),
                 "combinations": copy.deepcopy(self.combinations),
                 "item_meta": copy.deepcopy(self.item_meta),
+                "tamper_tracker": copy.deepcopy(self.tamper_tracker),
             }
 
     def deserialize_state(
@@ -1817,6 +1858,14 @@ class GameState:
                     for k, v in raw_item_meta.items()
                     if isinstance(k, str) and isinstance(v, dict)
                 }
+                raw_tamper = data.get("tamper_tracker", {})
+                if not isinstance(raw_tamper, dict):
+                    raise ValueError("'tamper_tracker' im Spielstand ungültig.")
+                new_tamper_tracker: dict[str, dict[str, Any]] = {}
+                for k, v in raw_tamper.items():
+                    if not isinstance(k, str) or not isinstance(v, dict):
+                        raise ValueError("Eintrag in 'tamper_tracker' ungültig.")
+                    new_tamper_tracker[k] = copy.deepcopy(v)
 
                 new_rooms = copy.deepcopy(raw_rooms)
                 new_location = data["location"]
@@ -1891,6 +1940,7 @@ class GameState:
                 self.elevation = new_elevation
                 self.knowledge = new_knowledge
                 self.item_meta = new_item_meta
+                self.tamper_tracker = new_tamper_tracker
                 self.hidden_in = new_hidden_in
                 self.game_over = new_game_over
                 self.pending_chapter_load = None

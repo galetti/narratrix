@@ -61,8 +61,10 @@ class MovementHandler:
                 name = obj[ATTR_NAME]
                 
                 if obj.get('type') == TYPE_CONTAINER:
-                    if obj.get('is_open'): name += Texts.CONTAINER_OPEN
-                    else: name += Texts.CONTAINER_CLOSED
+                    if obj.get('is_open'):
+                        name += Texts.CONTAINER_OPEN
+                    elif not CommonHandler.should_hide_closed_container_state(obj):
+                        name += Texts.CONTAINER_CLOSED
                 
                 if obj.get('is_resource') and obj.get('count', 1) > 1:
                     name = f"{obj['count']}x {name}"

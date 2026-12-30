@@ -528,6 +528,13 @@ class Texts:
     WITNESS_OWNER_CAUGHT_OPEN: str = "{npc} tritt dir bestimmt in den Weg: „Finger weg von {target}! Das sind meine persönlichen Sachen!“"
     WITNESS_OWNER_CAUGHT_BREAK: str = "{npc} stellt sich dir wütend entgegen: „Sind Sie von Sinnen?! Lassen Sie sofort {target} in Ruhe!“"
     WITNESS_OWNER_CAUGHT_GENERIC: str = "{npc} stoppt dich scharf: „Lassen Sie {target} sofort in Ruhe!“"
+    OWNER_NOTICE_OPEN: str = "{npc} stutzt beim Anblick von {target} und mustert den Raum misstrauisch."
+    OWNER_NOTICE_SECRET_OPEN: str = (
+        "{npc} erstarrt beim Anblick von {target}! Mit finsterem Blick mustert {npc} das Zimmer – "
+        "jemand hat dieses Versteck entdeckt."
+    )
+    OWNER_NOTICE_BROKEN: str = "{npc} hält erschrocken vor {target} inne und wirft einen misstrauischen Blick durch den Raum."
+    OWNER_NOTICE_CHANGED: str = "{npc} runzelt die Stirn, als {npc} bemerkt, dass jemand {target} verändert hat."
     TAKE_ALL_SKIPPED_OBSERVED: str = "Einige fremde Gegenstände lässt du liegen, solange du beobachtet wirst."
     UNKNOWN_ROOM: str = "Unbekannt"
     TARGET_FALLBACK: str = "Das Ziel"

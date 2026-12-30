@@ -1396,13 +1396,69 @@ class EffectAndHardeningTests(unittest.TestCase):
                 "quests": {},
             }
         )
-        g = GameState(cfg, silent=True)
-        # hide_container_tag omits [GESCHLOSSEN]/[VERSCHLOSSEN] from room description
+        g = GameState(cfg, silent=False)
+        # hide_container_tag omits [GESCHLOSSEN]/[VERSCHLOSSEN] from room description,
+        # room entry listing, look, examine, and inventory while closed
         initial_desc = g.render_room_desc("dock")
         self.assertIn("Ein ruhiger Pier mit Spind.", initial_desc)
         self.assertNotIn("[GESCHLOSSEN]", initial_desc)
         self.assertNotIn("[VERSCHLOSSEN]", initial_desc)
         self.assertEqual(g.get_room_img("dock"), "dock_clear")
+
+        from engine.handlers.exploration import ExplorationHandler
+        from engine.handlers.movement import MovementHandler
+
+        g.logs.clear()
+        MovementHandler._list_room_items(g, "dock")
+        move_text = " ".join(e["text"] for e in g.logs)
+        self.assertIn("Spind", move_text)
+        self.assertNotIn("Spind (geschlossen)", move_text)
+
+        g.logs.clear()
+        ExplorationHandler.look(g, [])
+        look_text = " ".join(e["text"] for e in g.logs)
+        self.assertIn("Spind", look_text)
+        self.assertNotIn("[GESCHLOSSEN]", look_text)
+        self.assertNotIn("[VERSCHLOSSEN]", look_text)
+
+        g.logs.clear()
+        ExplorationHandler.look(g, ["spind"])
+        exam_text = " ".join(e["text"] for e in g.logs)
+        self.assertNotIn("Geschlossen.", exam_text)
+        self.assertNotIn("Verschlossen.", exam_text)
+
+        g.objects["locker"]["is_locked"] = True
+        g.logs.clear()
+        ExplorationHandler.look(g, ["spind"])
+        exam_locked_text = " ".join(e["text"] for e in g.logs)
+        self.assertNotIn("Verschlossen.", exam_locked_text)
+        g.objects["locker"]["is_locked"] = False
+
+        # Portable closed container with hide_container_tag omits (geschlossen) in inventory
+        g.objects["secret_box"] = {
+            "id": "secret_box",
+            "name": "Holzfigur",
+            "location": LOC_INVENTORY,
+            "type": TYPE_CONTAINER,
+            "is_open": False,
+            "hide_container_tag": True,
+            "weight": 0.2,
+            "desc": "Eine geschnitzte Figur.",
+        }
+        inv_text = g.build_inventory_table()["text"]
+        self.assertIn("Holzfigur", inv_text)
+        self.assertNotIn("Holzfigur (geschlossen)", inv_text)
+        del g.objects["secret_box"]
+
+        # Once opened, both room entry and examine reveal open state / contents
+        g.objects["locker"]["is_open"] = True
+        g.logs.clear()
+        MovementHandler._list_room_items(g, "dock")
+        self.assertIn("Spind (offen)", " ".join(e["text"] for e in g.logs))
+        g.logs.clear()
+        ExplorationHandler.look(g, ["spind"])
+        self.assertIn("Leer.", " ".join(e["text"] for e in g.logs))
+        g.objects["locker"]["is_open"] = False
 
         # set_weather + set_room_state + forget
         g.add_knowledge("temp_clue")

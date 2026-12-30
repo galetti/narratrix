@@ -4,7 +4,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Callable
 
 from engine.access import get_exit_doors
-from engine.constants import ATTR_NAME, LOC_VOID
+from engine.constants import (
+    ATTR_ID,
+    ATTR_NAME,
+    LOC_VOID,
+    STATE_BROKEN,
+    STATE_NORMAL,
+    STATE_SABOTAGED,
+)
 from engine.handlers.common import CommonHandler
 from engine.strings import Texts
 from engine.schema import NPCData
@@ -103,6 +110,7 @@ class AISystem:
                 continue
             self._prepare_active_order(npc)
             self._handle_movement(npc, minutes)
+            self._check_owner_tampering(npc)
             if self._finalize_or_hold_active_order(npc):
                 continue
             if self._apply_active_override(npc):
@@ -115,6 +123,137 @@ class AISystem:
             
             if tree:
                 tree.execute(npc, self)
+
+    def _resolve_object_room_chain(
+        self, obj: dict[str, Any]
+    ) -> tuple[str | None, list[dict[str, Any]]]:
+        """Ermittelt Raum und Eigentümer-Kette für ein Objekt (nur wenn direkt/offen sichtbar)."""
+        chain: list[dict[str, Any]] = []
+        visited: set[int] = set()
+        curr: dict[str, Any] | None = obj
+        while curr is not None and id(curr) not in visited:
+            visited.add(id(curr))
+            chain.append(curr)
+            loc = curr.get("location")
+            if isinstance(loc, str) and loc in self.game.rooms:
+                chain.append(self.game.rooms[loc])  # type: ignore[arg-type]
+                return loc, chain
+            if isinstance(loc, str) and loc in self.game.objects:
+                parent = self.game.objects[loc]
+                if not CommonHandler.is_open_container(parent):
+                    return None, []
+                curr = parent  # type: ignore[assignment]
+            else:
+                return None, []
+        return None, []
+
+    def _check_owner_tampering(self, npc: NPCData) -> None:
+        """Prüft, ob ein NPC-Eigentümer vom Spieler manipulierte/offen gelassene Objekte bemerkt."""
+        if not self.game.tamper_tracker or npc.get("remote_comms", False):
+            return
+        npc_id = npc.get(ATTR_ID)
+        room_id = npc.get("location")
+        if (
+            not isinstance(npc_id, str)
+            or not npc_id
+            or not isinstance(room_id, str)
+            or room_id not in self.game.rooms
+            or not hasattr(self.game, "relationships")
+        ):
+            return
+
+        room_dark = self.game.is_room_dark(room_id)
+        changed = False
+
+        for obj_id, entry in list(self.game.tamper_tracker.items()):
+            obj = self.game.objects.get(obj_id)
+            if obj is None or obj.get("linked_exit") or obj.get("private") is False:
+                continue
+
+            obj_room_id, chain = self._resolve_object_room_chain(obj)  # type: ignore[arg-type]
+            if obj_room_id != room_id:
+                continue
+
+            owner: str | None = None
+            rel_impact: Any = None
+            allow_cond: Any = None
+            for node in chain:
+                if owner is None and isinstance(node.get("owner"), str) and node["owner"].strip():
+                    owner = node["owner"].strip()
+                if rel_impact is None and "rel_impact" in node and node["rel_impact"] is not None:
+                    rel_impact = node["rel_impact"]
+                if allow_cond is None and node.get("allow_when_observed_if") is not None:
+                    allow_cond = node["allow_when_observed_if"]
+
+            if owner != npc_id or rel_impact is False:
+                continue
+            if allow_cond is not None and self.game.events.evaluate_condition(allow_cond):
+                continue
+
+            current = self.game.snapshot_tamper_state(obj)
+            baseline = entry.get("baseline", {})
+            if current == baseline:
+                self.game.tamper_tracker.pop(obj_id, None)
+                continue
+
+            light_turned_off = bool(baseline.get("lit")) and not bool(current.get("lit"))
+            if room_dark and not light_turned_off and not obj.get("visible_in_dark"):
+                continue
+
+            if entry.get("reported_signature") == current:
+                continue
+
+            opened = not bool(baseline.get("is_open")) and bool(current.get("is_open"))
+            unlocked = bool(baseline.get("is_locked")) and not bool(current.get("is_locked"))
+            broken = baseline.get("state") == STATE_NORMAL and current.get("state") in {
+                STATE_BROKEN,
+                STATE_SABOTAGED,
+            }
+            is_secret_compromised = bool(obj.get("hide_container_tag")) and (
+                opened or unlocked or broken
+            )
+
+            if is_secret_compromised:
+                trust_delta = -15
+                suspicion_delta = 25
+                tag = "tampered_secret_container"
+                msg_template = Texts.OWNER_NOTICE_SECRET_OPEN
+            elif broken:
+                trust_delta = -15
+                suspicion_delta = 25
+                tag = "tampered_private_object"
+                msg_template = Texts.OWNER_NOTICE_BROKEN
+            elif opened:
+                trust_delta = -5
+                suspicion_delta = 12
+                tag = "left_container_open"
+                msg_template = Texts.OWNER_NOTICE_OPEN
+            else:
+                trust_delta = -5
+                suspicion_delta = 10
+                tag = "tampered_private_object"
+                msg_template = Texts.OWNER_NOTICE_CHANGED
+
+            entry["reported_signature"] = dict(current)
+            self.game.relationships.modify(
+                npc_id,
+                trust_delta=trust_delta,
+                suspicion_delta=suspicion_delta,
+                add_tags=[tag],
+            )
+            if self.game.location == room_id:
+                self.game.log(
+                    "character",
+                    msg_template.format(
+                        npc=self.get_display_name(npc),
+                        target=obj.get(ATTR_NAME, obj_id),
+                    ),
+                )
+            changed = True
+
+        if changed:
+            self.game.events.update()
+            self.game.trees.update()
 
     def _prepare_active_order(self, npc: NPCData) -> None:
         active = npc.get('active_order')

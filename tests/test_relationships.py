@@ -418,6 +418,176 @@ class RelationshipSystemTests(unittest.TestCase):
         with self.assertRaises(ConfigurationError):
             validate_game_config(bad_cfg)
 
+    def test_owner_tampering_detection_and_secret_container_penalties(self) -> None:
+        cfg = _minimal_rel_config()
+        cfg["rooms"]["bob_room"] = {
+            "id": "bob_room",
+            "name": "Bobs Kabine",
+            "desc": "Eine Kabine.",
+            "exits": {"south": "saloon"},
+            "owner": "bob",
+            "private": True,
+        }
+        cfg["rooms"]["saloon"]["exits"]["north"] = "bob_room"
+        cfg["objects"]["bob_bed"] = {
+            "id": "bob_bed",
+            "name": "Kojenbett",
+            "aliases": ["bett"],
+            "location": "bob_room",
+            "type": "fixture",
+            "hiding_spot": True,
+        }
+        cfg["objects"]["bob_drawer"] = {
+            "id": "bob_drawer",
+            "name": "Schublade",
+            "aliases": ["schublade"],
+            "location": "bob_room",
+            "type": TYPE_CONTAINER,
+            "is_open": False,
+        }
+        cfg["objects"]["bob_secret"] = {
+            "id": "bob_secret",
+            "name": "Wandbild",
+            "aliases": ["wandbild", "bild"],
+            "location": "bob_room",
+            "type": TYPE_CONTAINER,
+            "is_open": False,
+            "hide_container_tag": True,
+        }
+        cfg["objects"]["bob_lamp"] = {
+            "id": "bob_lamp",
+            "name": "Kajütenlampe",
+            "aliases": ["lampe"],
+            "location": "bob_room",
+            "type": "fixture",
+            "light_source": True,
+            "lit": True,
+            "switchable": True,
+        }
+        cfg["objects"]["bob_glass"] = {
+            "id": "bob_glass",
+            "name": "Karaffe",
+            "aliases": ["karaffe"],
+            "location": "bob_room",
+            "type": TYPE_ITEM,
+            "fragile": True,
+        }
+        cfg["objects"]["bob_door"] = {
+            "id": "bob_door",
+            "name": "Kabinentür",
+            "aliases": ["tür"],
+            "location": "bob_room",
+            "type": TYPE_CONTAINER,
+            "linked_exit": "south",
+            "is_open": False,
+        }
+        cfg["objects"]["public_box"] = {
+            "id": "public_box",
+            "name": "Abfallkiste",
+            "aliases": ["abfallkiste"],
+            "location": "bob_room",
+            "type": TYPE_CONTAINER,
+            "is_open": False,
+            "private": False,
+        }
+        cfg["objects"]["no_rel_box"] = {
+            "id": "no_rel_box",
+            "name": "Logbuchkiste",
+            "aliases": ["logbuchkiste"],
+            "location": "bob_room",
+            "type": TYPE_CONTAINER,
+            "is_open": False,
+            "rel_impact": False,
+        }
+        cfg["objects"]["started_open_tray"] = {
+            "id": "started_open_tray",
+            "name": "Offene Schale",
+            "location": "bob_room",
+            "type": TYPE_CONTAINER,
+            "is_open": True,
+        }
+        cfg["relationships"] = [
+            {"source": "bob", "target": "player", "trust": 20, "suspicion": 0}
+        ]
+        for npc in cfg["npcs"]:
+            if npc["id"] == "bob":
+                npc["location"] = "garden"
+                npc["behavior_id"] = "idle"
+
+        game = GameState(validate_game_config(cfg), silent=False)
+        bob = next(n for n in game.npcs if n["id"] == "bob")
+
+        # 1. Stealth cleanup: open & close regular container before Bob returns -> 0 suspicion
+        game.location = "bob_room"
+        ActionDispatcher.dispatch(game, "open", ["schublade"])
+        ActionDispatcher.dispatch(game, "close", ["schublade"])
+        self.assertNotIn("bob_drawer", game.tamper_tracker)
+
+        bob["location"] = "bob_room"
+        bob["stay_until"] = game.time + 20
+        game.tick(1)
+        self.assertEqual(game.relationships.get("bob")["suspicion"], 0)
+        self.assertEqual(game.relationships.get("bob")["trust"], 20)
+
+        # 2. Doors, private=False, rel_impact=False, and scripted direct mutations cause no suspicion
+        bob["location"] = "garden"
+        ActionDispatcher.dispatch(game, "open", ["kabinentür"])
+        ActionDispatcher.dispatch(game, "open", ["abfallkiste"])
+        ActionDispatcher.dispatch(game, "open", ["logbuchkiste"])
+        game.objects["started_open_tray"]["is_open"] = False  # non-player mutation
+        bob["location"] = "bob_room"
+        game.tick(1)
+        self.assertEqual(game.relationships.get("bob")["suspicion"], 0)
+
+        # 3. Leaving regular container open triggers +12 suspicion / -5 trust once
+        bob["location"] = "garden"
+        ActionDispatcher.dispatch(game, "open", ["schublade"])
+        bob["location"] = "bob_room"
+        game.logs.clear()
+        game.tick(1)
+        rel_after_open = game.relationships.get("bob")
+        self.assertEqual(rel_after_open["suspicion"], 12)
+        self.assertEqual(rel_after_open["trust"], 15)
+        self.assertIn("left_container_open", rel_after_open["tags"])
+        self.assertTrue(any("stutzt beim Anblick von Schublade" in e["text"] for e in game.logs))
+
+        # No double-penalty on subsequent ticks
+        game.tick(1)
+        self.assertEqual(game.relationships.get("bob")["suspicion"], 12)
+
+        # 4. Save/Load before owner sees secret container keeps tracker and triggers on return
+        bob["location"] = "garden"
+        ActionDispatcher.dispatch(game, "open", ["wandbild"])
+        saved = game.serialize_state()
+        reloaded = GameState(validate_game_config(cfg), silent=False)
+        self.assertTrue(reloaded.deserialize_state(saved))
+        reloaded_bob = next(n for n in reloaded.npcs if n["id"] == "bob")
+        reloaded.location = "bob_room"
+        ActionDispatcher.dispatch(reloaded, "hide", ["unter", "bett"])
+        reloaded_bob["location"] = "bob_room"
+        reloaded_bob["stay_until"] = reloaded.time + 20
+        reloaded.logs.clear()
+        reloaded.tick(1)
+        rel_after_secret = reloaded.relationships.get("bob")
+        self.assertEqual(rel_after_secret["suspicion"], 37)  # 12 + 25
+        self.assertEqual(rel_after_secret["trust"], 0)       # 15 - 15
+        self.assertIn("tampered_secret_container", rel_after_secret["tags"])
+        self.assertTrue(any("erstarrt beim Anblick von Wandbild" in e["text"] for e in reloaded.logs))
+
+        # 5. Switching off owned lamp (lit True -> False) and breaking owned object trigger suspicion
+        reloaded.hidden_in = None
+        reloaded_bob["location"] = "garden"
+        ActionDispatcher.dispatch(reloaded, "turn_off", ["lampe"])
+        ActionDispatcher.dispatch(reloaded, "break", ["karaffe"])
+        reloaded_bob["location"] = "bob_room"
+        reloaded.location = "saloon"  # player elsewhere -> silent relationship update
+        reloaded.logs.clear()
+        reloaded.tick(1)
+        rel_after_lamp_break = reloaded.relationships.get("bob")
+        self.assertEqual(rel_after_lamp_break["suspicion"], 72)  # 37 + 10 + 25
+        self.assertIn("tampered_private_object", rel_after_lamp_break["tags"])
+        self.assertFalse(any("stutzt" in e["text"] or "erstarrt" in e["text"] for e in reloaded.logs))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -264,7 +264,9 @@ class MechanicsHandler:
                 return
             if target.get("type") == TYPE_FIXTURE or target.get("usable", False):
                 if target.get("state") in {"on", "off"}:
+                    game.record_player_tamper(target)
                     target["state"] = "on" if target["state"] == "off" else "off"
+                    game.prune_restored_tamper(target)
                     game.log(
                         "success",
                         Texts.USE_STATE_TOGGLED.format(
@@ -319,7 +321,9 @@ class MechanicsHandler:
                     game.log("info", Texts.LIGHT_ALREADY_ON.format(target=target[ATTR_NAME]))
                     return
                 was_dark = game.is_room_dark(game.location)
+                game.record_player_tamper(target)
                 target["lit"] = True
+                game.prune_restored_tamper(target)
                 game.record_item_used(target, "turn_on")
                 game.log("success", Texts.LIGHT_TURNED_ON.format(target=target[ATTR_NAME]))
                 if target.get("on_turn_on"):
@@ -333,7 +337,9 @@ class MechanicsHandler:
                     game.log("info", Texts.LIGHT_ALREADY_OFF.format(target=target[ATTR_NAME]))
                     return
                 was_lit = not game.is_room_dark(game.location)
+                game.record_player_tamper(target)
                 target["lit"] = False
+                game.prune_restored_tamper(target)
                 game.log("success", Texts.LIGHT_TURNED_OFF.format(target=target[ATTR_NAME]))
                 if target.get("on_turn_off"):
                     game.effects.process(target["on_turn_off"])
@@ -354,7 +360,9 @@ class MechanicsHandler:
                     game.log("info", Texts.SWITCH_ALREADY_ON.format(target=target[ATTR_NAME]))
                     return
                 was_dark = game.is_room_dark(game.location)
+                game.record_player_tamper(target)
                 target["state"] = "on"
+                game.prune_restored_tamper(target)
                 game.record_item_used(target, "turn_on")
                 game.log("success", Texts.SWITCH_TURNED_ON.format(target=target[ATTR_NAME]))
                 if target.get("on_turn_on"):
@@ -368,7 +376,9 @@ class MechanicsHandler:
                     game.log("info", Texts.SWITCH_ALREADY_OFF.format(target=target[ATTR_NAME]))
                     return
                 was_lit = not game.is_room_dark(game.location)
+                game.record_player_tamper(target)
                 target["state"] = "off"
+                game.prune_restored_tamper(target)
                 game.log("success", Texts.SWITCH_TURNED_OFF.format(target=target[ATTR_NAME]))
                 if target.get("on_turn_off"):
                     game.effects.process(target["on_turn_off"])
@@ -563,10 +573,12 @@ class MechanicsHandler:
                 )
             if not CommonHandler.check_observed_action(game, target, "open"):
                 return
+            game.record_player_tamper(target)
             if target.get("is_locked", False):
                 key_id = target.get("key_id")
                 key = game.objects.get(key_id) if isinstance(key_id, str) else None
                 if not key or not CommonHandler.is_held_by_player(game, key):
+                    game.prune_restored_tamper(target)
                     return game.log("error", MechanicsHandler._format_locked_msg(target))
                 target["is_locked"] = False
                 game.record_item_used(key, "unlock")
@@ -579,6 +591,7 @@ class MechanicsHandler:
 
             was_dark = game.is_room_dark(game.location)
             target["is_open"] = True
+            game.prune_restored_tamper(target)
             game.log("success", Texts.OPEN_SUCCESS.format(target=target[ATTR_NAME]))
             if CommonHandler.is_zero_gravity(game, target):
                 CommonHandler.release_liquids_from_container(game, target)
@@ -634,7 +647,9 @@ class MechanicsHandler:
                     Texts.CLOSE_JAMMED.format(target=target[ATTR_NAME]),
                 )
             was_lit = not game.is_room_dark(game.location)
+            game.record_player_tamper(target)
             target["is_open"] = False
+            game.prune_restored_tamper(target)
             game.log("success", Texts.CLOSE_SUCCESS.format(target=target[ATTR_NAME]))
             game.tick(1)
             if was_lit and game.is_room_dark(game.location):
@@ -825,7 +840,9 @@ class MechanicsHandler:
                 return game.log("error", Texts.FIX_NEED_TOOL)
 
             game.record_item_used(used_tool, "fix")
+            game.record_player_tamper(target)
             target["state"] = STATE_NORMAL
+            game.prune_restored_tamper(target)
             target["name"] = target["name"].removeprefix(Texts.BROKEN_PREFIX)
             if "_orig_desc" in target:
                 target["desc"] = target.pop("_orig_desc")
@@ -1110,6 +1127,7 @@ class MechanicsHandler:
         if target.get("is_scale") and target not in old_scales:
             old_scales.append(target)
 
+        game.record_player_tamper(target)
         MechanicsHandler._mark_broken(target)
         room_id = CommonHandler.get_entity_room_id(game, target)
         level = int(target.get("level", game.elevation))

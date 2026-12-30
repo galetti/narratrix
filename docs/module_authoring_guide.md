@@ -178,7 +178,7 @@ Dictionary keys **must** match `obj["id"]`. Valid `location` values are any `roo
 | `desc` | `str` | — | Inspection text (`schaue <obj>`). |
 | `desc_variants` | `list[dict]` | `[]` | Condition-gated inspection description overrides (`{"condition", "text", "priority"}`). |
 | `desc_addons` | `list[dict]` | `[]` | Condition-gated extra inspection paragraphs (`{"condition", "text", "priority"}`). |
-| `hide_container_tag` | `bool` | `False` | Omits `[OFFEN]`/`[VERSCHLOSSEN]` from `{object_id}` placeholders in room descriptions. |
+| `hide_container_tag` | `bool` | `False` | Hides closed/locked container indicators (`[GESCHLOSSEN]`/`[VERSCHLOSSEN]`, `(geschlossen)`, `Geschlossen.`/`Verschlossen.`, and portal open affordances) across room descriptions, room listings, `untersuche`, and inventory while closed; reveals state and contents once opened. |
 | `persist_across_chapters` | `bool` | `False` | Preserves this object's state (`is_open`, `is_locked`, `state`, `desc`, `location`, etc.) across `load_chapter` transitions. |
 | `combinable_hint` | `bool` | — | Optional anti-spoiler override for the `Kombinierbar` column in `inventar` (`True` marks combinable even without a learned blueprint; `False` hides it even when `"all"` is active). |
 | `visible_when_carried` | `bool` | `True` (unless `llm_share_hidden_inventory: False`) | Explicitly marks carried items as visible to NPCs in LLM dialogue grounding when hidden-inventory privacy is enabled. |
@@ -592,6 +592,7 @@ RELATIONSHIPS = [
 
 - **Systemic Coupling:**
   - `CommonHandler.check_observed_action()` automatically reduces trust and raises suspicion when an owner (`caught_stealing` / `caught_snooping` / `caught_vandalism`) or witness (`witnessed_snooping`) catches the player (opt out per object/room with `"rel_impact": False`).
+  - `AISystem._check_owner_tampering()` automatically penalizes the room/object owner when they enter or remain in a room where the player left owned containers open or changed object states (`is_open`, `is_locked`, `state`, `lit`) without restoring them first: regular container left open (`trust -5`, `suspicion +12`, tag `left_container_open`), other state changes (`trust -5`, `suspicion +10`, tag `tampered_private_object`), broken/sabotaged object (`trust -15`, `suspicion +25`, tag `tampered_private_object`), and compromised secret `hide_container_tag: True` container (`trust -15`, `suspicion +25`, tag `tampered_secret_container`). Closing/restoring the object before the owner sees it avoids suspicion; `rel_impact: False` and `private: False` opt out cleanly, and `tamper_tracker` is persisted in Save/Load v2.
   - `NPCData["orders"]` supports `"min_trust"`, `"max_suspicion"`, and `"forbid_attitudes"` (defaults to forbidding `"hostile"`); `AISystem` automatically cancels an `active_order` if obedience fails.
   - `guard` NPCs become more alert to faint noises when `suspicion >= 60` or `attitude == "hostile"` (threshold `0.12` instead of `0.20`).
   - `llm_grounding.build_world_context()` injects active non-neutral relationships under `"Relationships:"` in English.

@@ -2432,6 +2432,101 @@ class MaupitiModuleTests(unittest.TestCase):
             any("In der offenen losen Steinplatte ist nichts." in e["text"] for e in g.logs)
         )
 
+    def test_maupiti_secret_containers_hide_closed_status_until_opened(self) -> None:
+        g = GameState(copy.deepcopy(self.maupiti_ep1), silent=False)
+        p = RuleBasedParser(g)
+
+        # Enter Maguy's room from Saloon without spoilers on Ölgemälde or Messinglampe
+        g.location = "saloon"
+        g.objects["maguy_door"]["is_open"] = True
+        g.logs.clear()
+        p.parse("n")
+        self.assertEqual(g.location, "maguy_room")
+        enter_text = "\n".join(e["text"] for e in g.logs)
+        self.assertIn("Ölgemälde", enter_text)
+        self.assertIn("Messinglampe", enter_text)
+        self.assertNotIn("Ölgemälde (geschlossen)", enter_text)
+        self.assertNotIn("Messinglampe (geschlossen)", enter_text)
+        # Regular container Kommode still shows its closed indicator
+        self.assertIn("Kommode (geschlossen)", enter_text)
+
+        g.logs.clear()
+        p.parse("schaue")
+        look_text = "\n".join(e["text"] for e in g.logs)
+        self.assertNotIn("Ölgemälde [GESCHLOSSEN]", look_text)
+        self.assertNotIn("Messinglampe [GESCHLOSSEN]", look_text)
+        self.assertIn("Kommode [GESCHLOSSEN]", look_text)
+
+        g.logs.clear()
+        p.parse("untersuche ölgemälde")
+        self.assertNotIn("Geschlossen.", "\n".join(e["text"] for e in g.logs))
+
+        g.logs.clear()
+        p.parse("untersuche messinglampe")
+        self.assertNotIn("Geschlossen.", "\n".join(e["text"] for e in g.logs))
+
+        # Once opened (while Maguy is absent), room entry and look reveal open state & key
+        maguy = next(n for n in g.npcs if n["id"] == "maguy")
+        maguy["location"] = "kitchen"
+        p.parse("öffne ölgemälde")
+        self.assertTrue(g.objects["maguy_painting"]["is_open"])
+        g.location = "saloon"
+        g.logs.clear()
+        p.parse("n")
+        self.assertIn("Ölgemälde (offen)", "\n".join(e["text"] for e in g.logs))
+        g.logs.clear()
+        p.parse("schaue")
+        self.assertIn("Im offenen Ölgemälde", "\n".join(e["text"] for e in g.logs))
+
+        # Saloon piano also hides closed/locked tags until opened
+        g.location = "saloon"
+        g.logs.clear()
+        p.parse("schaue")
+        saloon_look = "\n".join(e["text"] for e in g.logs)
+        self.assertNotIn("Klavier [VERSCHLOSSEN]", saloon_look)
+        self.assertNotIn("Klavier [GESCHLOSSEN]", saloon_look)
+        g.logs.clear()
+        p.parse("untersuche klavier")
+        piano_exam = "\n".join(e["text"] for e in g.logs)
+        self.assertNotIn("Verschlossen.", piano_exam)
+        self.assertNotIn("Geschlossen.", piano_exam)
+
+    def test_maupiti_maguy_notices_tampered_and_secret_containers_in_her_room(self) -> None:
+        # 1. Stealth cleanup: open painting, take key, close painting before Maguy returns -> 0 suspicion
+        g = GameState(copy.deepcopy(self.maupiti_ep1), silent=False)
+        p = RuleBasedParser(g)
+        maguy = next(n for n in g.npcs if n["id"] == "maguy")
+        maguy["location"] = "kitchen"
+        maguy["stay_until"] = g.time + 20
+        g.location = "maguy_room"
+
+        p.parse("öffne ölgemälde")
+        p.parse("nimm eisenschlüssel")
+        p.parse("schließe ölgemälde")
+        maguy["location"] = "maguy_room"
+        g.tick(1)
+        self.assertEqual(g.relationships.get("maguy")["suspicion"], 0)
+
+        # 2. Leaving regular Kommode open raises Maguy's suspicion by +12
+        maguy["location"] = "kitchen"
+        p.parse("öffne kommode")
+        maguy["location"] = "maguy_room"
+        g.tick(1)
+        rel_dresser = g.relationships.get("maguy")
+        self.assertEqual(rel_dresser["suspicion"], 12)
+        self.assertIn("left_container_open", rel_dresser["tags"])
+
+        # 3. Leaving secret Ölgemälde open raises Maguy's suspicion strongly (+25)
+        maguy["location"] = "kitchen"
+        p.parse("öffne ölgemälde")
+        maguy["location"] = "maguy_room"
+        g.logs.clear()
+        g.tick(1)
+        rel_secret = g.relationships.get("maguy")
+        self.assertEqual(rel_secret["suspicion"], 37)
+        self.assertIn("tampered_secret_container", rel_secret["tags"])
+        self.assertTrue(any("erstarrt beim Anblick von Ölgemälde" in e["text"] for e in g.logs))
+
 
 if __name__ == "__main__":
     unittest.main()

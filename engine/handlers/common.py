@@ -48,6 +48,11 @@ class CommonHandler:
         return CommonHandler.is_container_open(obj)
 
     @staticmethod
+    def should_hide_closed_container_state(obj: dict[str, Any]) -> bool:
+        """True, wenn ein geschlossener/verschlossener Behälter-Status verborgen bleiben soll (z. B. Geheimverstecke)."""
+        return bool(obj.get("hide_container_tag")) and not bool(obj.get("is_open", False))
+
+    @staticmethod
     def format_with_elevation(game: GameState, obj: dict[str, Any]) -> str:
         """Formatiert einen Objektnamen inklusive Höhenangabe."""
         obj_level = int(obj.get("level", 0))

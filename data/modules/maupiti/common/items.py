@@ -653,6 +653,7 @@ COMMON_ITEMS: dict[str, ObjectData] = {
         "type": TYPE_CONTAINER,
         "is_open": False,
         "is_locked": True,
+        "hide_container_tag": True,
         "persist_across_chapters": True,
         "locked_msg": (
             "Die Frontblende des Klaviers klemmt fest – mit bloßen Händen "
