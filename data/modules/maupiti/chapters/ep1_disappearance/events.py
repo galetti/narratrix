@@ -336,17 +336,19 @@ EVENTS: list[EventData] = [
                 {"type": "knowledge", "value": "ep1_started"},
                 {"type": "knowledge", "value": "ep1_piano_opened", "not": True},
                 {"type": "npc_location", "npc": "anita", "location": "anita_room"},
+                {"type": "npcs_together", "npcs": ["anita", "sue"]},
                 {"type": "location", "value": "anita_room", "not": True},
             ],
         },
         "origin_id": "anita_room",
         "volume": 0.75,
         "sound_msg": (
-            "… sprich leiser! Solange niemand das verborgene Klavierfach im Salon kennt, "
-            "sind wir sicher. Ohne eine alte Münze oder etwas Flaches klemmt die Blende ohnehin – "
-            "der Zettel muss dort bleiben, bis heute Nacht alles vorbei ist."
+            "Anitas gedämpfte Stimme: ‚… sprich leiser, Sue! Solange niemand das verborgene Klavierfach "
+            "im Salon kennt, sind wir sicher. Ohne eine alte Münze oder etwas Flaches klemmt die Blende "
+            "ohnehin – der Zettel muss dort bleiben, bis heute Nacht alles vorbei ist.‘ "
+            "Eine nervöse zweite Stimme flüstert zustimmend zurück."
         ),
-        "muffled_msg": "gedämpftes, erregtes Flüstern hinter einer geschlossenen Tür.",
+        "muffled_msg": "gedämpftes, erregtes Flüstern zweier Stimmen hinter einer geschlossenen Tür.",
         "listen_effects": [{"type": "learn", "fact": "ep1_overheard_piano_hint"}],
     },
     {

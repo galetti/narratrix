@@ -358,8 +358,9 @@ NPCS: list[NPCData] = [
                     },
                     "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer"],
                     "text": (
-                        "Seit dem frühen Morgen höre ich gedämpfte Stimmen aus Anitas Zimmer, "
-                        "obwohl sie doch eigentlich allein sein müsste. Ich wollte nicht unhöflich hineinplatzen."
+                        "Heute Morgen habe ich Sue heimlich zu Anita huschen sehen – immer wenn die beiden "
+                        "zusammen in Anitas Zimmer sitzen, dringt erregtes Flüstern durch die Tür. "
+                        "Ich wollte nicht unhöflich hineinplatzen."
                     ),
                 },
                 "hidden_whispering_after": {
@@ -369,7 +370,7 @@ NPCS: list[NPCData] = [
                     "condition": {"type": "knowledge", "value": "ep1_overheard_piano_hint"},
                     "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer"],
                     "text": (
-                        "Mein altes Klavier und eine Münze?! Was hat Anita nur mit all dem zu tun? "
+                        "Mein altes Klavier und eine Münze?! Was haben Anita und Sue nur mit all dem zu tun? "
                         "Bitte gehen Sie der Sache nach, Monsieur Lange!"
                     ),
                 },
@@ -558,6 +559,14 @@ NPCS: list[NPCData] = [
         ],
         "schedule": [
             {
+                "id": "ep1_sue_morning_anita",
+                "start_time": 5,
+                "end_time": 60,
+                "target": "anita_room",
+                "mandatory": True,
+                "priority": 10,
+            },
+            {
                 "id": "ep1_sue_lunch",
                 "start_time": 180,
                 "end_time": 210,
@@ -574,6 +583,14 @@ NPCS: list[NPCData] = [
                 "priority": 20,
             },
             {
+                "id": "ep1_sue_afternoon_anita",
+                "start_time": 330,
+                "end_time": 375,
+                "target": "anita_room",
+                "mandatory": True,
+                "priority": 20,
+            },
+            {
                 "id": "ep1_sue_evening_beach",
                 "start_time": 480,
                 "end_time": 510,
@@ -583,7 +600,7 @@ NPCS: list[NPCData] = [
             },
             {
                 "id": "ep1_sue_routine",
-                "rooms": {"sue_room": 55, "saloon": 25, "in_front_of_maguys": 20},
+                "rooms": {"sue_room": 50, "saloon": 20, "anita_room": 15, "in_front_of_maguys": 15},
                 "stay_minutes": 5,
                 "priority": 0,
             },
@@ -734,6 +751,35 @@ NPCS: list[NPCData] = [
                     "text": (
                         "Anita ist meine beste Freundin! Sie regt sich ständig über Politik und reiche Männer auf, "
                         "aber heute ist sie sogar für ihre Verhältnisse seltsam angespannt."
+                    ),
+                },
+                "hidden_whispering": {
+                    "label": "Nach dem Flüstern in Anitas Zimmer fragen",
+                    "hidden": True,
+                    "intent": "Ask Sue about the whispering heard from Anita's room.",
+                    "condition": {
+                        "type": "all",
+                        "conditions": [
+                            {"type": "knowledge", "value": "ep1_maguy_briefed"},
+                            {"type": "knowledge", "value": "ep1_overheard_piano_hint", "not": True},
+                        ],
+                    },
+                    "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer"],
+                    "text": (
+                        "Ähm… Anita und ich reden doch nur unter Freundinnen! "
+                        "Bei allem, was hier passiert, darf man wohl noch leise miteinander sprechen, oder?"
+                    ),
+                },
+                "hidden_whispering_after": {
+                    "label": "Sue auf das belauschte Gespräch mit Anita ansprechen",
+                    "hidden": True,
+                    "intent": "Confront Sue with the overheard whispering with Anita about a coin and the saloon piano.",
+                    "condition": {"type": "knowledge", "value": "ep1_overheard_piano_hint"},
+                    "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer", "münze", "muenze", "klavier"],
+                    "text": (
+                        "Oh Gott – Sie haben an Anitas Tür gelauscht?! Bitte sagen Sie Anita nicht, "
+                        "dass ich mich verplappert habe! Ich weiß wirklich nicht, was in dem Klavierfach liegt, "
+                        "sie hat mich nur angefleht, dichtzuhalten!"
                     ),
                 },
                 "hidden_lucie": {
@@ -1730,7 +1776,7 @@ NPCS: list[NPCData] = [
             {
                 "id": "ep1_anita_morning_room",
                 "start_time": 0,
-                "end_time": 30,
+                "end_time": 60,
                 "target": "anita_room",
                 "mandatory": True,
                 "priority": 10,
@@ -1749,6 +1795,14 @@ NPCS: list[NPCData] = [
                 "end_time": 330,
                 "rooms": {"south_beach": 60, "anita_room": 40},
                 "stay_minutes": 5,
+                "priority": 20,
+            },
+            {
+                "id": "ep1_anita_afternoon_catchup",
+                "start_time": 330,
+                "end_time": 375,
+                "target": "anita_room",
+                "mandatory": True,
                 "priority": 20,
             },
             {
@@ -1946,7 +2000,7 @@ NPCS: list[NPCData] = [
                     },
                     "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer"],
                     "text": (
-                        "Was geht es Sie an, ob in meinem Zimmer gesprochen wird?! "
+                        "Was geht es Sie an, worüber Sue und ich in meinem Zimmer sprechen?! "
                         "Detektiv hin oder her – hören Sie auf, an fremden Türen zu lauschen!"
                     ),
                 },
@@ -1957,8 +2011,8 @@ NPCS: list[NPCData] = [
                     "condition": {"type": "knowledge", "value": "ep1_overheard_piano_hint"},
                     "keywords": ["flüstern", "fluestern", "stimmen", "anitas zimmer", "münze", "muenze", "klavier"],
                     "text": (
-                        "Sie... Sie haben gelauscht?! Halten Sie sich aus meinen Angelegenheiten heraus, "
-                        "Monsieur Lange, und fassen Sie das Klavier nicht an, wenn Sie keinen Ärger wollen!"
+                        "Sie… Sie haben gelauscht?! Halten Sie Sue da heraus, Monsieur Lange, "
+                        "und fassen Sie das Klavier nicht an, wenn Sie keinen Ärger wollen!"
                     ),
                 },
                 "hidden_cyclone": {

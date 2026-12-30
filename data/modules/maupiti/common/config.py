@@ -63,7 +63,7 @@ COMMON_CONFIG: GameConfigData = {
         "ep1_maguy_bookshelf_hint": "In Maries Zimmer steht ein verschlossener Bücherschrank mit ihren privaten Sachen.",
         "ep1_maguy_unlocked_bookshelf": "Maguy hat dir den Schlüssel für Maries Bücherschrank überlassen.",
         "ep1_found_pirates_book": "Du hast das alte Piratenbuch 'Die Piraten' aus Maries Bücherschrank geborgen.",
-        "ep1_overheard_piano_hint": "Ein belauschtes Gespräch deutet auf ein Geheimfach im Salonklavier hin.",
+        "ep1_overheard_piano_hint": "Ein belauschtes Gespräch zwischen Anita und Sue deutet auf ein Geheimfach im Salonklavier hin.",
         "ep1_piano_opened": "Du hast das verborgene Resonanzfach im Salonklavier geöffnet.",
         "ep1_saw_roy_breakin": "Du hast Roy beim Aufbrechen von Maries Bücherschrank beobachtet.",
         "ep1_saw_intruder_boots": "In Maries Zimmer hast du Stiefelspuren des unbekannten Einbrechers entdeckt.",

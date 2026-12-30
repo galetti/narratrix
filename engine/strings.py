@@ -134,8 +134,8 @@ class Texts:
     LISTEN_FROM_HIDE: str = "Du lauschst aus deinem Versteck in {container} heraus..."
     LISTEN_TOOL_NO_BOOST: str = "Du hältst {tool} an {target}, aber es verstärkt den Schall nicht."
     LISTEN_CLEAR_VOICES: str = (
-        "Du drückst {tool} fest gegen {target} und lauschst am Boden des Glases. "
-        "Die Schwingungen der Tür übertragen sich klar auf das Glas! Du hörst zwei Stimmen glasklar:\n"
+        "Du drückst {tool} fest gegen {target} und lauschst angestrengt. "
+        "Die Schwingungen übertragen sich klar! Du hörst es deutlich:\n"
         "'{message}'"
     )
     LISTEN_MUFFLED: str = (

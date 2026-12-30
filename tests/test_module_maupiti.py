@@ -139,8 +139,11 @@ class MaupitiModuleTests(unittest.TestCase):
         parser.parse("o")
 
         anita = next(n for n in game.npcs if n["id"] == "anita")
+        sue = next(n for n in game.npcs if n["id"] == "sue")
         anita["location"] = "anita_room"
         anita["path"] = []
+        sue["location"] = "anita_room"
+        sue["path"] = []
         start_idx = len(game.logs)
         parser.parse("lausche an anitas zimmertür mit trinkglas")
         listen_logs = [e["text"] for e in game.logs[start_idx:]]
@@ -2339,7 +2342,13 @@ class MaupitiModuleTests(unittest.TestCase):
         # Even with listening_glass in inventory and anita_door open, bare `lausche` in marie_room
         # must only emit muffled whispering and never leak the piano hint.
         anita = next(n for n in g.npcs if n["id"] == "anita")
+        sue = next(n for n in g.npcs if n["id"] == "sue")
         anita["location"] = "anita_room"
+        anita["path"] = []
+        anita["stay_timer"] = 10
+        sue["location"] = "anita_room"
+        sue["path"] = []
+        sue["stay_timer"] = 10
         g.objects["listening_glass"]["location"] = LOC_INVENTORY
         g.objects["anita_door"]["is_open"] = True
         g.location = "marie_room"
@@ -2353,21 +2362,54 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertFalse(any("Klavierfach" in msg or "Münze" in msg for msg in marie_logs))
         self.assertNotIn("ep1_overheard_piano_hint", g.knowledge)
 
-        # If Anita is outside anita_room, the whispering stops completely
+        # If Anita is alone in anita_room (Sue elsewhere), whispering does NOT occur
+        sue["location"] = "saloon"
+        sue["stay_timer"] = 10
+        g.location = "saloon"
+        g.objects["anita_door"]["is_open"] = False
+        g.logs.clear()
+        p.parse("lausche")
+        self.assertFalse(any("Flüstern" in e["text"] or "Klavierfach" in e["text"] for e in g.logs))
+        g.logs.clear()
+        p.parse("lausche an anitas zimmertür mit trinkglas")
+        self.assertFalse(any("Klavierfach" in e["text"] for e in g.logs))
+        self.assertNotIn("ep1_overheard_piano_hint", g.knowledge)
+
+        # If Sue is alone in anita_room (Anita elsewhere), whispering does NOT occur
         anita["location"] = "saloon"
-        anita["stay_timer"] = 5
+        anita["stay_timer"] = 10
+        sue["location"] = "anita_room"
+        sue["stay_timer"] = 10
         g.logs.clear()
         p.parse("lausche")
         self.assertFalse(any("Flüstern" in e["text"] or "Klavierfach" in e["text"] for e in g.logs))
 
-        # Targeted listening at anita_door with listening_glass while Anita is in anita_room works
+        # Targeted listening at anita_door with listening_glass while Anita AND Sue are in anita_room works
         anita["location"] = "anita_room"
+        anita["stay_timer"] = 10
+        sue["location"] = "anita_room"
+        sue["stay_timer"] = 10
         g.objects["anita_door"]["is_open"] = False
         g.location = "saloon"
         g.logs.clear()
         p.parse("lausche an anitas zimmertür mit trinkglas")
         self.assertTrue(any("Klavierfach" in e["text"] for e in g.logs))
         self.assertIn("ep1_overheard_piano_hint", g.knowledge)
+
+        # Natural schedule convergence brings both Anita and Sue into anita_room in morning & afternoon windows
+        for check_time in (5, 330):
+            sched_game = GameState(copy.deepcopy(self.maupiti_ep1), silent=True)
+            sched_game.time = check_time
+            for _ in range(15):
+                sched_game.tick(1)
+            self.assertEqual(
+                next(n for n in sched_game.npcs if n["id"] == "anita")["location"],
+                "anita_room",
+            )
+            self.assertEqual(
+                next(n for n in sched_game.npcs if n["id"] == "sue")["location"],
+                "anita_room",
+            )
 
         # Open empty feminine containers use proper German dative grammar
         g.location = "marie_room"
