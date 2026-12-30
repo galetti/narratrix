@@ -14,7 +14,7 @@ from tools.eval_llm_dialogue import (
     run_all_evals,
     validate_eval_cases,
 )
-from tools.playtest_runner import BlindPlaytestRunner, run_auto_player
+from tools.playtest_runner import BlindPlaytestRunner, _build_player_prompts, run_auto_player
 
 
 class TestLLMEvalAndPlaytest(unittest.TestCase):
@@ -181,6 +181,64 @@ class TestLLMEvalAndPlaytest(unittest.TestCase):
             self.assertIn("[STUCK]", live_out)
             for prompt in seen_prompts:
                 self.assertNotIn("secret_internal_spoiler_flag_xyz", prompt)
+        finally:
+            runner.close()
+
+    def test_auto_player_prompt_rules_and_generous_progress_tracking(self) -> None:
+        runner = BlindPlaytestRunner(
+            MAUPITI_EP1_CHAPTER, parser_mode="rule", llm_enabled=False
+        )
+        try:
+            runner.game.add_knowledge("secret_internal_flag_only")
+            runner.game.add_knowledge("ep1_maguy_briefed")
+            runner.step("gehe osten")
+            runner.step("gehe norden")
+            runner.step("gehe norden")
+            runner.step("gehe norden")
+            maguy = next(n for n in runner.game.npcs if n.get("id") == "maguy")
+            maguy["location"] = "saloon"
+            runner.step("rede mit maguy")
+
+            view = runner.get_blind_player_view()
+            self.assertNotIn("knowledge", view)
+            self.assertTrue(view["dialogue_active"])
+            self.assertEqual(view["dialogue_partner"], "Maguy")
+            self.assertTrue(any("Maguy" in note for note in view["notes"]))
+
+            sys_p, user_p = _build_player_prompts(
+                view,
+                [("rede mit maguy", ["Maguy: Guten Tag."])],
+                dialogue_turns=4,
+                last_repeated=True,
+            )
+            self.assertIn("tschüss", sys_p)
+            self.assertIn("DIALOGUE MODE", sys_p)
+            self.assertIn("DISAMBIGUATION MODE", sys_p)
+            self.assertIn("HIDDEN MODE", sys_p)
+            self.assertIn("turns_in_dialogue: 4", user_p)
+            self.assertIn("DIFFERENT valid command", user_p)
+            self.assertNotIn("secret_internal_flag_only", sys_p + user_p)
+            self.assertNotIn("ep1_maguy_briefed", sys_p + user_p)
+
+            # Exiting dialogue marks progressed=True
+            r_exit = runner.step("tschüss")
+            self.assertTrue(r_exit["progressed"])
+            self.assertFalse(r_exit["dialogue_active"])
+
+            # Opening a container in jerome_cabin marks progressed=True
+            runner.game.location = "jerome_cabin"
+            r_open = runner.step("öffne wandschrank")
+            self.assertTrue(r_open["progressed"])
+
+            # Generous limits (stuck_window=0, repeat_limit=0) avoid early abort
+            with patch.object(LLMBridge, "call", return_value="schaue"):
+                summary = run_auto_player(
+                    runner, max_turns=6, stuck_window=0, repeat_limit=0
+                )
+            self.assertEqual(summary["turns"], 6)
+            self.assertFalse(summary["stuck"])
+            self.assertIn("elapsed_seconds", summary)
+            self.assertIn("final_quests", summary)
         finally:
             runner.close()
 

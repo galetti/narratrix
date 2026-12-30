@@ -21,11 +21,12 @@ from engine.llm_bridge import LLMBridge
 from engine.parser.rule_based import RuleBasedParser
 from engine.parser.spacy_parser import SpacyParser
 from engine.story_loader import StoryLoader
+from engine.strings import Texts
 from engine.ui.config import load_system_config
 
 _COMMAND_SPLIT_RE = re.compile(r"[;\n]+")
 _CMD_WS_RE = re.compile(r"\s+")
-_MAX_PROMPT_HISTORY: int = 12
+_MAX_PROMPT_HISTORY: int = 16
 
 
 def _normalize_cmd(text: str) -> str:
@@ -173,14 +174,55 @@ class BlindPlaytestRunner:
             else:
                 logs_src = list(recent_logs)
 
+            disambiguation_options: list[str] = []
+            if self.game.disambiguation:
+                disambiguation_options = [
+                    str(c.get(ATTR_NAME, ""))
+                    for c in self.game.disambiguation.get("candidates", [])
+                ]
+
+            hidden_in_name: str | None = None
+            if self.game.hidden_in:
+                hide_obj = self.game.objects.get(self.game.hidden_in)
+                hidden_in_name = (
+                    str(hide_obj.get(ATTR_NAME, self.game.hidden_in))
+                    if hide_obj
+                    else str(self.game.hidden_in)
+                )
+
+            inv_table = self.game.build_inventory_table()
+            inventory_items = (
+                [str(row.get("item", "")) for row in inv_table.get("rows", [])]
+                if not inv_table.get("empty", True)
+                else []
+            )
+
+            knowledge_notes = self.game.config.get("knowledge_notes", {})
+            notes: list[str] = []
+            if isinstance(knowledge_notes, dict):
+                for fact_key in sorted(self.game.knowledge):
+                    note_txt = knowledge_notes.get(fact_key)
+                    if isinstance(note_txt, str) and note_txt.strip():
+                        notes.append(note_txt.strip())
+
+            exits = [
+                Texts.direction_name(d)
+                for d in self.game.get_visible_exits(self.game.location)
+            ]
+
             return {
                 "room_name": str(room.get(ATTR_NAME, self.game.location)),
                 "time_display": self.game.format_time_display(),
                 "weather": str(self.game.weather),
                 "dialogue_active": bool(self.game.dialogue_active),
                 "dialogue_partner": partner_name,
-                "exits": list(self.game.get_visible_exits(self.game.location)),
+                "disambiguation_active": bool(self.game.disambiguation),
+                "disambiguation_options": disambiguation_options,
+                "hidden_in": hidden_in_name,
+                "exits": exits,
                 "present_npcs": present_npcs,
+                "inventory_items": inventory_items,
+                "notes": notes,
                 "game_over": bool(self.game.game_over),
                 "recent_logs": [
                     {"type": str(entry.get("type", "info")), "text": str(entry.get("text", ""))}
@@ -232,6 +274,17 @@ class BlindPlaytestRunner:
         pre_chapter = self.chapter_source
         pre_room = self.game.location
         pre_inventory = self._held_item_ids()
+        pre_dialogue = bool(self.game.dialogue_active)
+        pre_hidden = self.game.hidden_in
+        pre_obj_states = {
+            oid: (
+                bool(o.get("is_open", False)),
+                bool(o.get("is_locked", False)),
+                str(o.get("state", "normal")),
+                bool(o.get("lit", False)),
+            )
+            for oid, o in self.game.objects.items()
+        }
         if hasattr(self.game, "dialogue_system"):
             self.game.dialogue_system.last_route_info = None
 
@@ -258,6 +311,17 @@ class BlindPlaytestRunner:
         post_quests = self._quest_summary_snapshot()
         post_room = self.game.location
         post_inventory = self._held_item_ids()
+        post_dialogue = bool(self.game.dialogue_active)
+        post_hidden = self.game.hidden_in
+        post_obj_states = {
+            oid: (
+                bool(o.get("is_open", False)),
+                bool(o.get("is_locked", False)),
+                str(o.get("state", "normal")),
+                bool(o.get("lit", False)),
+            )
+            for oid, o in self.game.objects.items()
+        }
 
         chapter_transition: dict[str, str] | None = None
         with self.game.lock:
@@ -295,6 +359,9 @@ class BlindPlaytestRunner:
             or chapter_transition
             or (post_room != pre_room)
             or (post_inventory != pre_inventory)
+            or (post_dialogue != pre_dialogue)
+            or (post_hidden != pre_hidden)
+            or (post_obj_states != pre_obj_states)
             or (route_info and route_info.get("path") in {"keyword", "llm_router", "menu_index"})
         )
 
@@ -326,17 +393,38 @@ class BlindPlaytestRunner:
 
 
 def _build_player_prompts(
-    blind_view: dict[str, Any], history: list[tuple[str, list[str]]]
+    blind_view: dict[str, Any],
+    history: list[tuple[str, list[str]]],
+    *,
+    dialogue_turns: int = 0,
+    last_repeated: bool = False,
 ) -> tuple[str, str]:
     system_prompt = (
-        "You are an autonomous playtester playing a German text adventure blindly. "
-        "You have NO access to internal IDs or solutions — rely strictly on what the room, "
-        "objects, exits, and NPCs tell you. Output ONLY ONE short German parser command or "
-        "dialogue line (no explanations, no markdown, no quotes). Useful commands: "
-        "'schaue', 'untersuche <objekt>', 'nimm <objekt>', 'öffne <objekt>', 'gehe <richtung>', "
-        "'rede mit <person>', 'zeige <objekt>', 'notizen', 'inventar', 'lausche', "
-        "'spähe durch <fenster>', 'warte bis HH:MM'. In dialogue, ask focused German questions "
-        "or say 'tschüss' to end the conversation."
+        "You are an autonomous playtester solving a German text adventure blindly. "
+        "You have NO access to internal IDs or walkthroughs — rely strictly on rooms, "
+        "objects, exits, notes, and NPC dialogue. "
+        "Output ONLY ONE short German command or dialogue line (no explanations, no markdown, no quotes).\n\n"
+        "GAMEPLAY RULES BY MODE:\n"
+        "1. DIALOGUE MODE (when 'Dialogue active: True'):\n"
+        "   - Movement/world commands ('gehe', 'norden', 'schaue', 'nimm', 'öffne') DO NOT WORK in dialogue.\n"
+        "   - Ask a short, focused German question about the mystery/clues, use 'zeige <gegenstand>', "
+        "'notizen', OR end the conversation.\n"
+        "   - HOW TO EXIT DIALOGUE: Type exactly 'tschüss' (or 'bye') to leave the conversation and explore again!\n"
+        "   - Never stay stuck in dialogue: after 2-4 questions or if an NPC repeats themselves, output 'tschüss'.\n"
+        "2. DISAMBIGUATION MODE (when 'Disambiguation active: True'):\n"
+        "   - Reply ONLY with the choice number ('1', '2', ...), the exact object name, or 'stop' to cancel.\n"
+        "3. HIDDEN MODE (when 'Hidden in' is not none):\n"
+        "   - Most actions are blocked while hiding. Use 'schaue', 'lausche', 'warte', or type 'raus' to come out.\n"
+        "4. EXPLORATION MODE:\n"
+        "   - Move using visible exit directions (e.g. 'norden', 'süden', 'osten', 'westen', "
+        "'nordosten', 'südosten', 'nordwesten', 'südwesten', 'hoch', 'runter').\n"
+        "   - Inspect & interact: 'schaue', 'untersuche <objekt>', 'lies <objekt>', 'nimm <objekt>', "
+        "'öffne <objekt>', 'schließe <objekt>', 'benutze <gegenstand> mit <objekt>', "
+        "'gib <gegenstand> an <person>', 'schalte <objekt> ein', 'schalte <objekt> aus'.\n"
+        "   - Investigation & stealth: 'rede mit <person>', 'spähe durch <fenster>', 'lausche', "
+        "'lausche an <tür> mit <glas>', 'verstecke unter <objekt>', 'warte <minuten>', "
+        "'warte bis HH:MM', 'inventar', 'notizen'.\n"
+        "   - Tip: In private rooms, close containers/doors ('schließe <objekt>') before the owner returns."
     )
     hist_lines: list[str] = []
     for cmd, resps in history[-_MAX_PROMPT_HISTORY:]:
@@ -346,16 +434,35 @@ def _build_player_prompts(
     recent_text = "\n".join(
         f"[{entry['type']}] {entry['text']}" for entry in blind_view.get("recent_logs", [])
     )
+    inv_items = blind_view.get("inventory_items") or []
+    notes = blind_view.get("notes") or []
+    disambig_opts = blind_view.get("disambiguation_options") or []
+    coaching_hints: list[str] = []
+    if blind_view.get("dialogue_active") and dialogue_turns >= 4:
+        coaching_hints.append(
+            "You have been in this conversation for several turns — output 'tschüss' now unless you have a brand-new question or item to show ('zeige <objekt>')."
+        )
+    if last_repeated:
+        coaching_hints.append(
+            "Your previous command repeated or made no progress — choose a DIFFERENT valid command (or 'tschüss' if in dialogue)."
+        )
+
     user_prompt = (
         f"Current room: {blind_view.get('room_name')}\n"
         f"Time: {blind_view.get('time_display')} | Weather: {blind_view.get('weather')}\n"
         f"Visible exits: {', '.join(blind_view.get('exits') or []) or 'none'}\n"
         f"Visible NPCs: {', '.join(blind_view.get('present_npcs') or []) or 'none'}\n"
+        f"Inventory: {', '.join(inv_items) or 'empty'}\n"
+        f"Known notes (latest): {' | '.join(notes[-8:]) or 'none'}\n"
         f"Dialogue active: {blind_view.get('dialogue_active')} "
-        f"(partner: {blind_view.get('dialogue_partner') or 'none'})\n\n"
+        f"(partner: {blind_view.get('dialogue_partner') or 'none'}, turns_in_dialogue: {dialogue_turns})\n"
+        f"Disambiguation active: {blind_view.get('disambiguation_active')} "
+        f"(options: {', '.join(f'{i}:{o}' for i, o in enumerate(disambig_opts, 1)) or 'none'})\n"
+        f"Hidden in: {blind_view.get('hidden_in') or 'none'}\n\n"
         f"Recent output:\n{recent_text or '(none)'}\n\n"
         f"Recent turn history:\n" + ("\n".join(hist_lines) if hist_lines else "(start of game)") + "\n\n"
-        "Next command:"
+        + ("Hints: " + " ".join(coaching_hints) + "\n\n" if coaching_hints else "")
+        + "Next command:"
     )
     return system_prompt, user_prompt
 
@@ -390,16 +497,20 @@ def run_auto_player(
     *,
     max_turns: int = 80,
     stuck_window: int = 10,
+    repeat_limit: int = 4,
     player_url: str | None = None,
     player_model: str | None = None,
     player_api_key: str | None = None,
     live: bool = False,
 ) -> dict[str, Any]:
     """Run an autonomous LLM player over ``BlindPlaytestRunner`` with stuck detection."""
+    run_start = time.perf_counter()
     initial_view = runner.get_blind_player_view(runner.game.logs[-6:])
     history: list[tuple[str, list[str]]] = []
     stuck_events: list[dict[str, Any]] = []
     stagnant_turns = 0
+    dialogue_turns = 0
+    last_repeated = False
     recent_norm_cmds: list[str] = []
     records: list[dict[str, Any]] = []
 
@@ -415,17 +526,33 @@ def run_auto_player(
     for _ in range(max(1, int(max_turns))):
         if runner.game.game_over:
             break
-        sys_prompt, user_prompt = _build_player_prompts(current_view, history)
-        raw_cmd = LLMBridge.call(
-            sys_prompt,
-            user_prompt,
-            api_url=player_url or runner.game.config.get("llm_url"),
-            model=player_model or runner.game.config.get("llm_model"),
-            api_key=player_api_key or runner.game.config.get("llm_api_key"),
-            temperature=0.3,
-            max_tokens=64,
+        if current_view.get("dialogue_active"):
+            dialogue_turns += 1
+        else:
+            dialogue_turns = 0
+
+        sys_prompt, user_prompt = _build_player_prompts(
+            current_view,
+            history,
+            dialogue_turns=dialogue_turns,
+            last_repeated=last_repeated,
         )
-        cmd = _extract_player_command(raw_cmd)
+        cmd: str | None = None
+        for attempt in range(3):
+            if attempt > 0:
+                LLMBridge.reset_cooldowns()
+            raw_cmd = LLMBridge.call(
+                sys_prompt,
+                user_prompt,
+                api_url=player_url or runner.game.config.get("llm_url"),
+                model=player_model or runner.game.config.get("llm_model"),
+                api_key=player_api_key or runner.game.config.get("llm_api_key"),
+                temperature=0.3,
+                max_tokens=64,
+            )
+            cmd = _extract_player_command(raw_cmd)
+            if cmd:
+                break
         if not cmd:
             stuck_events.append(
                 {
@@ -445,24 +572,29 @@ def run_auto_player(
         current_view = rec["blind_view"]
 
         norm = _normalize_cmd(cmd)
+        last_repeated = bool(recent_norm_cmds and recent_norm_cmds[-1] == norm) or not rec["progressed"]
         recent_norm_cmds.append(norm)
         if rec["progressed"]:
             stagnant_turns = 0
         else:
             stagnant_turns += 1
 
-        if len(recent_norm_cmds) >= 4 and len(set(recent_norm_cmds[-4:])) == 1:
+        if (
+            repeat_limit > 0
+            and len(recent_norm_cmds) >= repeat_limit
+            and len(set(recent_norm_cmds[-repeat_limit:])) == 1
+        ):
             stuck_events.append(
                 {
                     "turn": rec["turn"],
                     "room_name": rec["room_name"],
-                    "reason": f"Befehl '{cmd}' 4x hintereinander wiederholt.",
+                    "reason": f"Befehl '{cmd}' {repeat_limit}x hintereinander wiederholt.",
                     "recent_commands": [c for c, _ in history[-5:]],
                 }
             )
             break
 
-        if stagnant_turns >= max(2, int(stuck_window)):
+        if stuck_window > 0 and stagnant_turns >= max(2, int(stuck_window)):
             stuck_events.append(
                 {
                     "turn": rec["turn"],
@@ -475,7 +607,13 @@ def run_auto_player(
 
     if live and stuck_events:
         print(f"\n[STUCK] {stuck_events[-1].get('reason', '')}", flush=True)
-    return _summarize_run(runner, records, stuck_events=stuck_events)
+    elapsed_seconds = round(time.perf_counter() - run_start, 2)
+    return _summarize_run(
+        runner,
+        records,
+        stuck_events=stuck_events,
+        elapsed_seconds=elapsed_seconds,
+    )
 
 
 def _summarize_run(
@@ -483,6 +621,7 @@ def _summarize_run(
     records: list[dict[str, Any]],
     *,
     stuck_events: list[dict[str, Any]] | None = None,
+    elapsed_seconds: float | None = None,
 ) -> dict[str, Any]:
     path_counts: dict[str, int] = {}
     fallback_count = 0
@@ -492,13 +631,21 @@ def _summarize_run(
             path_counts[dpath] = path_counts.get(dpath, 0) + 1
         if rec.get("llm_fallback_used"):
             fallback_count += 1
+    blind_end = runner.get_blind_player_view([])
+    final_quests = {
+        qid: {"status": st[0], "stage": st[1], "outcome": st[2]}
+        for qid, st in runner._quest_summary_snapshot().items()
+    }
     return {
         "ok": True,
         "turns": len(records),
+        "elapsed_seconds": elapsed_seconds,
         "chapters_visited": list(runner.chapters_visited),
-        "final_room": runner.get_blind_player_view([])["room_name"],
+        "final_room": blind_end["room_name"],
         "final_time": runner.game.format_time_display(),
         "game_over": bool(runner.game.game_over),
+        "knowledge_count": len(blind_end.get("notes") or []),
+        "final_quests": final_quests,
         "dialogue_path_counts": path_counts,
         "llm_fallback_count": fallback_count,
         "stuck": bool(stuck_events),
@@ -528,7 +675,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--transcript", help="Optionaler JSONL-Ausgabepfad pro Zug")
     parser.add_argument("--auto-player", action="store_true", help="Autonomer blinder LLM-Spieler")
     parser.add_argument("--max-turns", type=int, default=80, help="Max Züge im Auto-Player-Modus")
-    parser.add_argument("--stuck-window", type=int, default=10, help="Stagnations-Fenster für Stuck-Abbruch")
+    parser.add_argument("--stuck-window", type=int, default=10, help="Stagnations-Fenster für Stuck-Abbruch (<=0 deaktiviert)")
+    parser.add_argument("--repeat-limit", type=int, default=4, help="Wiederholungslimit für Stuck-Abbruch (<=0 deaktiviert)")
     parser.add_argument("--player-model", help="Optionales LLM-Modell für --auto-player")
     parser.add_argument("--player-url", help="Optionale LLM-URL für --auto-player")
     parser.add_argument(
@@ -558,6 +706,7 @@ def main(argv: list[str] | None = None) -> int:
                 runner,
                 max_turns=args.max_turns,
                 stuck_window=args.stuck_window,
+                repeat_limit=args.repeat_limit,
                 player_url=args.player_url,
                 player_model=args.player_model,
                 live=bool(args.live),
