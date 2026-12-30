@@ -1516,6 +1516,71 @@ class EffectAndHardeningTests(unittest.TestCase):
         self.assertEqual(redispatch[0], "look")
         self.assertIsNone(game.disambiguation)
 
+        # Numeric 1-based choice resolves disambiguation; out-of-range fails cleanly
+        game.disambiguation = {
+            "verb": "look",
+            "full_args": ["schlüssel"],
+            "ambiguous_words": ["schlüssel"],
+            "candidates": [cfg["objects"]["key"], cfg["objects"]["gold_key"]],
+        }
+        num_dispatch = ActionDispatcher._handle_disambiguation(game, "disambiguate", ["2"])
+        self.assertIsNotNone(num_dispatch)
+        assert num_dispatch is not None
+        self.assertEqual(num_dispatch[1], ["Goldener", "Schlüssel"])
+        self.assertIsNone(game.disambiguation)
+
+        game.disambiguation = {
+            "verb": "look",
+            "full_args": ["schlüssel"],
+            "ambiguous_words": ["schlüssel"],
+            "candidates": [cfg["objects"]["key"], cfg["objects"]["gold_key"]],
+        }
+        self.assertIsNone(ActionDispatcher._handle_disambiguation(game, "disambiguate", ["99"]))
+        self.assertIsNotNone(game.disambiguation)
+
+        # Conjugated German verb prefix ('schaue'), articles ('den'), and reordered tokens resolve cleanly
+        verb_dispatch = ActionDispatcher._handle_disambiguation(
+            game, "disambiguate", ["schaue den goldener schlüssel"]
+        )
+        self.assertIsNotNone(verb_dispatch)
+        assert verb_dispatch is not None
+        self.assertEqual(verb_dispatch[1], ["Goldener", "Schlüssel"])
+        self.assertIsNone(game.disambiguation)
+
+        game.disambiguation = {
+            "verb": "look",
+            "full_args": ["schlüssel"],
+            "ambiguous_words": ["schlüssel"],
+            "candidates": [cfg["objects"]["key"], cfg["objects"]["gold_key"]],
+        }
+        reordered = ActionDispatcher._handle_disambiguation(
+            game, "disambiguate", ["schlüssel gold"]
+        )
+        self.assertIsNotNone(reordered)
+        assert reordered is not None
+        self.assertEqual(reordered[1], ["Goldener", "Schlüssel"])
+        self.assertIsNone(game.disambiguation)
+
+        # 'schaue um' / 'schaue umher' / 'schaue dich um' perform room look and never match 'Petroleumlampe'
+        game.objects["oil_lamp"] = {
+            "id": "oil_lamp",
+            "name": "Petroleumlampe",
+            "aliases": ["petroleumlampe", "umschlag"],
+            "location": "r1",
+            "type": "fixture",
+            "desc": "Eine Lampe.",
+        }
+        from engine.handlers.exploration import ExplorationHandler
+        from engine.resolver import ResolutionError, Resolver
+
+        for phrase_args in (["um"], ["umher"], ["dich", "um"]):
+            game.logs.clear()
+            ExplorationHandler.look(game, phrase_args)
+            self.assertIsNone(game.disambiguation)
+            self.assertTrue(any(game.rooms["r1"]["name"] in e["text"] for e in game.logs))
+        with self.assertRaises(ResolutionError):
+            Resolver.resolve_target(game, ["um"], location_filter=FILTER_ROOM)
+
         # Recursive container contents & held items in LLM grounding
         ctx = build_world_context(game, game.npcs[0])
         self.assertIn("Münze", ctx)

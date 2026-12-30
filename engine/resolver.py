@@ -188,8 +188,10 @@ class Resolver:
                 or search_query in cand_aliases
             ):
                 if cand not in exact_matches: exact_matches.append(cand)
-            # Sekundär: Substring Match (nur wenn wir noch keine exakten Matches haben oder sammeln wollen)
-            elif search_query in cand_name or any(search_query in a for a in cand_aliases):
+            # Sekundär: Substring Match (erst ab 3 Zeichen, damit Partikeln wie 'um' nicht falsch matchen)
+            elif len(search_query) >= 3 and (
+                search_query in cand_name or any(search_query in a for a in cand_aliases)
+            ):
                 if cand not in substring_matches: substring_matches.append(cand)
         
         matches = exact_matches or substring_matches

@@ -255,7 +255,7 @@ class ActionDispatcher:
             game.disambiguation = None
             return None
 
-        # Falls der Spieler das Verb wiederholt (z. B. "zeige Brief an Jérôme"), Verb-Präfix entfernen
+        # Falls der Spieler das Verb wiederholt (z. B. "schaue Petroleumlampe"), Verb-Präfix entfernen
         original_verb = state['verb']
         original_handler = ActionDispatcher.COMMAND_MAP.get(original_verb)
         verb_aliases: set[str] = {original_verb.lower()}
@@ -267,34 +267,84 @@ class ActionDispatcher:
         for syn in vocab_verbs.get(original_verb, []):
             if isinstance(syn, str) and syn.strip():
                 verb_aliases.add(syn.strip().lower())
-        filter_parts = filter_text.split()
-        if len(filter_parts) >= 2 and filter_parts[0] in verb_aliases:
-            filter_text = " ".join(filter_parts[1:]).strip()
 
-        # Filtern der Kandidaten (exakte Treffer haben Vorrang vor Substrings; akzent-unempfindlich)
-        norm_filter = Resolver.normalize_term(filter_text)
-        exact_matches = []
-        substring_matches = []
-        for cand in candidates:
-            c_name = cand['name'].lower()
-            c_aliases = [a.lower() for a in cand.get('aliases', [])]
-            norm_name = Resolver.normalize_term(cand['name'])
-            norm_aliases = [Resolver.normalize_term(a) for a in cand.get('aliases', [])]
-            if (
-                filter_text == c_name
-                or filter_text in c_aliases
-                or (norm_filter and (norm_filter == norm_name or norm_filter in norm_aliases))
-            ):
-                exact_matches.append(cand)
-            elif (
-                (filter_text and (filter_text in c_name or any(filter_text in a for a in c_aliases)))
-                or (
-                    norm_filter
-                    and (norm_filter in norm_name or any(norm_filter in a for a in norm_aliases))
-                )
-            ):
-                substring_matches.append(cand)
-        matches = exact_matches or substring_matches
+        from engine.parser.spacy_parser import SpacyParser
+
+        for lemma_key, mapped_cmd in SpacyParser.VERB_MAP.items():
+            if mapped_cmd == original_verb:
+                lk = lemma_key.lower()
+                verb_aliases.add(lk)
+                if lk.endswith("en") and len(lk) > 3:
+                    stem = lk[:-2]
+                    verb_aliases.add(stem)
+                    verb_aliases.add(stem + "e")
+                elif lk.endswith("n") and len(lk) > 2:
+                    verb_aliases.add(lk[:-1])
+
+        filter_parts = filter_text.split()
+        if len(filter_parts) >= 2:
+            first_word = filter_parts[0]
+            strip_first = first_word in verb_aliases
+            if not strip_first and SpacyParser._NLP_CACHE:
+                cached_nlp = next(iter(SpacyParser._NLP_CACHE.values()))
+                doc = cached_nlp(first_word)
+                if doc:
+                    lemma = SpacyParser._safe_lemma(doc[0])
+                    if SpacyParser.VERB_MAP.get(lemma) == original_verb:
+                        strip_first = True
+            if strip_first:
+                filter_text = " ".join(filter_parts[1:]).strip()
+
+        # Filtern der Kandidaten (1-basierte Nummernauswahl, sonst exakte Treffer vor Substrings/Tokens)
+        if filter_text.isdigit():
+            choice_idx = int(filter_text)
+            matches = [candidates[choice_idx - 1]] if 1 <= choice_idx <= len(candidates) else []
+        else:
+            cleaned_tokens = Resolver.clean_args(filter_text.split())
+            cleaned_filter = " ".join(cleaned_tokens).strip().lower()
+            query_variants = [q for q in (filter_text, cleaned_filter) if q]
+            norm_variants = [Resolver.normalize_term(q) for q in query_variants]
+            norm_variants = [nv for nv in norm_variants if nv]
+
+            exact_matches = []
+            substring_matches = []
+            for cand in candidates:
+                c_name = cand['name'].lower()
+                c_aliases = [a.lower() for a in cand.get('aliases', [])]
+                norm_name = Resolver.normalize_term(cand['name'])
+                norm_aliases = [Resolver.normalize_term(a) for a in cand.get('aliases', [])]
+                if any(
+                    q == c_name or q in c_aliases for q in query_variants
+                ) or any(
+                    nv == norm_name or nv in norm_aliases for nv in norm_variants
+                ):
+                    exact_matches.append(cand)
+                elif any(
+                    len(q) >= 3 and (q in c_name or any(q in a for a in c_aliases))
+                    for q in query_variants
+                ) or any(
+                    len(nv) >= 3 and (nv in norm_name or any(nv in a for a in norm_aliases))
+                    for nv in norm_variants
+                ):
+                    substring_matches.append(cand)
+
+            matches = exact_matches or substring_matches
+            if not matches and len(cleaned_tokens) >= 2:
+                norm_tokens = [
+                    Resolver.normalize_term(t)
+                    for t in cleaned_tokens
+                    if len(Resolver.normalize_term(t)) >= 2
+                ]
+                if len(norm_tokens) >= 2:
+                    token_matches = []
+                    for cand in candidates:
+                        haystack = " ".join(
+                            [Resolver.normalize_term(cand['name'])]
+                            + [Resolver.normalize_term(a) for a in cand.get('aliases', [])]
+                        )
+                        if all(tok in haystack for tok in norm_tokens):
+                            token_matches.append(cand)
+                    matches = token_matches
         
         if len(matches) == 1:
             target = matches[0]

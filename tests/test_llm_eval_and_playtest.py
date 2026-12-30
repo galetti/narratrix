@@ -186,11 +186,13 @@ class TestLLMEvalAndPlaytest(unittest.TestCase):
 
     def test_auto_player_prompt_rules_and_generous_progress_tracking(self) -> None:
         runner = BlindPlaytestRunner(
-            MAUPITI_EP1_CHAPTER, parser_mode="rule", llm_enabled=False
+            MAUPITI_EP1_CHAPTER,
+            parser_mode="rule",
+            llm_enabled=False,
+            dialogue_mode="hybrid",
         )
         try:
             runner.game.add_knowledge("secret_internal_flag_only")
-            runner.game.add_knowledge("ep1_maguy_briefed")
             runner.step("gehe osten")
             runner.step("gehe norden")
             runner.step("gehe norden")
@@ -199,6 +201,10 @@ class TestLLMEvalAndPlaytest(unittest.TestCase):
             maguy["location"] = "saloon"
             runner.step("rede mit maguy")
 
+            view_with_opts = runner.get_blind_player_view()
+            self.assertTrue(view_with_opts["dialogue_options"])
+            runner.game.add_knowledge("ep1_maguy_briefed")
+
             view = runner.get_blind_player_view()
             self.assertNotIn("knowledge", view)
             self.assertTrue(view["dialogue_active"])
@@ -206,7 +212,7 @@ class TestLLMEvalAndPlaytest(unittest.TestCase):
             self.assertTrue(any("Maguy" in note for note in view["notes"]))
 
             sys_p, user_p = _build_player_prompts(
-                view,
+                view_with_opts,
                 [("rede mit maguy", ["Maguy: Guten Tag."])],
                 dialogue_turns=4,
                 last_repeated=True,
@@ -216,6 +222,7 @@ class TestLLMEvalAndPlaytest(unittest.TestCase):
             self.assertIn("DISAMBIGUATION MODE", sys_p)
             self.assertIn("HIDDEN MODE", sys_p)
             self.assertIn("turns_in_dialogue: 4", user_p)
+            self.assertIn("Dialogue options: [1]", user_p)
             self.assertIn("DIFFERENT valid command", user_p)
             self.assertNotIn("secret_internal_flag_only", sys_p + user_p)
             self.assertNotIn("ep1_maguy_briefed", sys_p + user_p)
@@ -230,12 +237,23 @@ class TestLLMEvalAndPlaytest(unittest.TestCase):
             r_open = runner.step("öffne wandschrank")
             self.assertTrue(r_open["progressed"])
 
-            # Generous limits (stuck_window=0, repeat_limit=0) avoid early abort
-            with patch.object(LLMBridge, "call", return_value="schaue"):
+            # Generous limits (stuck_window=0, repeat_limit=0) avoid early abort and forward timeout
+            seen_timeouts: list[Any] = []
+
+            def fake_timeout_llm(sys_prompt: str, user_prompt: str, **kwargs: Any) -> str:
+                seen_timeouts.append(kwargs.get("timeout"))
+                return "schaue"
+
+            with patch.object(LLMBridge, "call", side_effect=fake_timeout_llm):
                 summary = run_auto_player(
-                    runner, max_turns=6, stuck_window=0, repeat_limit=0
+                    runner,
+                    max_turns=6,
+                    stuck_window=0,
+                    repeat_limit=0,
+                    player_timeout=95.0,
                 )
             self.assertEqual(summary["turns"], 6)
+            self.assertEqual(seen_timeouts, [95.0] * 6)
             self.assertFalse(summary["stuck"])
             self.assertIn("elapsed_seconds", summary)
             self.assertIn("final_quests", summary)

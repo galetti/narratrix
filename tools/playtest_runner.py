@@ -26,7 +26,7 @@ from engine.ui.config import load_system_config
 
 _COMMAND_SPLIT_RE = re.compile(r"[;\n]+")
 _CMD_WS_RE = re.compile(r"\s+")
-_MAX_PROMPT_HISTORY: int = 16
+_MAX_PROMPT_HISTORY: int = 8
 
 
 def _normalize_cmd(text: str) -> str:
@@ -59,6 +59,7 @@ class BlindPlaytestRunner:
         llm_enabled: bool | None = None,
         llm_model: str | None = None,
         llm_url: str | None = None,
+        dialogue_mode: str | None = None,
         transcript_path: Path | None = None,
     ) -> None:
         self.sys_config: dict[str, dict[str, Any]] = load_system_config()
@@ -66,6 +67,9 @@ class BlindPlaytestRunner:
         self.llm_enabled_override: bool | None = llm_enabled
         self.llm_model_override: str | None = llm_model
         self.llm_url_override: str | None = llm_url
+        self.dialogue_mode_override: str | None = (
+            str(dialogue_mode).strip().lower() if dialogue_mode else None
+        )
         self.transcript_path: Path | None = transcript_path
         self._transcript_file: TextIO | None = None
         if self.transcript_path is not None:
@@ -116,6 +120,8 @@ class BlindPlaytestRunner:
             if self.llm_enabled_override is not None
             else bool(sys_sec.get("llm_enabled", False))
         )
+        if self.dialogue_mode_override in {"freeform", "hybrid", "menu"}:
+            cfg.setdefault("settings", {})["dialogue_mode"] = self.dialogue_mode_override
         cfg["language"] = str(game_sec.get("language", cfg.get("language", "de")))
         cfg["show_knowledge_notifications"] = bool(
             sys_sec.get(
@@ -166,8 +172,20 @@ class BlindPlaytestRunner:
                         else str(npc.get(ATTR_NAME, ""))
                     )
             partner_name: str | None = None
+            dialogue_options: list[str] = []
             if self.game.dialogue_active and self.game.dialogue_partner:
                 partner_name = str(self.game.dialogue_partner.get(ATTR_NAME, ""))
+                if hasattr(self.game, "dialogue_system"):
+                    visible_topics, _ = self.game.dialogue_system.get_visible_topics(
+                        self.game.dialogue_partner
+                    )
+                    for idx, (topic_key, entry) in enumerate(visible_topics, start=1):
+                        label = (
+                            str(entry.get("label", topic_key))
+                            if isinstance(entry, dict)
+                            else topic_key.capitalize()
+                        )
+                        dialogue_options.append(f"[{idx}] {label}")
 
             if recent_logs is None:
                 logs_src = list(self.game.logs[-6:])
@@ -216,6 +234,7 @@ class BlindPlaytestRunner:
                 "weather": str(self.game.weather),
                 "dialogue_active": bool(self.game.dialogue_active),
                 "dialogue_partner": partner_name,
+                "dialogue_options": dialogue_options,
                 "disambiguation_active": bool(self.game.disambiguation),
                 "disambiguation_options": disambiguation_options,
                 "hidden_in": hidden_in_name,
@@ -407,8 +426,8 @@ def _build_player_prompts(
         "GAMEPLAY RULES BY MODE:\n"
         "1. DIALOGUE MODE (when 'Dialogue active: True'):\n"
         "   - Movement/world commands ('gehe', 'norden', 'schaue', 'nimm', 'öffne') DO NOT WORK in dialogue.\n"
-        "   - Ask a short, focused German question about the mystery/clues, use 'zeige <gegenstand>', "
-        "'notizen', OR end the conversation.\n"
+        "   - If numbered 'Dialogue options' are shown, you can reply with the option number ('1', '2', ...), "
+        "ask a short German question, use 'zeige <gegenstand>', 'notizen', OR end the conversation.\n"
         "   - HOW TO EXIT DIALOGUE: Type exactly 'tschüss' (or 'bye') to leave the conversation and explore again!\n"
         "   - Never stay stuck in dialogue: after 2-4 questions or if an NPC repeats themselves, output 'tschüss'.\n"
         "2. DISAMBIGUATION MODE (when 'Disambiguation active: True'):\n"
@@ -424,18 +443,20 @@ def _build_player_prompts(
         "   - Investigation & stealth: 'rede mit <person>', 'spähe durch <fenster>', 'lausche', "
         "'lausche an <tür> mit <glas>', 'verstecke unter <objekt>', 'warte <minuten>', "
         "'warte bis HH:MM', 'inventar', 'notizen'.\n"
+        "   - Closed doors: If movement says 'versperrt durch: <tür>', open it first with 'öffne <tür>'.\n"
         "   - Tip: In private rooms, close containers/doors ('schließe <objekt>') before the owner returns."
     )
     hist_lines: list[str] = []
     for cmd, resps in history[-_MAX_PROMPT_HISTORY:]:
         summary = " | ".join(r.strip() for r in resps[:3] if r.strip())
-        hist_lines.append(f"> {cmd}\n{summary[:240]}")
+        hist_lines.append(f"> {cmd}\n{summary[:160]}")
 
     recent_text = "\n".join(
         f"[{entry['type']}] {entry['text']}" for entry in blind_view.get("recent_logs", [])
     )
     inv_items = blind_view.get("inventory_items") or []
     notes = blind_view.get("notes") or []
+    dialogue_opts = blind_view.get("dialogue_options") or []
     disambig_opts = blind_view.get("disambiguation_options") or []
     coaching_hints: list[str] = []
     if blind_view.get("dialogue_active") and dialogue_turns >= 4:
@@ -456,6 +477,7 @@ def _build_player_prompts(
         f"Known notes (latest): {' | '.join(notes[-8:]) or 'none'}\n"
         f"Dialogue active: {blind_view.get('dialogue_active')} "
         f"(partner: {blind_view.get('dialogue_partner') or 'none'}, turns_in_dialogue: {dialogue_turns})\n"
+        f"Dialogue options: {', '.join(dialogue_opts) or 'none'}\n"
         f"Disambiguation active: {blind_view.get('disambiguation_active')} "
         f"(options: {', '.join(f'{i}:{o}' for i, o in enumerate(disambig_opts, 1)) or 'none'})\n"
         f"Hidden in: {blind_view.get('hidden_in') or 'none'}\n\n"
@@ -501,6 +523,7 @@ def run_auto_player(
     player_url: str | None = None,
     player_model: str | None = None,
     player_api_key: str | None = None,
+    player_timeout: float = 120.0,
     live: bool = False,
 ) -> dict[str, Any]:
     """Run an autonomous LLM player over ``BlindPlaytestRunner`` with stuck detection."""
@@ -549,6 +572,7 @@ def run_auto_player(
                 api_key=player_api_key or runner.game.config.get("llm_api_key"),
                 temperature=0.3,
                 max_tokens=64,
+                timeout=player_timeout,
             )
             cmd = _extract_player_command(raw_cmd)
             if cmd:
@@ -670,6 +694,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--no-llm", dest="llm_enabled", action="store_false")
     parser.add_argument("--llm-model", help="Modell-Override für NPC-Dialoge")
     parser.add_argument("--llm-url", help="URL-Override für NPC-Dialoge")
+    parser.add_argument(
+        "--dialogue-mode",
+        choices=["freeform", "hybrid", "menu"],
+        default=None,
+        help="Optionaler Dialogmodus-Override (z. B. hybrid für --no-llm Läufe)",
+    )
     parser.add_argument("--commands", help="Semikolon-getrennte Befehlsfolge")
     parser.add_argument("--script", help="Pfad zu Textdatei mit Befehlen (eine Zeile pro Zug)")
     parser.add_argument("--transcript", help="Optionaler JSONL-Ausgabepfad pro Zug")
@@ -679,6 +709,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--repeat-limit", type=int, default=4, help="Wiederholungslimit für Stuck-Abbruch (<=0 deaktiviert)")
     parser.add_argument("--player-model", help="Optionales LLM-Modell für --auto-player")
     parser.add_argument("--player-url", help="Optionale LLM-URL für --auto-player")
+    parser.add_argument(
+        "--player-timeout",
+        type=float,
+        default=120.0,
+        help="Read-Timeout (Sekunden) pro Auto-Player-LLM-Aufruf (Default: 120.0)",
+    )
     parser.add_argument(
         "--live",
         action="store_true",
@@ -698,6 +734,7 @@ def main(argv: list[str] | None = None) -> int:
         llm_enabled=args.llm_enabled,
         llm_model=args.llm_model,
         llm_url=args.llm_url,
+        dialogue_mode=args.dialogue_mode,
         transcript_path=transcript_path,
     )
     try:
@@ -709,6 +746,7 @@ def main(argv: list[str] | None = None) -> int:
                 repeat_limit=args.repeat_limit,
                 player_url=args.player_url,
                 player_model=args.player_model,
+                player_timeout=args.player_timeout,
                 live=bool(args.live),
             )
         else:

@@ -36,6 +36,11 @@ if TYPE_CHECKING:
     from engine.game_state import GameState
 
 
+_LOOK_AROUND_WORDS: frozenset[str] = frozenset(
+    {"um", "umher", "herum", "around", "hier", "dich", "mich", "sich"}
+)
+
+
 class ExplorationHandler:
     
     @staticmethod
@@ -106,6 +111,9 @@ class ExplorationHandler:
         if not room:
             game.log('error', Texts.LOOK_ROOM_NOT_FOUND)
             return
+
+        if args and all(w.lower() in _LOOK_AROUND_WORDS for w in args):
+            args = []
 
         if not args:
             # Raum-Name und Beschreibung

@@ -132,6 +132,18 @@ class LLMBridge:
         return deduped
 
     @classmethod
+    def _resolve_timeout(cls, timeout: float | None) -> float:
+        if timeout is not None:
+            return max(1.0, float(timeout))
+        env_raw = os.getenv("NARRATRIX_LLM_TIMEOUT", "").strip()
+        if env_raw:
+            try:
+                return max(1.0, float(env_raw))
+            except ValueError:
+                pass
+        return cls.TIMEOUT
+
+    @classmethod
     def _post_completion(
         cls,
         provider: LLMProviderSpec,
@@ -140,6 +152,7 @@ class LLMBridge:
         temperature: float = 0.7,
         max_tokens: int = 1024,
         reasoning_effort: str | None = None,
+        timeout: float | None = None,
     ) -> str | None:
         if requests is None:
             return None
@@ -165,12 +178,13 @@ class LLMBridge:
             supports_reasoning_param = cooldown_key not in cls._no_reasoning_param_keys
         if resolved_effort and supports_reasoning_param:
             payload["reasoning_effort"] = resolved_effort
+        resolved_timeout = cls._resolve_timeout(timeout)
         try:
             response = requests.post(
                 url,
                 headers=headers,
                 json=payload,
-                timeout=(cls.CONNECT_TIMEOUT, cls.TIMEOUT),
+                timeout=(cls.CONNECT_TIMEOUT, resolved_timeout),
             )
             if (
                 getattr(response, "status_code", 200) in (400, 422)
@@ -184,7 +198,7 @@ class LLMBridge:
                     url,
                     headers=headers,
                     json=retry_payload,
-                    timeout=(cls.CONNECT_TIMEOUT, cls.TIMEOUT),
+                    timeout=(cls.CONNECT_TIMEOUT, resolved_timeout),
                 )
             response.raise_for_status()
             data = response.json()
@@ -238,6 +252,7 @@ class LLMBridge:
         temperature: float | None = None,
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
+        timeout: float | None = None,
     ) -> str | None:
         if requests is None:
             return None
@@ -284,6 +299,7 @@ class LLMBridge:
                 temperature=resolved_temp,
                 max_tokens=resolved_max_tokens,
                 reasoning_effort=reasoning_effort,
+                timeout=timeout,
             )
             if not raw:
                 continue
