@@ -112,17 +112,17 @@ class AISystem:
             self._handle_movement(npc, minutes)
             self._check_owner_tampering(npc)
             if self._finalize_or_hold_active_order(npc):
-                continue
-            if self._apply_active_override(npc):
-                continue
-            if self._apply_mandatory_schedule(npc):
-                continue
-
-            behavior_id = npc.get('behavior_id', 'idle')
-            tree = self.trees.get(behavior_id)
-            
-            if tree:
-                tree.execute(npc, self)
+                pass
+            elif self._apply_active_override(npc):
+                pass
+            elif self._apply_mandatory_schedule(npc):
+                pass
+            else:
+                behavior_id = npc.get('behavior_id', 'idle')
+                tree = self.trees.get(behavior_id)
+                if tree:
+                    tree.execute(npc, self)
+            self._warn_imminent_approach(npc)
 
     def _resolve_object_room_chain(
         self, obj: dict[str, Any]
@@ -627,9 +627,101 @@ class AISystem:
             return True
         return False
 
+    @staticmethod
+    def _find_closed_unlocked_blocker(
+        game: GameState,
+        old_room_id: str,
+        chosen_dir: str | None,
+        portal_obj: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        """Liefert eine geschlossene, unverschlossene Tür/Luke auf der Kante (falls vorhanden)."""
+        if portal_obj is not None:
+            if (
+                portal_obj.get("openable", False)
+                and not portal_obj.get("is_open", True)
+                and not portal_obj.get("is_locked", False)
+            ):
+                return portal_obj
+            return None
+        if chosen_dir:
+            for door in get_exit_doors(game, old_room_id, chosen_dir):
+                if not door.get("is_open", True) and not door.get("is_locked", False):
+                    return door
+        return None
+
+    def _warn_imminent_approach(self, npc: NPCData) -> None:
+        """Warnt den Spieler über Schritte oder Sichtkontakt, wenn ein NPC seinen Raum ansteuert."""
+        player_loc = self.game.location
+        adj_room = npc.get("location")
+        path = npc.get("path")
+        active_order = npc.get("active_order")
+        if (
+            npc.get("remote_comms", False)
+            or not isinstance(adj_room, str)
+            or adj_room not in self.game.rooms
+            or adj_room == player_loc
+            or not isinstance(path, list)
+            or not path
+            or player_loc not in path[:3]
+            or npc.get("_door_prewarn_id")
+            or (
+                isinstance(active_order, dict)
+                and active_order.get("type") in {"follow", "move", "goto"}
+            )
+        ):
+            if not npc.get("_door_prewarn_id"):
+                npc.pop("_approach_warn_sig", None)  # type: ignore[misc]
+            return
+
+        # Vorschlag B: Sichtkontakt durch ein clear_sight-Portal (auch 2-3 Schritte entfernt)
+        if not self.game.hidden_in and not self.game.is_room_dark(adj_room):
+            for conn in self.game.connections.get_connections_from(player_loc):
+                if (
+                    conn.kind == "portal"
+                    and conn.clear_sight
+                    and conn.target_room == adj_room
+                    and conn.portal_obj is not None
+                ):
+                    sig = ("sight", adj_room, player_loc)
+                    if npc.get("_approach_warn_sig") != sig:
+                        npc["_approach_warn_sig"] = sig  # type: ignore[typeddict-unknown-key]
+                        self.game.log(
+                            "event",
+                            Texts.NPC_APPROACH_PORTAL_SIGHT.format(
+                                portal=conn.portal_obj[ATTR_NAME],
+                                npc=self.get_display_name(npc),
+                            ),
+                        )
+                    return
+
+        # Vorschlag A: Hörbare Schritte aus dem direkt angrenzenden Raum (1 Schritt vor Eintritt)
+        if path[0] != player_loc:
+            prev_sig = npc.get("_approach_warn_sig")
+            if isinstance(prev_sig, tuple) and len(prev_sig) >= 2 and prev_sig[1] != adj_room:
+                npc.pop("_approach_warn_sig", None)  # type: ignore[misc]
+            return
+
+        vol, direction = self.game.acoustics.get_audibility_info(
+            adj_room, player_loc, use_player_tools=False
+        )
+        if vol >= 0.15:
+            sig = ("sound", adj_room, player_loc)
+            if npc.get("_approach_warn_sig") != sig:
+                npc["_approach_warn_sig"] = sig  # type: ignore[typeddict-unknown-key]
+                if direction:
+                    dir_txt = direction[0].upper() + direction[1:]
+                    self.game.log(
+                        "event",
+                        Texts.NPC_APPROACH_FOOTSTEPS_DIR.format(direction=dir_txt),
+                    )
+                else:
+                    self.game.log("event", Texts.NPC_APPROACH_FOOTSTEPS_GENERIC)
+
     def _handle_movement(self, npc: NPCData, minutes: int) -> None:
         path = npc.get('path')
-        if not path: return
+        if not path:
+            npc.pop("_door_prewarn_id", None)  # type: ignore[misc]
+            return
 
         can_open = bool(npc.get('can_open_doors', False))
         speed = npc.get('speed', 1.0)
@@ -643,6 +735,7 @@ class AISystem:
                 npc['path'] = []
                 npc['target_location'] = None
                 npc['move_acc'] = 0.0
+                npc.pop("_door_prewarn_id", None)  # type: ignore[misc]
                 return
             matching_edges = [
                 edge
@@ -657,9 +750,31 @@ class AISystem:
                 npc['path'] = []
                 npc['target_location'] = None
                 npc['move_acc'] = 0.0
+                npc.pop("_door_prewarn_id", None)  # type: ignore[misc]
                 return
+
+            _, chosen_dir, portal_obj = matching_edges[0]
+            blocker = (
+                self._find_closed_unlocked_blocker(self.game, old_room_id, chosen_dir, portal_obj)
+                if can_open
+                else None
+            )
+            if blocker is not None and next_room_id == self.game.location:
+                blocker_id = str(blocker.get(ATTR_ID) or blocker.get(ATTR_NAME, ""))
+                if npc.get("_door_prewarn_id") != blocker_id:
+                    npc["_door_prewarn_id"] = blocker_id  # type: ignore[typeddict-unknown-key]
+                    path.insert(0, next_room_id)
+                    npc["move_acc"] = max(0.0, current_acc - 1.0)
+                    self.game.log(
+                        "event",
+                        Texts.NPC_DOOR_HANDLE_WARNING.format(door=blocker[ATTR_NAME]),
+                    )
+                    return
+                npc.pop("_door_prewarn_id", None)  # type: ignore[misc]
+            else:
+                npc.pop("_door_prewarn_id", None)  # type: ignore[misc]
+
             if can_open:
-                _, chosen_dir, portal_obj = matching_edges[0]
                 if portal_obj is not None:
                     if (
                         portal_obj.get('openable', False)
@@ -691,13 +806,13 @@ class AISystem:
                                         npc=self.get_display_name(npc), door=door[ATTR_NAME]
                                     ),
                                 )
-            _, chosen_dir, portal_obj = matching_edges[0]
             if portal_obj is not None:
                 portal_conn = self.game.connections.build_portal_connection(old_room_id, portal_obj)
                 if not portal_conn or not portal_conn.passable:
                     npc['path'] = []
                     npc['target_location'] = None
                     npc['move_acc'] = 0.0
+                    npc.pop("_door_prewarn_id", None)  # type: ignore[misc]
                     return
             elif chosen_dir and not self.game.pathfinder._is_exit_passable(
                 old_room_id, chosen_dir, can_open_unlocked=False
@@ -705,6 +820,7 @@ class AISystem:
                 npc['path'] = []
                 npc['target_location'] = None
                 npc['move_acc'] = 0.0
+                npc.pop("_door_prewarn_id", None)  # type: ignore[misc]
                 return
             
             npc['location'] = next_room_id

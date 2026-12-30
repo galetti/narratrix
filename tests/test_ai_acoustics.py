@@ -1095,6 +1095,169 @@ class NPCOrderSystemTests(unittest.TestCase):
         self.assertIsNone(rusty.get("active_order"))
         self.assertFalse(any("Schritt und Tritt" in e["text"] for e in game.logs))
 
+    def test_npc_door_prewarning_footsteps_portal_sight_and_save_hygiene(self) -> None:
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "StealthWarn", "start_room": "study"},
+                "rooms": {
+                    "study": {
+                        "id": "study",
+                        "name": "Arbeitszimmer",
+                        "desc": "Ein Zimmer mit {study_door} und {study_window}.",
+                        "exits": {"south": "hall"},
+                        "acoustics": {"hall": 0.4},
+                    },
+                    "hall": {
+                        "id": "hall",
+                        "name": "Flur",
+                        "desc": "Ein Flur.",
+                        "exits": {"north": "study", "east": "garden", "west": "bunker"},
+                        "acoustics": {"study": 0.4, "bunker": 0.0},
+                    },
+                    "garden": {
+                        "id": "garden",
+                        "name": "Garten",
+                        "desc": "Ein heller Garten.",
+                        "exits": {"west": "hall"},
+                        "outdoor": True,
+                    },
+                    "bunker": {
+                        "id": "bunker",
+                        "name": "Schallbunker",
+                        "desc": "Isoliert.",
+                        "exits": {"east": "hall"},
+                        "acoustics": {"hall": 0.0},
+                    },
+                },
+                "objects": {
+                    "study_door": {
+                        "id": "study_door",
+                        "name": "Zimmertür",
+                        "location": "study",
+                        "linked_exit": "south",
+                        "type": "fixture",
+                        "is_open": False,
+                        "is_locked": False,
+                        "desc": "Tür.",
+                    },
+                    "study_window": {
+                        "id": "study_window",
+                        "name": "Gartenfenster",
+                        "location": "study",
+                        "connects_to": "garden",
+                        "two_way": True,
+                        "type": "fixture",
+                        "transparent": True,
+                        "sight": "clear",
+                        "passable": False,
+                        "desc": "Klares Fenster.",
+                    },
+                    "study_bed": {
+                        "id": "study_bed",
+                        "name": "Bett",
+                        "location": "study",
+                        "type": "fixture",
+                        "hiding_spot": True,
+                        "desc": "Bett.",
+                    },
+                },
+                "npcs": [
+                    {
+                        "id": "guard",
+                        "name": "Wächter",
+                        "location": "hall",
+                        "behavior_id": "idle",
+                        "can_open_doors": True,
+                        "overrides": [
+                            {
+                                "id": "masked",
+                                "condition": {"type": "knowledge", "value": "mask_guard"},
+                                "target": "study",
+                                "concealed_name": "Eine schattenhafte Gestalt",
+                                "priority": 10,
+                            }
+                        ],
+                        "dialogue": {"default": {"greeting": "Hm.", "default": "Hm."}},
+                    }
+                ],
+                "narrative_matrix": [],
+                "events": [],
+                "combinations": [],
+                "quests": {},
+            }
+        )
+        g = GameState(cfg, silent=False)
+        guard = g.npcs[0]
+
+        # 1. 1-tick door-handle pre-warning when NPC enters player's room through closed unlocked door
+        g.ai.move_npc("guard", "study")
+        g.logs.clear()
+        g.tick(1)
+        self.assertEqual(guard["location"], "hall")
+        self.assertFalse(g.objects["study_door"]["is_open"])
+        self.assertEqual(guard.get("_door_prewarn_id"), "study_door")
+        self.assertTrue(any("Klinke gedrückt" in e["text"] for e in g.logs))
+        # Ephemeral prewarn keys are stripped from savegames
+        saved = g.serialize_state()
+        saved_guard = saved["npcs"][0]
+        self.assertNotIn("_door_prewarn_id", saved_guard)
+        self.assertNotIn("_approach_warn_sig", saved_guard)
+
+        # Next tick: door opens and guard enters
+        g.logs.clear()
+        g.tick(1)
+        self.assertTrue(g.objects["study_door"]["is_open"])
+        self.assertEqual(guard["location"], "study")
+        self.assertIsNone(guard.get("_door_prewarn_id"))
+
+        # 2. Non-player destination rooms are NOT delayed by door pre-warning
+        g.location = "bunker"
+        g.objects["study_door"]["is_open"] = False
+        guard["location"] = "hall"
+        g.ai.move_npc("guard", "study")
+        g.tick(1)
+        self.assertTrue(g.objects["study_door"]["is_open"])
+        self.assertEqual(guard["location"], "study")
+
+        # 3. Proposal A: Footsteps when open door / adjacent audible room (path[0] == player_loc)
+        g.location = "study"
+        g.objects["study_door"]["is_open"] = True
+        guard["location"] = "garden"
+        g.hidden_in = "study_bed"  # hidden so sight doesn't suppress footsteps
+        g.ai.move_npc("guard", "study")  # path: ["hall", "study"]
+        g.logs.clear()
+        g.tick(1)  # guard steps garden -> hall (now path == ["study"])
+        self.assertEqual(guard["location"], "hall")
+        self.assertTrue(any("näherkommende Schritte" in e["text"] for e in g.logs))
+        # No footsteps when soundproofed
+        g.hidden_in = None
+        g.location = "bunker"
+        guard["location"] = "garden"
+        g.ai.move_npc("guard", "bunker")
+        g.logs.clear()
+        g.tick(1)  # garden -> hall
+        self.assertEqual(guard["location"], "hall")
+        self.assertFalse(any("näherkommende Schritte" in e["text"] for e in g.logs))
+
+        # 4. Proposal B: Sight through clear_sight portal respects concealed_name & darkness
+        g.location = "study"
+        g.add_knowledge("mask_guard")
+        guard["location"] = "garden"
+        guard["path"] = ["hall", "study"]
+        guard["target_location"] = "study"
+        guard.pop("_approach_warn_sig", None)
+        g.logs.clear()
+        g.ai._warn_imminent_approach(guard)
+        self.assertTrue(
+            any("Durch Gartenfenster siehst du, wie sich Eine schattenhafte Gestalt nähert." in e["text"] for e in g.logs)
+        )
+        # Suppressed when adjacent room is dark
+        g.rooms["garden"]["dark"] = True
+        guard.pop("_approach_warn_sig", None)
+        g.logs.clear()
+        g.ai._warn_imminent_approach(guard)
+        self.assertFalse(any("Gartenfenster" in e["text"] for e in g.logs))
+
 
 if __name__ == "__main__":
     unittest.main()

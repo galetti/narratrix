@@ -2527,6 +2527,36 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertIn("tampered_secret_container", rel_secret["tags"])
         self.assertTrue(any("erstarrt beim Anblick von Ölgemälde" in e["text"] for e in g.logs))
 
+    def test_maupiti_closed_door_prewarning_lets_player_hide_secret_container(self) -> None:
+        g = GameState(copy.deepcopy(self.maupiti_ep1), silent=False)
+        p = RuleBasedParser(g)
+        maguy = next(n for n in g.npcs if n["id"] == "maguy")
+        maguy["location"] = "saloon"
+        maguy["stay_until"] = g.time + 20
+
+        # Player enters Maguy's room, closes the door behind them, and opens the secret painting
+        g.location = "maguy_room"
+        g.objects["maguy_door"]["is_open"] = True
+        p.parse("schließe tür")
+        self.assertFalse(g.objects["maguy_door"]["is_open"])
+        p.parse("öffne ölgemälde")
+        p.parse("nimm schlüssel")
+        self.assertEqual(g.objects["lucie_key"]["location"], "inventory")
+
+        # Maguy heads into her room -> 1-tick door-handle pre-warning gives player time to close painting
+        g.ai.move_npc("maguy", "maguy_room")
+        g.logs.clear()
+        g.tick(1)
+        self.assertEqual(maguy["location"], "saloon")
+        self.assertFalse(g.objects["maguy_door"]["is_open"])
+        self.assertTrue(any("Klinke gedrückt" in e["text"] for e in g.logs))
+
+        # Player uses the 1-turn grace period to close the painting -> Maguy enters and notices nothing!
+        p.parse("schließe ölgemälde")
+        self.assertEqual(maguy["location"], "maguy_room")
+        self.assertTrue(g.objects["maguy_door"]["is_open"])
+        self.assertEqual(g.relationships.get("maguy")["suspicion"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

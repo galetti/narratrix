@@ -1764,6 +1764,8 @@ class GameState:
             "_state_managed_keys",
             "_state_base_values",
             "_state_missing_keys",
+            "_door_prewarn_id",
+            "_approach_warn_sig",
         ):
             cleaned.pop(key, None)  # type: ignore[misc]
         return cleaned

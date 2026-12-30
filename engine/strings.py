@@ -413,6 +413,12 @@ class Texts:
     NPC_MOVES_IN_DARK: str = "Im Dunkeln hörst du Schritte in deiner Nähe."
     NPC_SPOTS_THROUGH_PORTAL: str = "{npc} bemerkt dich aus dem angrenzenden Raum ({room})!"
     NPC_OPENS_DOOR: str = "{npc} öffnet {door}."
+    NPC_DOOR_HANDLE_WARNING: str = (
+        "An {door} wird die Klinke gedrückt – gleich tritt jemand ein!"
+    )
+    NPC_APPROACH_FOOTSTEPS_DIR: str = "{direction} hörst du näherkommende Schritte."
+    NPC_APPROACH_FOOTSTEPS_GENERIC: str = "Ganz in der Nähe hörst du näherkommende Schritte."
+    NPC_APPROACH_PORTAL_SIGHT: str = "Durch {portal} siehst du, wie sich {npc} nähert."
     NPC_NODS: str = "{npc} nickt dir zu."
     NPC_NERVOUS: str = "{npc} schaut sich nervös um."
     NPC_SEARCHING: str = "{npc} sieht sich suchend um."

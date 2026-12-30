@@ -315,6 +315,11 @@ Windows, wall holes, peepholes, grates, shutters, and skylights connect rooms wi
 `AISystem.process_all_npcs()` evaluates NPC autonomy in strict priority order:
 `active_order` (player order) → `overrides` (e.g. sector alarm) → `schedule` with `mandatory: True` → Behavior Tree (reactive AI → weighted `schedule` → `waypoints`/`idle`). Once an override or mandatory window ends, the NPC automatically returns to its normal routine.
 
+- **Stealth Approach Pre-Warnings (`AISystem`):** When an NPC approaches the player's current room, the engine emits up to three automatic warning cues so players searching private spaces have fair reaction time:
+  1. **1-Tick Door-Handle Pre-Warning:** If the NPC tries to enter `game.location` through a closed, unlocked door or `openable` portal, entry pauses for 1 tick and logs `NPC_DOOR_HANDLE_WARNING` before opening the door and entering on the next tick (other rooms are not delayed).
+  2. **Audible Footsteps:** When an NPC is 1 step away (`path[0] == game.location`) and `AcousticsSystem` transmission reaches `>= 0.15`, directional footsteps (`NPC_APPROACH_FOOTSTEPS_*`) are logged once.
+  3. **Visual Sight through `clear_sight` Portals:** When a visible NPC (`player` not hidden, adjacent room lit) is within 3 steps (`game.location in path[:3]`) and visible from `game.location` via a `clear_sight` portal, `NPC_APPROACH_PORTAL_SIGHT` is logged (respecting `concealed_name`).
+
 ```python
 "schedule": [
     {
