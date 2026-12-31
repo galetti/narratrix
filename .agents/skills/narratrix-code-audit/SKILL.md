@@ -22,15 +22,20 @@ Run a read-only, 8-step evaluation of Narratrix and optionally persist a dedupli
      `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover -v tests`
    - Module integrity:
      `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all`
+   - LLM eval dry-run:
+     `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.eval_llm_dialogue --dry-run`
+   - Lint & typing baseline:
+     `/home/thorsten/miniconda3/envs/narratrix/bin/ruff check engine --ignore E501`
+     `/home/thorsten/miniconda3/envs/narratrix/bin/mypy engine`
    - AST & workspace check: verify `from __future__ import annotations`, zero `print()` / Python 3.11+ `typing` imports / untyped defs in `engine/`, check non-docstring German strings outside `engine/strings.py` and `engine/systems/llm_grounding.py`, and check `git ls-files` plus untracked `.pyc`/legacy directories.
 
 2. **Execute Layer-by-Layer Read-Only Audits (Steps 2–8)**
-   - **Step 2 (Core & State):** `engine/{constants,schema,strings,story_loader,game_state}.py`
-   - **Step 3 & 4 (Access, Parsers & Handlers):** `engine/{access,resolver,action_dispatcher}.py`, `engine/parser/*.py`, `engine/handlers/*.py`
-   - **Step 5 (Simulation & Analysis):** `engine/systems/{event_manager,effect_processor,quest_manager,crafting,acoustics,pathfinder,ai,object_behavior}.py`, `engine/analysis.py`, `utils/rng.py`
+   - **Step 2 (Core & State):** `engine/{constants,schema,strings,story_loader,archetypes,text_template,narrative_dsl,game_state}.py`
+   - **Step 3 & 4 (Access, Connections, Parsers & Handlers):** `engine/{access,resolver,action_dispatcher}.py`, `engine/systems/connections.py`, `engine/parser/*.py`, `engine/handlers/*.py`
+   - **Step 5 (Simulation & Analysis):** `engine/systems/{event_manager,effect_processor,quest_manager,narrative_tree,relationships,clocks,passive_effects,crafting,acoustics,pathfinder,ai,object_behavior}.py`, `engine/analysis.py`, `utils/rng.py`
    - **Step 6 (LLM & Dialogue):** `engine/llm_bridge.py`, `engine/systems/{llm_grounding,dialogue_system}.py`
-   - **Step 7 (GUI & Tooling):** `main_gui.py`, `engine/theme.py`, `engine/ui/*.py`, `tools/*.py`
-   - **Step 8 (Content & Tests):** `data/config.json`, `data/modules/**`, `tests/*.py`
+   - **Step 7 (GUI, Bridge & Tooling):** `main_gui.py`, `launch.py`, `engine/bridge.py`, `engine/theme.py`, `engine/ui/*.py`, `tools/*.py`, `tools/web_static/*`, `tools/inspector_static/*`
+   - **Step 8 (Content, Docs & Tests):** `data/config.json`, `data/modules/**`, `docs/module_authoring_guide.md`, `tests/*.py`
 
 3. **Verify Critical Findings Directly**
    - Read concrete file/line ranges for every Blocker and High issue before reporting; never cite unverified paths, symbols, or line numbers.

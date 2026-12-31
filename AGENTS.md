@@ -40,6 +40,9 @@ Deine Aufgabe ist es, die modulare Engine, den Parser, das Event-/Acoustic-Syste
   - Linux Tests: `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests`
   - Windows Tests: `& "C:\Users\User\anaconda3\envs\narratrix\python.exe" -m unittest discover tests`
   - Modul-/Schema-/Quest-Graph-Validator: `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all`
+  - Lint & Typprüfung (Baseline `ruff --ignore E501` = 0 Fehler; `mypy`-Backlog `296` `TypedDict`-Invarianzfehler):
+    - `/home/thorsten/miniconda3/envs/narratrix/bin/ruff check engine --ignore E501`
+    - `/home/thorsten/miniconda3/envs/narratrix/bin/mypy engine`
   - Blinder Playtest-Runner (inkl. Episodenwechsel, `--llm`, `--transcript`, optional `--auto-player`): `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.playtest_runner --module <id> --commands "..."`
   - Terminal-Debug-Modus (Whitebox-Playtesting/Diff/Cheats): `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.cli_debug --module <id> --commands "..." --diff` (`--cheats` optional für State-Manipulation)
   - LLM-Dialog- & Router-Benchmark (`--dry-run` oder Live gegen Modell): `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.eval_llm_dialogue --dry-run`
