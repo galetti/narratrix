@@ -3,15 +3,19 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 import mimetypes
 from pathlib import Path
+import queue
+import select
 import socket
 import struct
 import threading
+import time
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 import uuid
@@ -50,11 +54,28 @@ def encode_ws_frame(payload: bytes, opcode: int = 0x1) -> bytes:
     return bytes(header) + payload
 
 
-def _recv_exact(sock: socket.socket, count: int, *, allow_empty_first: bool = False) -> bytes | None:
+def _recv_exact(
+    sock: socket.socket,
+    count: int,
+    *,
+    allow_empty_first: bool = False,
+    stop_event: threading.Event | None = None,
+    timeout_seconds: float = 10.0,
+) -> bytes | None:
     chunks: list[bytes] = []
     remaining = count
+    deadline = time.monotonic() + timeout_seconds
     while remaining > 0:
-        chunk = sock.recv(remaining)
+        if stop_event is not None and stop_event.is_set():
+            return None
+        try:
+            chunk = sock.recv(remaining)
+        except socket.timeout:
+            if stop_event is not None and stop_event.is_set():
+                return None
+            if time.monotonic() >= deadline:
+                raise
+            continue
         if not chunk:
             if allow_empty_first and not chunks:
                 return None
@@ -65,7 +86,11 @@ def _recv_exact(sock: socket.socket, count: int, *, allow_empty_first: bool = Fa
 
 
 def read_ws_frame(
-    sock: socket.socket, *, max_payload: int = MAX_WS_PAYLOAD_BYTES
+    sock: socket.socket,
+    *,
+    max_payload: int = MAX_WS_PAYLOAD_BYTES,
+    stop_event: threading.Event | None = None,
+    on_control: Callable[[int, bytes], bool] | None = None,
 ) -> tuple[int, bytes] | None:
     """Read one RFC 6455 frame (handling fragmented data frames) from a socket."""
     assembled_opcode: int | None = None
@@ -73,7 +98,20 @@ def read_ws_frame(
     total_len = 0
 
     while True:
-        header = _recv_exact(sock, 2, allow_empty_first=True)
+        if stop_event is not None and assembled_opcode is None:
+            while True:
+                if stop_event.is_set():
+                    return None
+                readable, _, _ = select.select([sock], [], [], 0.25)
+                if readable:
+                    break
+
+        header = _recv_exact(
+            sock,
+            2,
+            allow_empty_first=True,
+            stop_event=stop_event,
+        )
         if header is None:
             return None
 
@@ -83,13 +121,16 @@ def read_ws_frame(
         masked = bool(b2 & 0x80)
         length = b2 & 0x7F
 
+        if opcode >= 0x8 and (not fin or length > 125):
+            raise ValueError("Ungültiger WebSocket-Kontrollframe.")
+
         if length == 126:
-            ext = _recv_exact(sock, 2)
+            ext = _recv_exact(sock, 2, stop_event=stop_event)
             if ext is None:
                 return None
             length = struct.unpack("!H", ext)[0]
         elif length == 127:
-            ext = _recv_exact(sock, 8)
+            ext = _recv_exact(sock, 8, stop_event=stop_event)
             if ext is None:
                 return None
             length = struct.unpack("!Q", ext)[0]
@@ -99,12 +140,12 @@ def read_ws_frame(
 
         mask_key = b""
         if masked:
-            mask_raw = _recv_exact(sock, 4)
+            mask_raw = _recv_exact(sock, 4, stop_event=stop_event)
             if mask_raw is None:
                 return None
             mask_key = mask_raw
 
-        payload = _recv_exact(sock, length) if length > 0 else b""
+        payload = _recv_exact(sock, length, stop_event=stop_event) if length > 0 else b""
         if payload is None:
             return None
 
@@ -112,9 +153,16 @@ def read_ws_frame(
             payload = bytes(b ^ mask_key[idx % 4] for idx, b in enumerate(payload))
 
         if opcode >= 0x8:
+            if assembled_opcode is not None and on_control is not None:
+                keep_going = on_control(opcode, payload)
+                if opcode == 0x8 or not keep_going:
+                    return opcode, payload
+                continue
             return opcode, payload
 
         if opcode != 0x0:
+            if assembled_opcode is not None:
+                raise ValueError("Unexpected WebSocket non-continuation data frame.")
             assembled_opcode = opcode
         elif assembled_opcode is None:
             raise ValueError("Unexpected WebSocket continuation frame.")
@@ -126,6 +174,19 @@ def read_ws_frame(
             return (assembled_opcode if assembled_opcode is not None else opcode), b"".join(
                 assembled_chunks
             )
+
+
+def _allowed_web_targets(default_target: str) -> set[str]:
+    allowed: set[str] = {default_target} if default_target else set()
+    for mod_id, cfg in StoryLoader.discover_modules().items():
+        allowed.add(mod_id)
+        start_ch = cfg.get("start_chapter")
+        if isinstance(start_ch, str) and start_ch:
+            allowed.add(start_ch)
+        for ch in cfg.get("chapters") or []:
+            if isinstance(ch, str) and ch:
+                allowed.add(ch)
+    return allowed
 
 
 class NarratrixWebServer(ThreadingHTTPServer):
@@ -178,6 +239,45 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", self.server.cors_origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+    def _is_origin_allowed(self) -> bool:
+        raw_origin = self.headers.get("Origin")
+        if raw_origin is None or not raw_origin.strip():
+            return True
+        origin = raw_origin.strip()
+        if self.server.cors_origin:
+            if self.server.cors_origin == "*" or origin == self.server.cors_origin:
+                return True
+        parsed_origin = urlparse(origin)
+        scheme = parsed_origin.scheme.lower()
+        if scheme not in {"http", "https"} or not parsed_origin.hostname:
+            return False
+        try:
+            origin_port = parsed_origin.port
+        except ValueError:
+            return False
+        if origin_port is None:
+            origin_port = 443 if scheme == "https" else 80
+
+        raw_host = self.headers.get("Host", "").strip()
+        if not raw_host:
+            return False
+        parsed_host = urlparse(f"{scheme}://{raw_host}")
+        if not parsed_host.hostname:
+            return False
+        try:
+            host_port = parsed_host.port
+        except ValueError:
+            return False
+        if host_port is None:
+            host_port = 443 if scheme == "https" else 80
+
+        o_host = parsed_origin.hostname.lower()
+        h_host = parsed_host.hostname.lower()
+        if o_host == h_host and origin_port == host_port:
+            return True
+        loopbacks = {"127.0.0.1", "localhost", "::1"}
+        return o_host in loopbacks and h_host in loopbacks and origin_port == host_port
 
     def _send_bytes(
         self,
@@ -272,6 +372,10 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
         )
 
     def _handle_websocket(self, session_id: str) -> None:
+        if not self._is_origin_allowed():
+            self._send_error_json(HTTPStatus.FORBIDDEN, "Origin nicht erlaubt.")
+            return
+
         session = self.server.manager.get_session(session_id)
         if session is None:
             self._send_error_json(HTTPStatus.NOT_FOUND, "Session nicht gefunden.")
@@ -316,6 +420,64 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
         listener_id = f"ws_{uuid.uuid4().hex}"
         session.subscribe(listener_id, safe_send_json)
 
+        def _handle_control(ctrl_opcode: int, ctrl_payload: bytes) -> bool:
+            if ctrl_opcode == 0x8:
+                safe_send_frame(ctrl_payload[:2], opcode=0x8)
+                return False
+            if ctrl_opcode == 0x9:
+                safe_send_frame(ctrl_payload, opcode=0xA)
+                return True
+            return True
+
+        action_queue: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue(maxsize=32)
+
+        def _ws_action_worker() -> None:
+            while True:
+                item = action_queue.get()
+                try:
+                    if item is None:
+                        return
+                    action_kind, action_msg = item
+                    if action_kind == "command":
+                        cmd_text = str(action_msg.get("input", ""))
+                        echo = bool(action_msg.get("echo", True))
+                        session.execute_command(cmd_text, echo=echo)
+                    elif action_kind == "settings":
+                        session.update_settings(
+                            ui_mode=(
+                                str(action_msg["ui_mode"])
+                                if action_msg.get("ui_mode") is not None
+                                else None
+                            ),
+                            show_affordances=(
+                                bool(action_msg["show_affordances"])
+                                if "show_affordances" in action_msg
+                                and action_msg["show_affordances"] is not None
+                                else None
+                            ),
+                            show_quest_hud=(
+                                bool(action_msg["show_quest_hud"])
+                                if "show_quest_hud" in action_msg
+                                and action_msg["show_quest_hud"] is not None
+                                else None
+                            ),
+                        )
+                    elif action_kind == "save":
+                        slot = str(action_msg.get("slot") or "savegame")
+                        session.save_game(slot)
+                    elif action_kind == "load":
+                        slot = str(action_msg.get("slot") or "savegame")
+                        session.load_game(slot)
+                    elif action_kind == "restart":
+                        session.restart()
+                except Exception as exc:  # noqa: BLE001 - report error over WS
+                    safe_send_json({"type": "error", "message": str(exc)})
+                finally:
+                    action_queue.task_done()
+
+        worker_thread = threading.Thread(target=_ws_action_worker, daemon=True)
+        worker_thread.start()
+
         try:
             safe_send_json(
                 {
@@ -327,7 +489,11 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
             sock.settimeout(0.5)
             while not self.server.stop_event.is_set():
                 try:
-                    frame = read_ws_frame(sock)
+                    frame = read_ws_frame(
+                        sock,
+                        stop_event=self.server.stop_event,
+                        on_control=_handle_control,
+                    )
                 except socket.timeout:
                     continue
                 except (OSError, ValueError) as exc:
@@ -339,7 +505,7 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
 
                 opcode, payload = frame
                 if opcode == 0x8:
-                    safe_send_frame(b"", opcode=0x8)
+                    safe_send_frame(payload[:2], opcode=0x8)
                     break
                 if opcode == 0x9:
                     safe_send_frame(payload, opcode=0xA)
@@ -373,49 +539,21 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
                         }
                     )
                 elif msg_type in {"command", "settings", "save", "load", "restart"}:
-                    def _run_ws_action(action_msg: dict[str, Any] = msg, action_kind: str = msg_type) -> None:
-                        try:
-                            if action_kind == "command":
-                                cmd_text = str(action_msg.get("input", ""))
-                                echo = bool(action_msg.get("echo", True))
-                                session.execute_command(cmd_text, echo=echo)
-                            elif action_kind == "settings":
-                                session.update_settings(
-                                    ui_mode=(
-                                        str(action_msg["ui_mode"])
-                                        if action_msg.get("ui_mode") is not None
-                                        else None
-                                    ),
-                                    show_affordances=(
-                                        bool(action_msg["show_affordances"])
-                                        if "show_affordances" in action_msg
-                                        and action_msg["show_affordances"] is not None
-                                        else None
-                                    ),
-                                    show_quest_hud=(
-                                        bool(action_msg["show_quest_hud"])
-                                        if "show_quest_hud" in action_msg
-                                        and action_msg["show_quest_hud"] is not None
-                                        else None
-                                    ),
-                                )
-                            elif action_kind == "save":
-                                slot = str(action_msg.get("slot") or "savegame")
-                                session.save_game(slot)
-                            elif action_kind == "load":
-                                slot = str(action_msg.get("slot") or "savegame")
-                                session.load_game(slot)
-                            elif action_kind == "restart":
-                                session.restart()
-                        except Exception as exc:  # noqa: BLE001 - report error over WS
-                            safe_send_json({"type": "error", "message": str(exc)})
-
-                    threading.Thread(target=_run_ws_action, daemon=True).start()
+                    try:
+                        action_queue.put_nowait((msg_type, msg))
+                    except queue.Full:
+                        safe_send_json(
+                            {"type": "error", "message": "Aktionswarteschlange voll; bitte warten."}
+                        )
                 else:
                     safe_send_json(
                         {"type": "error", "message": f"Unbekannter Nachrichtentyp '{msg_type}'."}
                     )
         finally:
+            try:
+                action_queue.put_nowait(None)
+            except queue.Full:
+                pass
             session.unsubscribe(listener_id)
 
     def do_OPTIONS(self) -> None:
@@ -491,6 +629,10 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
         self._send_error_json(HTTPStatus.NOT_FOUND, "Endpunkt nicht gefunden.")
 
     def do_POST(self) -> None:
+        if not self._is_origin_allowed():
+            self._send_error_json(HTTPStatus.FORBIDDEN, "Origin nicht erlaubt.")
+            return
+
         parsed = urlparse(self.path)
         path = parsed.path
         parts = [p for p in path.split("/") if p]
@@ -503,7 +645,13 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
                 body.get("chapter")
                 or body.get("module")
                 or self.server.default_target
-            )
+            ).strip()
+            if target not in _allowed_web_targets(self.server.default_target):
+                self._send_error_json(
+                    HTTPStatus.BAD_REQUEST,
+                    f"Unbekanntes Modul oder Kapitel '{target}'.",
+                )
+                return
             parser_mode = str(body.get("parser") or self.server.default_parser).upper()
             llm_enabled = (
                 bool(body["llm_enabled"])
@@ -588,6 +736,10 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
         self._send_error_json(HTTPStatus.NOT_FOUND, "Endpunkt nicht gefunden.")
 
     def do_DELETE(self) -> None:
+        if not self._is_origin_allowed():
+            self._send_error_json(HTTPStatus.FORBIDDEN, "Origin nicht erlaubt.")
+            return
+
         parsed = urlparse(self.path)
         parts = [p for p in parsed.path.split("/") if p]
         if len(parts) == 3 and parts[0] == "api" and parts[1] == "sessions":
@@ -680,6 +832,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Öffnet das Web-Frontend nach dem Start im Browser",
     )
+    parser.add_argument(
+        "--no-venv",
+        action="store_true",
+        help="Wird von main_gui/launch weitergeleitet und hier ignoriert",
+    )
     reserved = {
         "--host",
         "--port",
@@ -692,6 +849,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--ui-mode",
         "--cors-origin",
         "--open",
+        "--no-venv",
         "--help",
         "-h",
     }

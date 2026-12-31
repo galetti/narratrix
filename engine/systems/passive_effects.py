@@ -51,6 +51,21 @@ class PassiveEffectSystem:
                         continue
                     active.append(entry)
 
+            current_room = self.game.rooms.get(self.game.location)
+            room_entries = (
+                current_room.get("passive_effects", [])
+                if isinstance(current_room, dict)
+                else []
+            )
+            if isinstance(room_entries, list):
+                for entry in room_entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    cond = entry.get("condition")
+                    if cond is not None and not self.game.events.evaluate_condition(cond):
+                        continue
+                    active.append(entry)
+
             return active
         finally:
             self._evaluating = False
@@ -101,12 +116,13 @@ class PassiveEffectSystem:
     def provides_light(self) -> bool:
         return any(bool(entry.get("provides_light", False)) for entry in self.get_active_effects())
 
-    def format_for_llm(self) -> list[str]:
+    def format_for_llm(self, *, include_visual: bool = True) -> list[str]:
         """Return compact, deduplicated English trait lines observable by local NPCs."""
         lines: list[str] = []
-        disguise = self.get_disguise()
-        if disguise:
-            lines.append(f"Disguised as: {disguise}")
+        if include_visual:
+            disguise = self.get_disguise()
+            if disguise:
+                lines.append(f"Disguised as: {disguise}")
         seen_scents: set[str] = set()
         seen_notes: set[str] = set()
         for entry in self.get_active_effects():

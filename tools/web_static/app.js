@@ -590,7 +590,7 @@
 
     rows.forEach(function (row) {
       const tr = document.createElement("tr");
-      const rawName = String(row.name || "");
+      const rawName = String(row.raw_name || row.name || row.item || "");
       tr.title = "Linksklick: untersuchen • Rechtsklick: einfügen";
       cols.forEach(function (col) {
         const td = document.createElement("td");

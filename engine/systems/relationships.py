@@ -4,6 +4,7 @@ import copy
 from typing import TYPE_CHECKING, Any
 
 from engine.schema import ACTOR_PLAYER, VALID_ATTITUDES
+from engine.strings import Texts
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -276,15 +277,15 @@ class RelationshipManager:
     def load_save_data(self, raw: Any) -> None:
         """Validate and load saved relationship records atomically."""
         if not isinstance(raw, list):
-            raise ValueError("'relationships' im Spielstand ungültig.")
+            raise ValueError(Texts.ERR_SAVE_FIELD_INVALID.format(field="relationships"))
         new_relations: dict[tuple[str, str], dict[str, Any]] = {}
         for entry in raw:
             if not isinstance(entry, dict):
-                raise ValueError("Beziehungseintrag im Spielstand ungültig.")
+                raise ValueError(Texts.ERR_REL_SAVE_ENTRY_INVALID)
             src = entry.get("source")
             tgt = entry.get("target")
             if not isinstance(src, str) or not src or not isinstance(tgt, str) or not tgt or src == tgt:
-                raise ValueError("Ungültige Akteurs-IDs im Beziehungs-Spielstand.")
+                raise ValueError(Texts.ERR_REL_SAVE_ACTORS_INVALID)
             new_relations[(src, tgt)] = self._build_record(entry)
         self.relations = new_relations
 
@@ -325,6 +326,8 @@ class RelationshipManager:
             return "the player"
         npc = next((n for n in self.game.npcs if n.get("id") == actor_id), None)
         if npc is not None:
+            if hasattr(self.game, "ai"):
+                return self.game.ai.get_display_name(npc)
             return str(npc.get("name") or actor_id)
         return actor_id
 

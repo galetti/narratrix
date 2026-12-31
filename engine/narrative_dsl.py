@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-import re
 from typing import Any
 
 from engine.text_template import FORBIDDEN_DIRECTIVES, parse_inline_condition
 
 MAX_MACRO_DEPTH: int = 8
+MAX_MACRO_EXPANSIONS: int = 512
+MAX_EXPANDED_LINES: int = 20_000
 
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _FORBIDDEN_AT_RE = re.compile(r"(?:^|(?<=\s))@([A-Za-z_][A-Za-z0-9_]*)")
@@ -831,8 +833,8 @@ def _preprocess_macros(
                 idx += 1
             # Dedent macro body uniformly by minimum non-empty indentation
             non_empty = [line for line in m_body if line.strip()]
-            min_indent = min((len(l) - len(l.lstrip(" \t")) for l in non_empty), default=0)
-            dedented = tuple(l[min_indent:] if len(l) >= min_indent else l for l in m_body)
+            min_indent = min((len(line) - len(line.lstrip(" \t")) for line in non_empty), default=0)
+            dedented = tuple(line[min_indent:] if len(line) >= min_indent else line for line in m_body)
             macros[m_name] = _MacroDef(
                 name=m_name,
                 params=params,
@@ -848,6 +850,7 @@ def _preprocess_macros(
 
     # Detect block-level macro `@include` calls in section/structure context vs prose
     expanded_lines: list[_SourceLine] = []
+    macro_expansions = 0
 
     def substitute_params(line_text: str, active_params: Mapping[str, str]) -> str:
         if "{" not in line_text or not active_params:
@@ -867,6 +870,7 @@ def _preprocess_macros(
         stack: frozenset[str],
         in_prose: bool = False,
     ) -> None:
+        nonlocal macro_expansions
         section_prose = in_prose
         last_item_indent = -1
         for line_no, raw_line in items:
@@ -898,6 +902,13 @@ def _preprocess_macros(
                             line_no,
                             f"Zyklischer Makro-Aufruf '@include {inc_name}' erkannt.",
                         )
+                    if macro_expansions >= MAX_MACRO_EXPANSIONS:
+                        raise _err(
+                            source_name,
+                            line_no,
+                            f"Makro-Expansionslimit ({MAX_MACRO_EXPANSIONS}) überschritten.",
+                        )
+                    macro_expansions += 1
                     macro = macros[inc_name]
                     call_args = _parse_call_args(
                         raw_args, source_name=source_name, line_no=line_no
@@ -938,6 +949,12 @@ def _preprocess_macros(
                         f"Unbekanntes Makro '@include {inc_name}' auf Strukturebene.",
                     )
 
+            if len(expanded_lines) >= MAX_EXPANDED_LINES:
+                raise _err(
+                    source_name,
+                    line_no,
+                    f"Maximale DSL-Zeilenanzahl ({MAX_EXPANDED_LINES}) überschritten.",
+                )
             expanded_lines.append(
                 _SourceLine(line_no=line_no, indent=indent, text=stripped, raw=full_line)
             )
@@ -1631,6 +1648,11 @@ def _merge_compiled_dialogue(
     npc: dict[str, Any], state_name: str, state_db: dict[str, Any]
 ) -> None:
     if "states" in npc and isinstance(npc.get("states"), dict):
+        if npc["states"] and state_name == "default" and "default" not in npc["states"]:
+            npc_id = str(npc.get("id", "?"))
+            raise DSLCompileError(
+                f"NPC '{npc_id}': ':: dialogue {npc_id}' zielt auf Zustand 'default', aber 'states' definiert nur {sorted(npc['states'])}."
+            )
         state_entry = npc["states"].setdefault(state_name, {})
         target_db = state_entry.setdefault("dialogue", {})
     else:
@@ -1677,7 +1699,23 @@ def expand_config_dsl(
         for t_id, t_def in compiled.get("narrative_trees", {}).items():
             trees_out[t_id] = t_def
 
-    # 1. External `.ndsl` files
+    # 1. Pre-register macros from inline `dsl` blocks so `.ndsl` files can @include them
+    raw_dsl = config.pop("dsl", None)
+    dsl_blocks: list[str] = []
+    if raw_dsl is not None:
+        raw_blocks = [raw_dsl] if isinstance(raw_dsl, str) else raw_dsl
+        if not isinstance(raw_blocks, list) or not all(isinstance(b, str) for b in raw_blocks):
+            raise DSLCompileError("'dsl' muss ein String oder eine Liste von Strings sein.")
+        dsl_blocks = list(raw_blocks)
+        for idx, block in enumerate(dsl_blocks):
+            _, pre_macros = _preprocess_macros(
+                block,
+                source_name=f"config.dsl[{idx}]",
+                external_macros=macros_registry,
+            )
+            macros_registry.update(pre_macros)
+
+    # 2. External `.ndsl` files
     dsl_files = config.pop("dsl_files", None)
     if dsl_files is not None:
         if not isinstance(dsl_files, list) or not all(
@@ -1703,22 +1741,17 @@ def expand_config_dsl(
                 str(raw_path),
             )
 
-    # 2. Inline module/chapter `dsl` blocks
-    raw_dsl = config.pop("dsl", None)
-    if raw_dsl is not None:
-        dsl_blocks = [raw_dsl] if isinstance(raw_dsl, str) else raw_dsl
-        if not isinstance(dsl_blocks, list) or not all(isinstance(b, str) for b in dsl_blocks):
-            raise DSLCompileError("'dsl' muss ein String oder eine Liste von Strings sein.")
-        for idx, block in enumerate(dsl_blocks):
-            label = f"config.dsl[{idx}]"
-            apply_compiled(
-                compile_narrative_dsl(
-                    block,
-                    source_name=label,
-                    external_macros=macros_registry,
-                ),
-                label,
-            )
+    # 3. Inline module/chapter `dsl` blocks
+    for idx, block in enumerate(dsl_blocks):
+        label = f"config.dsl[{idx}]"
+        apply_compiled(
+            compile_narrative_dsl(
+                block,
+                source_name=label,
+                external_macros=macros_registry,
+            ),
+            label,
+        )
 
     # 3. Inline `narrative_trees_dsl`
     raw_tree_dsl = config.pop("narrative_trees_dsl", None)

@@ -62,6 +62,22 @@ def _resolve_chapter_target(chapter_or_module: str | None) -> str:
     return StoryLoader.resolve_start_chapter(chapter_or_module)
 
 
+def _is_allowed_inspector_target(raw_target: str, default_chapter: str) -> bool:
+    cleaned = raw_target.strip()
+    if not cleaned:
+        return False
+    allowed: set[str] = {default_chapter} if default_chapter else set()
+    for mod_id, mod_cfg in StoryLoader.discover_modules().items():
+        allowed.add(mod_id)
+        start_ch = mod_cfg.get("start_chapter")
+        if isinstance(start_ch, str) and start_ch:
+            allowed.add(start_ch)
+        for ch in mod_cfg.get("chapters") or []:
+            if isinstance(ch, str) and ch:
+                allowed.add(ch)
+    return cleaned in allowed
+
+
 def collect_watch_files(chapter_source: str) -> list[Path]:
     """Return all relevant `.py`, `.json`, and `.ndsl` files backing ``chapter_source``."""
     watched: set[Path] = set()
@@ -258,6 +274,14 @@ class InspectorHTTPHandler(BaseHTTPRequestHandler):
             return
 
         chapter_arg = query.get("chapter", [self.server.default_chapter])[0]
+        if path in {"/api/watch", "/api/inspect"} and not _is_allowed_inspector_target(
+            chapter_arg, self.server.default_chapter
+        ):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"ok": False, "error": "Ungültiges Kapitel oder Modul."},
+            )
+            return
         target = _resolve_chapter_target(chapter_arg)
 
         if path == "/api/watch":

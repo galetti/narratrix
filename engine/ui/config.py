@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import logging
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
+
+from engine.strings import Texts
 
 try:
     import pygame
@@ -56,7 +58,7 @@ def load_system_config(config_path: Path | None = None) -> dict[str, dict[str, A
             logger.info("Config geladen von: %s", target_path)
             return default_conf
         except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
-            logger.warning("Konnte %s nicht lesen: %s", target_path, exc)
+            logger.warning(Texts.LOG_CONFIG_READ_ERROR, target_path, exc)
     else:
         logger.info("Keine Config gefunden unter %s, nutze Defaults.", target_path)
 
@@ -135,5 +137,5 @@ def copy_to_clipboard(text_dump: str) -> bool:
         except pygame.error:
             pass
 
-    logger.warning("Zwischenablage konnte nicht beschrieben werden.")
+    logger.warning(Texts.LOG_CLIPBOARD_WRITE_FAILED)
     return False

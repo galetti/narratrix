@@ -500,6 +500,79 @@ class ConnectionSystemTests(unittest.TestCase):
         self.assertEqual(code_img, 0)
         self.assertIn("nonexistent_dark_asset", buf_img.getvalue())
 
+    def test_wave2_portal_door_parity_peek_read_guards_and_acoustics(self) -> None:
+        from engine.schema import validate_game_config
+
+        cfg = _make_connections_config()
+        cfg["rooms"]["courtyard"]["acoustics"] = {}
+        cfg["objects"]["sight_door"] = {
+            "id": "sight_door",
+            "name": "Lukentür",
+            "aliases": ["lukentür", "tür"],
+            "desc": "Eine Tür mit Sichtschlitz.",
+            "location": "courtyard",
+            "type": TYPE_FIXTURE,
+            "linked_exit": "south",
+            "is_open": False,
+            "transparent": True,
+            "sight": "peek",
+            "light_spill": "full",
+            "acoustic_open": 0.95,
+            "acoustic_closed": 0.42,
+        }
+        cfg["objects"]["open_side_door"] = {
+            "id": "open_side_door",
+            "name": "Zweite Tür",
+            "aliases": ["zweite tür"],
+            "desc": "Leicht",
+            "location": "courtyard",
+            "type": TYPE_FIXTURE,
+            "linked_exit": "south",
+            "is_open": True,
+            "light_spill": "spill",
+        }
+        cfg["objects"]["courtyard_mirror"] = {
+            "id": "courtyard_mirror",
+            "name": "Schild",
+            "aliases": ["schild"],
+            "desc": "Ein Schild.",
+            "location": "courtyard",
+            "type": "item",
+            "read_text": "Geheimtext.",
+        }
+        cfg["rooms"]["courtyard"]["exits"] = {"south": "corridor", "north": "cellar"}
+        cfg["rooms"]["corridor"]["exits"] = {"north": "courtyard"}
+        cfg["rooms"]["cellar"]["exits"] = {"south": "courtyard"}
+        game = GameState(validate_game_config(cfg), silent=False)
+
+        # 1. linked_exit sight="peek" -> clear_sight=False & acoustic_closed honored
+        conn = game.connections.get_portal_connection("courtyard", game.objects["sight_door"])
+        assert conn is not None
+        self.assertTrue(conn.can_peek)
+        self.assertFalse(conn.clear_sight)
+        self.assertAlmostEqual(conn.acoustic_transmission, 0.42)
+
+        # 2. get_connections_from: light_mode precedence none > spill > full
+        conns_south = [c for c in game.connections.get_connections_from("courtyard") if c.kind == "exit" and c.direction == "south"]
+        self.assertTrue(conns_south and conns_south[0].light_mode == "spill")
+
+        # 3. Bare open exit to cellar (0.8) not downgraded by closed window (0.25); <0.01 clamped to 0.0
+        neighbors = dict((n, tx) for n, tx, _ in game.acoustics._neighbors("courtyard"))
+        self.assertGreaterEqual(neighbors["cellar"], 0.8)
+        game.objects["sight_door"]["acoustic_closed"] = 0.011
+        self.assertEqual(game.acoustics.get_audibility_through_neighbor("corridor", "cellar", "courtyard"), 0.0)
+
+        # 4. Closed opaque hiding spot blocks peek and non-held read
+        game.hidden_in = "hiding_closet"
+        game.objects["hiding_closet"]["is_open"] = False
+        parser = RuleBasedParser(game)
+        start = len(game.logs)
+        parser.parse("spähe durch kellerfenster")
+        self.assertIn("versteckt", "\n".join(e["text"] for e in game.logs[start:]).lower())
+        start = len(game.logs)
+        parser.parse("lies schild")
+        self.assertIn("versteckt", "\n".join(e["text"] for e in game.logs[start:]).lower())
+
 
 if __name__ == "__main__":
     unittest.main()

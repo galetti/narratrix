@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine.constants import ATTR_NAME, LOC_INVENTORY, STATE_BROKEN, STATE_SABOTAGED
+from engine.constants import ATTR_NAME, LOC_INVENTORY, LOC_VOID, STATE_BROKEN, STATE_SABOTAGED
 from engine.handlers.common import CommonHandler
 from engine.schema import ACTOR_PLAYER, SUPPORTED_EFFECTS, EffectData, NPCData, ObjectData
 from engine.strings import Texts
@@ -33,15 +33,19 @@ class EffectProcessor:
             if self.game.game_over or self.game.pending_chapter_load:
                 break
             self._execute_single_effect(effect, context_npc)
+            if isinstance(effect, dict) and effect.get("type") == "damage_stability" and self.game.stability <= 0:
+                break
 
     def _execute_single_effect(
         self, effect: EffectData | Any, context_npc: NPCData | None
     ) -> None:
         if not isinstance(effect, dict):
-            raise EffectProcessingError("Effekt muss ein Dict sein.")
+            raise EffectProcessingError(Texts.ERR_EFFECT_NOT_DICT)
         effect_type = effect.get("type")
         if effect_type not in SUPPORTED_EFFECTS:
-            raise EffectProcessingError(f"Unbekannter Effekttyp '{effect_type}'.")
+            raise EffectProcessingError(
+                Texts.ERR_EFFECT_UNKNOWN_TYPE.format(effect_type=effect_type)
+            )
 
         if effect_type in {"move_npc", "teleport_npc"}:
             npc_id = effect.get("npc") or (context_npc and context_npc.get("id"))
@@ -49,7 +53,9 @@ class EffectProcessor:
             npc = self._find_npc(npc_id)
             if not npc or room_id not in self.game.rooms:
                 raise EffectProcessingError(
-                    f"{effect_type}: NPC '{npc_id}' oder Raum '{room_id}' ungültig."
+                    Texts.ERR_EFFECT_NPC_OR_ROOM_INVALID.format(
+                        effect_type=effect_type, npc_id=npc_id, room_id=room_id
+                    )
                 )
             self.game.ai.move_npc(npc["id"], room_id, instant=effect_type == "teleport_npc")
             partner = self.game.dialogue_partner
@@ -67,7 +73,9 @@ class EffectProcessor:
             room_id = effect.get("room") or effect.get("target")
             if not room_id or room_id not in self.game.rooms:
                 raise EffectProcessingError(
-                    f"{effect_type}: Raum '{room_id}' ungültig."
+                    Texts.ERR_EFFECT_ROOM_INVALID.format(
+                        effect_type=effect_type, room_id=room_id
+                    )
                 )
             if room_id != self.game.location:
                 self.game.previous_location = self.game.location
@@ -86,7 +94,9 @@ class EffectProcessor:
             npc_id = effect.get("npc") or (context_npc and context_npc.get("id"))
             target = self._find_npc(npc_id)
             if not target:
-                raise EffectProcessingError(f"NPC '{npc_id}' für Zustandswechsel fehlt.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_NPC_STATE_MISSING.format(npc_id=npc_id)
+                )
             self.game.set_npc_state(target, effect.get("value"))
             if target.get("location") == self.game.location:
                 self.game.log("info", Texts.EFFECT_NPC_CHANGED.format(name=target["name"]))
@@ -95,7 +105,9 @@ class EffectProcessor:
         if effect_type == "learn":
             fact = effect.get("fact") or effect.get("value")
             if not fact:
-                raise EffectProcessingError("learn benötigt 'fact'.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_NEED_FACT.format(effect_type="learn")
+                )
             was_new = self.game.add_knowledge(fact)
             show_knowledge = bool(
                 self.game.config.get(
@@ -110,17 +122,25 @@ class EffectProcessor:
         if effect_type == "forget":
             fact = effect.get("fact") or effect.get("value")
             if not fact:
-                raise EffectProcessingError("forget benötigt 'fact'.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_NEED_FACT.format(effect_type="forget")
+                )
             self.game.remove_knowledge(fact)
             return
 
         if effect_type == "update_room":
             room_id = effect.get("room") or effect.get("target")
             if not isinstance(room_id, str) or room_id not in self.game.rooms:
-                raise EffectProcessingError(f"Raum '{room_id}' für update_room fehlt.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_ROOM_MISSING.format(
+                        room_id=room_id, effect_type="update_room"
+                    )
+                )
             updates = effect.get("updates")
             if not isinstance(updates, dict):
-                raise EffectProcessingError("update_room benötigt ein 'updates'-Dict.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_NEED_UPDATES_DICT.format(effect_type="update_room")
+                )
             safe_updates = {k: v for k, v in updates.items() if k != "id"}
             self.game.rooms[room_id].update(safe_updates)  # type: ignore[typeddict-item]
             return
@@ -129,24 +149,36 @@ class EffectProcessor:
             raw_room = effect.get("room") or effect.get("target")
             room_id = raw_room if isinstance(raw_room, str) and raw_room else self.game.location
             if room_id not in self.game.rooms:
-                raise EffectProcessingError(f"Raum '{room_id}' für set_room_state fehlt.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_ROOM_MISSING.format(
+                        room_id=room_id, effect_type="set_room_state"
+                    )
+                )
             state_val = effect.get("value", effect.get("state"))
             if not isinstance(state_val, str) or not state_val:
-                raise EffectProcessingError("set_room_state benötigt nicht-leeres 'value'.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_NEED_NONEMPTY_VALUE.format(
+                        effect_type="set_room_state"
+                    )
+                )
             self.game.rooms[room_id]["state"] = state_val
             return
 
         if effect_type == "set_weather":
             weather_val = effect.get("value", effect.get("weather"))
             if not isinstance(weather_val, str) or not weather_val:
-                raise EffectProcessingError("set_weather benötigt nicht-leeres 'value'.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_NEED_NONEMPTY_VALUE.format(effect_type="set_weather")
+                )
             self.game.weather = weather_val
             return
 
         if effect_type == "set_room_dark":
             raw_val = effect.get("value")
             if not isinstance(raw_val, bool):
-                raise EffectProcessingError("set_room_dark benötigt 'value' als Boolean.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_NEED_BOOL_VALUE.format(effect_type="set_room_dark")
+                )
             raw_room = effect.get("room") or effect.get("target")
             if raw_room == "all":
                 for room_data in self.game.rooms.values():
@@ -154,7 +186,11 @@ class EffectProcessor:
                 return
             room_id = raw_room if isinstance(raw_room, str) and raw_room else self.game.location
             if room_id not in self.game.rooms:
-                raise EffectProcessingError(f"Raum '{room_id}' für set_room_dark fehlt.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_ROOM_MISSING.format(
+                        room_id=room_id, effect_type="set_room_dark"
+                    )
+                )
             self.game.rooms[room_id]["dark"] = raw_val
             return
 
@@ -162,10 +198,14 @@ class EffectProcessor:
             target_id = effect.get("target") or effect.get("item") or effect.get("id")
             target_obj = self._find_object(target_id)
             if not target_obj:
-                raise EffectProcessingError(f"Objekt '{target_id}' für set_light fehlt.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_OBJ_MISSING.format(
+                        obj_id=target_id, effect_type="set_light"
+                    )
+                )
             light_val = effect.get("value") if "value" in effect else effect.get("lit")
             if not isinstance(light_val, bool):
-                raise EffectProcessingError("set_light benötigt 'value' oder 'lit' als Boolean.")
+                raise EffectProcessingError(Texts.ERR_EFFECT_SET_LIGHT_BOOL)
             if "fuel" in effect:
                 fuel_val = effect.get("fuel")
                 if (
@@ -173,7 +213,7 @@ class EffectProcessor:
                     or isinstance(fuel_val, bool)
                     or float(fuel_val) < 0.0
                 ):
-                    raise EffectProcessingError("set_light benötigt numerisches 'fuel' >= 0.")
+                    raise EffectProcessingError(Texts.ERR_EFFECT_SET_LIGHT_FUEL)
                 max_fuel = target_obj.get("max_fuel")
                 if (
                     isinstance(max_fuel, (int, float))
@@ -198,10 +238,28 @@ class EffectProcessor:
             item_id = effect.get("item") or effect.get("item_id")
             obj = self._find_object(item_id)
             if not obj:
-                raise EffectProcessingError(f"Item '{item_id}' nicht gefunden.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_ITEM_MISSING.format(item_id=item_id)
+                )
             prev_loc = obj.get("location")
             location = effect.get("location", LOC_INVENTORY)
+            valid_npc_ids = {
+                n.get("id") for n in self.game.npcs if isinstance(n.get("id"), str)
+            }
+            if not isinstance(location, str) or (
+                location not in {LOC_INVENTORY, LOC_VOID}
+                and location not in self.game.rooms
+                and location not in self.game.objects
+                and location not in valid_npc_ids
+            ):
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_SPAWN_LOCATION_INVALID.format(
+                        effect_type=effect_type, location=location
+                    )
+                )
             obj["location"] = location
+            if prev_loc != location and isinstance(prev_loc, str):
+                self.game.invalidate_container_weight(prev_loc)
             if location in self.game.objects:
                 self.game.invalidate_container_weight(location)
             if location == LOC_INVENTORY or CommonHandler.is_held_by_player(self.game, obj):
@@ -221,10 +279,14 @@ class EffectProcessor:
             target_obj = self._find_object(target_id)
             target_npc = None if target_obj else self._find_npc(target_id)
             if not target_obj and not target_npc:
-                raise EffectProcessingError(f"Objekt/NPC '{target_id}' für Update fehlt.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_TARGET_MISSING.format(target_id=target_id)
+                )
             updates = effect.get("updates")
             if not isinstance(updates, dict):
-                raise EffectProcessingError("update_object benötigt ein 'updates'-Dict.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_NEED_UPDATES_DICT.format(effect_type="update_object")
+                )
             safe_updates = {k: v for k, v in updates.items() if k != "id"}
             if target_npc is not None:
                 if "state" in safe_updates:
@@ -246,9 +308,7 @@ class EffectProcessor:
         if effect_type == "damage_stability":
             raw_amount = effect.get("value", 0)
             if not isinstance(raw_amount, (int, float)) or isinstance(raw_amount, bool):
-                raise EffectProcessingError(
-                    "damage_stability benötigt einen numerischen Wert 'value'."
-                )
+                raise EffectProcessingError(Texts.ERR_EFFECT_DAMAGE_STABILITY_NUM)
             amount = float(raw_amount)
             if amount > 0 and hasattr(self.game, "passive_effects"):
                 amount *= self.game.passive_effects.get_stability_damage_multiplier()
@@ -266,7 +326,7 @@ class EffectProcessor:
                 or isinstance(raw_value, bool)
                 or float(raw_value) < 0.0
             ):
-                raise EffectProcessingError("set_gravity benötigt einen numerischen Wert >= 0.")
+                raise EffectProcessingError(Texts.ERR_EFFECT_SET_GRAVITY_NUM)
             new_gravity = float(raw_value)
             target_room = effect.get("room")
             if target_room == "all":
@@ -281,7 +341,11 @@ class EffectProcessor:
                 else self.game.location
             )
             if room_id not in self.game.rooms:
-                raise EffectProcessingError(f"Raum '{room_id}' für set_gravity fehlt.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_ROOM_MISSING.format(
+                        room_id=room_id, effect_type="set_gravity"
+                    )
+                )
             old_gravity = self.game.get_room_gravity(room_id)
             self.game.rooms[room_id]["gravity"] = new_gravity
             CommonHandler.handle_gravity_change(self.game, room_id, old_gravity, new_gravity)
@@ -303,13 +367,15 @@ class EffectProcessor:
             if not event_id or not self.game.events.trigger_event_by_id(event_id):
                 # A one-shot event that already ran is a valid no-op.
                 if not event_id or not self.game.events.has_event(event_id):
-                    raise EffectProcessingError(f"Event '{event_id}' nicht gefunden.")
+                    raise EffectProcessingError(
+                        Texts.ERR_EFFECT_EVENT_MISSING.format(event_id=event_id)
+                    )
             return
 
         if effect_type == "message":
             message = effect.get("message") or effect.get("text")
             if not message:
-                raise EffectProcessingError("message benötigt Text.")
+                raise EffectProcessingError(Texts.ERR_EFFECT_MESSAGE_NEED_TEXT)
             self.game.log(
                 effect.get("log_type", "info"),
                 self.game.render_text(str(message), context_npc=context_npc),
@@ -326,7 +392,7 @@ class EffectProcessor:
             payload = effect.get("quest_update", effect)
             quest_id = payload.get("id") or payload.get("quest")
             if "stage" not in payload or not quest_id:
-                raise EffectProcessingError("quest_update benötigt 'stage'.")
+                raise EffectProcessingError(Texts.ERR_EFFECT_QUEST_UPDATE_NEED_STAGE)
             self.game.quests.update_quest(quest_id, payload["stage"])
             return
 
@@ -362,14 +428,14 @@ class EffectProcessor:
             tree_id = effect.get("tree") or effect.get("id")
             node_id = effect.get("node") or effect.get("target")
             if not tree_id or not node_id:
-                raise EffectProcessingError("tree_jump benötigt 'tree' und 'node'.")
+                raise EffectProcessingError(Texts.ERR_EFFECT_TREE_JUMP_NEED_ARGS)
             self.game.trees.jump_to_node(tree_id, node_id)
             return
 
         if effect_type == "load_chapter":
             target = effect.get("chapter") or effect.get("target")
             if not target:
-                raise EffectProcessingError("load_chapter benötigt ein Ziel.")
+                raise EffectProcessingError(Texts.ERR_EFFECT_LOAD_CHAPTER_NEED_TARGET)
             self.game.pending_chapter_load = target
             if self.game.dialogue_active:
                 self.game.dialogue_system.end_dialogue()
@@ -383,9 +449,9 @@ class EffectProcessor:
             )
             tgt = effect.get("target") or ACTOR_PLAYER
             if not isinstance(src, str) or not src or not isinstance(tgt, str) or not tgt:
-                raise EffectProcessingError("modify_rel benötigt gültige Akteurs-IDs.")
+                raise EffectProcessingError(Texts.ERR_EFFECT_MODIFY_REL_ACTORS)
             if src == tgt:
-                raise EffectProcessingError("modify_rel: 'source' und 'target' dürfen nicht identisch sein.")
+                raise EffectProcessingError(Texts.ERR_EFFECT_MODIFY_REL_SAME_ACTOR)
             self.game.relationships.modify(
                 src,
                 tgt,
@@ -415,13 +481,45 @@ class EffectProcessor:
         if effect_type in {"clock_tick", "clock_set", "clock_start", "clock_stop"}:
             clock_id = effect.get("clock") or effect.get("id")
             if not isinstance(clock_id, str) or clock_id not in self.game.clocks.definitions:
-                raise EffectProcessingError(f"{effect_type}: Clock '{clock_id}' fehlt.")
+                raise EffectProcessingError(
+                    Texts.ERR_EFFECT_CLOCK_MISSING.format(
+                        effect_type=effect_type, clock_id=clock_id
+                    )
+                )
             if effect_type == "clock_tick":
-                delta = int(effect.get("delta", 1))
+                raw_delta = effect.get("delta", 1)
+                if isinstance(raw_delta, bool):
+                    raise EffectProcessingError(
+                        Texts.ERR_EFFECT_CLOCK_NEED_INT.format(
+                            effect_type="clock_tick", field="delta"
+                        )
+                    )
+                try:
+                    delta = int(raw_delta)
+                except (TypeError, ValueError) as exc:
+                    raise EffectProcessingError(
+                        Texts.ERR_EFFECT_CLOCK_NEED_INT.format(
+                            effect_type="clock_tick", field="delta"
+                        )
+                    ) from exc
                 activate = bool(effect.get("activate", False))
                 self.game.clocks.tick(clock_id, delta=delta, activate=activate)
             elif effect_type == "clock_set":
-                val = int(effect.get("value", 0))
+                raw_val = effect.get("value", 0)
+                if isinstance(raw_val, bool):
+                    raise EffectProcessingError(
+                        Texts.ERR_EFFECT_CLOCK_NEED_INT.format(
+                            effect_type="clock_set", field="value"
+                        )
+                    )
+                try:
+                    val = int(raw_val)
+                except (TypeError, ValueError) as exc:
+                    raise EffectProcessingError(
+                        Texts.ERR_EFFECT_CLOCK_NEED_INT.format(
+                            effect_type="clock_set", field="value"
+                        )
+                    ) from exc
                 active_opt = (
                     bool(effect["active"])
                     if "active" in effect and effect.get("active") is not None

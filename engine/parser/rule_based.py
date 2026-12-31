@@ -22,10 +22,12 @@ class RuleBasedParser:
             return
         # Einfache Bereinigung von Satzzeichen (Doppelpunkte zwischen Ziffern wie 13:00 erhalten)
         text = re.sub(r"(?<!\d):|:(?!\d)", "", text)
-        for char in ".,!?;": text = text.replace(char, "")
+        for char in ".,!?;":
+            text = text.replace(char, "")
         words = text.split()
         
-        if not words: return
+        if not words:
+            return
 
         # 1. KONTEXT-CHECK (Disambiguierung ODER Pending Interaction)
         # Wenn das Spiel auf eine Antwort wartet, leiten wir alles weiter.
@@ -61,6 +63,19 @@ class RuleBasedParser:
             not args or args[0] == "auf" or args[-1] == "auf"
         ):
             ActionDispatcher.dispatch(self.game, "stand", [])
+            return
+
+        if verb_input == "nach" and len(args) == 1 and self._is_direction_word(args[0]):
+            ActionDispatcher.dispatch(self.game, "move", [args[0]])
+            return
+
+        if (
+            verb_input == "in"
+            and len(args) == 2
+            and args[0] == "richtung"
+            and self._is_direction_word(args[1])
+        ):
+            ActionDispatcher.dispatch(self.game, "move", [args[1]])
             return
 
         # A. Exakter Match oder Synonym-Check
@@ -114,16 +129,25 @@ class RuleBasedParser:
             return particle_map[first], args[1:]
         return None
 
+    def _is_direction_word(self, word: str) -> bool:
+        vocab_dirs = self.game.config.get("vocabulary", {}).get("directions", {})
+        for direction, synonyms in vocab_dirs.items():
+            if word == direction or word in synonyms:
+                return True
+        return False
+
     def _get_canonical(self, word: str) -> str | None:
         """Prüft auf exakte Übereinstimmung mit einem Verb oder dessen Synonymen."""
         verbs = self.game.config.get('vocabulary', {}).get('verbs', {})
         
         # 1. Check Key (Canonical)
-        if word in verbs: return word
+        if word in verbs:
+            return word
         
         # 2. Check Synonyms
         for can, syns in verbs.items():
-            if word == can or word in syns: return can
+            if word == can or word in syns:
+                return can
             
         # 3. Check Directions (werden oft als Verben genutzt -> "norden" = "move north")
         vocab_dirs = self.game.config.get('vocabulary', {}).get('directions', {})

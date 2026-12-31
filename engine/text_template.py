@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-import re
 from typing import TYPE_CHECKING, Any
 
 from engine.constants import ATTR_NAME, STATE_BROKEN, STATE_SABOTAGED
@@ -19,6 +19,16 @@ if TYPE_CHECKING:
     from engine.game_state import GameState
 
 MAX_SNIPPET_DEPTH: int = 8
+MAX_CONDITION_DEPTH: int = 32
+MAX_IF_NESTING_DEPTH: int = 24
+MAX_SNIPPET_EXPANSIONS: int = 256
+MAX_RENDERED_CHARS: int = 100_000
+
+
+@dataclass
+class _RenderBudget:
+    expansions: int = 0
+    chars: int = 0
 
 BUILTIN_TEMPLATE_VARS: frozenset[str] = frozenset(
     {"time", "turn", "weather", "room", "room_name", "stability", "npc"}
@@ -451,11 +461,11 @@ def _compile_predicate(
         if op is not None:
             if op not in {"==", "!="} or rhs is None:
                 raise TemplateSyntaxError(f"'{atom}' unterstützt nur == oder !=.")
-            if tail == "stage":
+            if tail in {"stage", "visited_stage"}:
                 val = _parse_scalar_token(rhs)
                 if isinstance(val, bool) or not isinstance(val, int):
                     raise TemplateSyntaxError(f"Quest-Stage erwartet Ganzzahl, erhalten: {rhs!r}")
-                cond = {"type": "quest_state", "quest": quest_id, "stage": val}
+                cond = {"type": "quest_state", "quest": quest_id, tail: val}
             elif tail in {"status", "outcome"}:
                 cond = {"type": "quest_state", "quest": quest_id, tail: _strip_outer_quotes(rhs)}
             else:
@@ -674,26 +684,34 @@ def parse_inline_condition(expr: str) -> dict[str, Any]:
         pos += 1
         return tok
 
-    def parse_or() -> dict[str, Any]:
-        node = parse_and()
+    def parse_or(depth: int = 0) -> dict[str, Any]:
+        if depth > MAX_CONDITION_DEPTH:
+            raise TemplateSyntaxError(
+                f"Bedingung überschreitet maximale Verschachtelungstiefe ({MAX_CONDITION_DEPTH})."
+            )
+        node = parse_and(depth)
         items = [node]
         while (tok := peek()) is not None and tok[0] == "OR":
             consume()
-            items.append(parse_and())
+            items.append(parse_and(depth))
         return items[0] if len(items) == 1 else {"type": "any", "conditions": items}
 
-    def parse_and() -> dict[str, Any]:
-        node = parse_not()
+    def parse_and(depth: int = 0) -> dict[str, Any]:
+        node = parse_not(depth)
         items = [node]
         while (tok := peek()) is not None and tok[0] == "AND":
             consume()
-            items.append(parse_not())
+            items.append(parse_not(depth))
         return items[0] if len(items) == 1 else {"type": "all", "conditions": items}
 
-    def parse_not() -> dict[str, Any]:
+    def parse_not(depth: int = 0) -> dict[str, Any]:
+        if depth > MAX_CONDITION_DEPTH:
+            raise TemplateSyntaxError(
+                f"Bedingung überschreitet maximale Verschachtelungstiefe ({MAX_CONDITION_DEPTH})."
+            )
         if (tok := peek()) is not None and tok[0] == "NOT":
             consume()
-            inner = parse_not()
+            inner = parse_not(depth + 1)
             if inner.get("type") in {"all", "any"}:
                 neg = dict(inner)
                 neg["not"] = not bool(neg.get("not", False))
@@ -701,15 +719,19 @@ def parse_inline_condition(expr: str) -> dict[str, Any]:
             neg = dict(inner)
             neg["not"] = not bool(neg.get("not", False))
             return neg
-        return parse_primary()
+        return parse_primary(depth)
 
-    def parse_primary() -> dict[str, Any]:
+    def parse_primary(depth: int = 0) -> dict[str, Any]:
         tok = peek()
         if tok is None:
             raise TemplateSyntaxError(f"Unerwartetes Ende der Bedingung: {expr!r}")
         if tok[0] == "LPAREN":
+            if depth + 1 > MAX_CONDITION_DEPTH:
+                raise TemplateSyntaxError(
+                    f"Bedingung überschreitet maximale Verschachtelungstiefe ({MAX_CONDITION_DEPTH})."
+                )
             consume()
-            inner = parse_or()
+            inner = parse_or(depth + 1)
             closing = peek()
             if closing is None or closing[0] != "RPAREN":
                 raise TemplateSyntaxError(f"Schließende Klammer ')' fehlt in: {expr!r}")
@@ -875,11 +897,10 @@ def _scan_condition_header(text: str, start: int) -> tuple[str, int, bool]:
                 if next_ch == "" or next_ch in {" ", "\t", "\n", "\r", "@"}:
                     raw = text[start:idx].strip()
                     if next_ch in {"\n", "\r"}:
-                        pos_after = idx + 1
-                        if next_ch == "\r" and pos_after < length and text[pos_after] == "\n":
-                            pos_after += 1
-                        elif next_ch == "\n":
-                            pos_after += 1
+                        if next_ch == "\r" and idx + 2 < length and text[idx + 2] == "\n":
+                            pos_after = idx + 3
+                        else:
+                            pos_after = idx + 2
                         return raw, pos_after, True
                     # If only horizontal spaces remain until newline/EOF, treat as block header
                     scan = idx + 1
@@ -959,7 +980,13 @@ def _parse_template(text: str) -> list[Any]:
     pos = 0
     length = len(text)
 
-    def parse_block(stop_directives: frozenset[str]) -> tuple[list[Any], str | None, int]:
+    def parse_block(
+        stop_directives: frozenset[str], *, block_depth: int = 0
+    ) -> tuple[list[Any], str | None, int]:
+        if block_depth > MAX_IF_NESTING_DEPTH:
+            raise TemplateSyntaxError(
+                f"Template überschreitet maximale @if-Verschachtelungstiefe ({MAX_IF_NESTING_DEPTH})."
+            )
         nonlocal pos
         nodes: list[Any] = []
         literal_start = pos
@@ -1058,14 +1085,18 @@ def _parse_template(text: str) -> list[Any]:
 
             current_cond = parse_inline_condition(cond_expr)
             while True:
-                body, stop_tok, pos = parse_block(frozenset({"elif", "else", "endif"}))
+                body, stop_tok, pos = parse_block(
+                    frozenset({"elif", "else", "endif"}), block_depth=block_depth + 1
+                )
                 branches.append(_IfBranch(condition=current_cond, body=body))
                 if stop_tok is None:
                     raise TemplateSyntaxError("Unbeendeter '@if'-Block: '@endif' fehlt.")
                 if stop_tok == "endif":
                     break
                 if stop_tok == "else":
-                    else_body, end_tok, pos = parse_block(frozenset({"endif"}))
+                    else_body, end_tok, pos = parse_block(
+                        frozenset({"endif"}), block_depth=block_depth + 1
+                    )
                     if end_tok != "endif":
                         raise TemplateSyntaxError("Unbeendeter '@else'-Block: '@endif' fehlt.")
                     break
@@ -1136,11 +1167,19 @@ def _validate_brace_expressions(
             if not rest.strip():
                 raise TemplateSyntaxError(f"Leerer Ausdruck '{{{expr}}}' in {context}.")
             if p_low == "snippet":
-                s_name, _ = _parse_snippet_call(rest, f"{{{expr}}} ({context})")
-                if snippets is not None and s_name not in snippets:
-                    raise TemplateSyntaxError(
-                        f"Unbekanntes Snippet '{s_name}' in '{{{expr}}}' ({context})."
-                    )
+                s_name, s_args = _parse_snippet_call(rest, f"{{{expr}}} ({context})")
+                if snippets is not None:
+                    if s_name not in snippets:
+                        raise TemplateSyntaxError(
+                            f"Unbekanntes Snippet '{s_name}' in '{{{expr}}}' ({context})."
+                        )
+                    _, s_defaults = _normalize_snippet_entry(s_name, snippets[s_name])
+                    if s_defaults:
+                        unknown_args = set(s_args) - set(s_defaults)
+                        if unknown_args:
+                            raise TemplateSyntaxError(
+                                f"Unbekannte Snippet-Parameter {sorted(unknown_args)} für '{s_name}' in {context}."
+                            )
                 refs_out.append(s_name)
             elif p_low == "rel":
                 if "." not in rest:
@@ -1188,10 +1227,18 @@ def _walk_ast_validate(
                 refs_out=refs_out,
             )
         elif isinstance(node, _IncludeNode):
-            if snippets is not None and node.name not in snippets:
-                raise TemplateSyntaxError(
-                    f"Unbekanntes Snippet '{node.name}' in '@include {node.name}' ({context})."
-                )
+            if snippets is not None:
+                if node.name not in snippets:
+                    raise TemplateSyntaxError(
+                        f"Unbekanntes Snippet '{node.name}' in '@include {node.name}' ({context})."
+                    )
+                _, s_defaults = _normalize_snippet_entry(node.name, snippets[node.name])
+                if s_defaults:
+                    unknown_args = set(node.args) - set(s_defaults)
+                    if unknown_args:
+                        raise TemplateSyntaxError(
+                            f"Unbekannte Snippet-Parameter {sorted(unknown_args)} für '@include {node.name}' ({context})."
+                        )
             refs_out.append(node.name)
         elif isinstance(node, _IfNode):
             for branch in node.branches:
@@ -1308,19 +1355,27 @@ def validate_snippet_registry(
 
     visiting: set[str] = set()
     visited: set[str] = set()
+    expansion_costs: dict[str, int] = {}
 
-    def dfs(node: str, trail: list[str]) -> None:
+    def dfs(node: str, trail: list[str]) -> int:
         if node in visiting:
             cycle = " -> ".join(trail + [node])
             raise TemplateSyntaxError(f"Zyklischer Snippet-Aufruf erkannt: {cycle}.")
         if node in visited:
-            return
+            return expansion_costs[node]
         visiting.add(node)
+        total_expansions = 1
         for target in deps.get(node, []):
             if target in snippets:
-                dfs(target, trail + [node])
+                total_expansions += dfs(target, trail + [node])
+                if total_expansions > MAX_SNIPPET_EXPANSIONS:
+                    raise TemplateSyntaxError(
+                        f"Snippet '{node}' überschreitet Expansionslimit ({MAX_SNIPPET_EXPANSIONS})."
+                    )
         visiting.remove(node)
         visited.add(node)
+        expansion_costs[node] = total_expansions
+        return total_expansions
 
     for snippet_name in snippets:
         dfs(snippet_name, [])
@@ -1413,6 +1468,7 @@ def _resolve_expression(
     allow_room_placeholders: bool,
     depth: int,
     stack: frozenset[str],
+    budget: _RenderBudget | None = None,
 ) -> str:
     if params is not None and expr in params:
         return str(params[expr])
@@ -1448,6 +1504,7 @@ def _resolve_expression(
                 allow_room_placeholders=allow_room_placeholders,
                 depth=depth,
                 stack=stack,
+                budget=budget,
             )
 
         if p_low == "npc_name":
@@ -1526,6 +1583,7 @@ def _interpolate_expressions(
     allow_room_placeholders: bool,
     depth: int,
     stack: frozenset[str],
+    budget: _RenderBudget | None = None,
 ) -> str:
     if "{" not in text:
         return text
@@ -1568,46 +1626,54 @@ def _interpolate_expressions(
                 allow_room_placeholders=allow_room_placeholders,
                 depth=depth,
                 stack=stack,
+                budget=budget,
             )
         )
         idx = close_idx + 1
     return "".join(out)
 
 
+def _strip_tail_chars(chunks: list[str], chars: str) -> None:
+    while chunks:
+        trimmed = chunks[-1].rstrip(chars)
+        if trimmed:
+            chunks[-1] = trimmed
+            return
+        chunks.pop()
+
+
 def _apply_glue(text: str) -> str:
     """Apply `<>` glue operator across line breaks while preserving intentional single space."""
     if "<>" not in text:
         return text
-    result = text
-    while "<>" in result:
-        pos = result.find("<>")
-        left = result[:pos]
-        right = result[pos + 2 :]
+    segments = text.split("<>")
+    out_chunks: list[str] = []
+    if segments[0]:
+        out_chunks.append(segments[0])
 
-        # Check horizontal trailing space right before '<>' on non-newline side
+    total_segs = len(segments)
+    for idx in range(1, total_segs):
+        seg = segments[idx]
         left_had_space = False
-        if left.endswith((" ", "\t")):
-            left_stripped = left.rstrip(" \t")
-            # Only remember a glue space if '<>' wasn't preceded solely by indentation after '\n'
-            if not left_stripped.endswith("\n") and left_stripped != "":
-                left_had_space = True
-            left = left_stripped
-        elif left.endswith("\n"):
-            left = left.rstrip("\n \t")
+        if out_chunks:
+            tail = out_chunks[-1]
+            if tail.endswith((" ", "\t")):
+                _strip_tail_chars(out_chunks, " \t")
+                if out_chunks and not out_chunks[-1].endswith("\n"):
+                    left_had_space = True
+            if out_chunks and out_chunks[-1].endswith("\n"):
+                _strip_tail_chars(out_chunks, "\n \t")
 
-        # Also trim trailing newline before '<>' when preceded by '\n   <>'
-        if left.endswith("\n"):
-            left = left.rstrip("\n \t")
+        right_had_space = seg.startswith((" ", "\t"))
+        seg_stripped = seg.lstrip(" \t\r\n")
+        has_more = idx < total_segs - 1
 
-        right_had_space = right.startswith((" ", "\t"))
-        right = right.lstrip(" \t\r\n")
+        if out_chunks and (seg_stripped or has_more) and (left_had_space or right_had_space):
+            out_chunks.append(" ")
+        if seg_stripped:
+            out_chunks.append(seg_stripped)
 
-        if left and right and (left_had_space or right_had_space):
-            spacer = " "
-        else:
-            spacer = ""
-        result = f"{left}{spacer}{right}"
-    return result
+    return "".join(out_chunks)
 
 
 def _render_snippet(
@@ -1619,9 +1685,14 @@ def _render_snippet(
     allow_room_placeholders: bool,
     depth: int,
     stack: frozenset[str],
+    budget: _RenderBudget | None = None,
 ) -> str:
     if depth >= MAX_SNIPPET_DEPTH or name in stack:
         return ""
+    if budget is not None:
+        if budget.expansions >= MAX_SNIPPET_EXPANSIONS or budget.chars >= MAX_RENDERED_CHARS:
+            return ""
+        budget.expansions += 1
     snippets = game.config.get("snippets") if isinstance(game.config, dict) else None
     if not isinstance(snippets, Mapping) or name not in snippets:
         return ""
@@ -1638,6 +1709,7 @@ def _render_snippet(
         allow_room_placeholders=allow_room_placeholders,
         _depth=depth + 1,
         _stack=stack | {name},
+        _budget=budget,
     )
 
 
@@ -1650,62 +1722,83 @@ def _eval_ast(
     allow_room_placeholders: bool,
     depth: int,
     stack: frozenset[str],
+    budget: _RenderBudget | None = None,
 ) -> str:
     parts: list[str] = []
+
+    def append_part(chunk: str) -> bool:
+        if not chunk:
+            return True
+        if budget is None:
+            parts.append(chunk)
+            return True
+        remaining = MAX_RENDERED_CHARS - budget.chars
+        if remaining <= 0:
+            return False
+        if len(chunk) > remaining:
+            chunk = chunk[:remaining]
+        parts.append(chunk)
+        budget.chars += len(chunk)
+        return budget.chars < MAX_RENDERED_CHARS
+
     for node in nodes:
+        if budget is not None and budget.chars >= MAX_RENDERED_CHARS:
+            break
         if isinstance(node, _TextNode):
-            parts.append(
-                _interpolate_expressions(
-                    game,
-                    node.text,
-                    context_npc=context_npc,
-                    params=params,
-                    allow_room_placeholders=allow_room_placeholders,
-                    depth=depth,
-                    stack=stack,
-                )
+            rendered_text = _interpolate_expressions(
+                game,
+                node.text,
+                context_npc=context_npc,
+                params=params,
+                allow_room_placeholders=allow_room_placeholders,
+                depth=depth,
+                stack=stack,
+                budget=budget,
             )
+            if not append_part(rendered_text):
+                break
         elif isinstance(node, _IncludeNode):
-            parts.append(
-                _render_snippet(
-                    game,
-                    node.name,
-                    node.args,
-                    context_npc=context_npc,
-                    allow_room_placeholders=allow_room_placeholders,
-                    depth=depth,
-                    stack=stack,
-                )
+            rendered_inc = _render_snippet(
+                game,
+                node.name,
+                node.args,
+                context_npc=context_npc,
+                allow_room_placeholders=allow_room_placeholders,
+                depth=depth,
+                stack=stack,
+                budget=budget,
             )
+            if not append_part(rendered_inc):
+                break
         elif isinstance(node, _IfNode):
             matched = False
             for branch in node.branches:
                 if _evaluate_condition_node(game, branch.condition, params):
-                    parts.append(
-                        _eval_ast(
-                            game,
-                            branch.body,
-                            context_npc=context_npc,
-                            params=params,
-                            allow_room_placeholders=allow_room_placeholders,
-                            depth=depth,
-                            stack=stack,
-                        )
-                    )
-                    matched = True
-                    break
-            if not matched and node.else_body is not None:
-                parts.append(
-                    _eval_ast(
+                    branch_text = _eval_ast(
                         game,
-                        node.else_body,
+                        branch.body,
                         context_npc=context_npc,
                         params=params,
                         allow_room_placeholders=allow_room_placeholders,
                         depth=depth,
                         stack=stack,
+                        budget=budget,
                     )
+                    append_part(branch_text)
+                    matched = True
+                    break
+            if not matched and node.else_body is not None:
+                else_text = _eval_ast(
+                    game,
+                    node.else_body,
+                    context_npc=context_npc,
+                    params=params,
+                    allow_room_placeholders=allow_room_placeholders,
+                    depth=depth,
+                    stack=stack,
+                    budget=budget,
                 )
+                append_part(else_text)
     return "".join(parts)
 
 
@@ -1718,12 +1811,14 @@ def render_text_template(
     allow_room_placeholders: bool = False,
     _depth: int = 0,
     _stack: frozenset[str] = frozenset(),
+    _budget: _RenderBudget | None = None,
 ) -> str:
     """Render declarative inline directives, {expr} interpolations, snippets, and <> glue."""
     if not text:
         return ""
     if "@" not in text and "<>" not in text and "{" not in text:
         return text
+    budget = _budget if _budget is not None else _RenderBudget()
     ast = _parse_template(text)
     rendered = _eval_ast(
         game,
@@ -1733,5 +1828,6 @@ def render_text_template(
         allow_room_placeholders=allow_room_placeholders,
         depth=_depth,
         stack=_stack,
+        budget=budget,
     )
-    return _apply_glue(rendered)
+    return _apply_glue(rendered) if _depth == 0 else rendered

@@ -69,7 +69,7 @@ class EventManager:
     @staticmethod
     def _compare_numeric(actual: float, target: float, op: str, tolerance: float) -> bool:
         if op == "==":
-            return abs(actual - target) < tolerance
+            return abs(actual - target) <= tolerance
         if op == ">=":
             return actual >= target - tolerance
         if op == "<=":
@@ -208,9 +208,12 @@ class EventManager:
                 or condition.get("target")
                 or condition.get("container")
             )
-            target_weight = float(condition.get("value", 0.0))
+            try:
+                target_weight = float(condition.get("value", 0.0))
+                tolerance = float(condition.get("tolerance", 1e-3))
+            except (TypeError, ValueError):
+                return False
             op = str(condition.get("op", "=="))
-            tolerance = float(condition.get("tolerance", 1e-3))
             scale_obj = self.game.objects.get(scale_id) if isinstance(scale_id, str) else None
             if (
                 scale_obj is not None
@@ -225,9 +228,12 @@ class EventManager:
             current_gravity = self.game.get_room_gravity(
                 room_id if isinstance(room_id, str) else self.game.location
             )
-            target_gravity = float(condition.get("value", 1.0))
+            try:
+                target_gravity = float(condition.get("value", 1.0))
+                tolerance = float(condition.get("tolerance", 1e-3))
+            except (TypeError, ValueError):
+                return False
             op = str(condition.get("op", "=="))
-            tolerance = float(condition.get("tolerance", 1e-3))
             result = self._compare_numeric(current_gravity, target_gravity, op, tolerance)
         elif condition_type == "resource":
             identifier = (
@@ -236,9 +242,12 @@ class EventManager:
                 or condition.get("id")
                 or condition.get("value")
             )
-            amount = float(condition.get("amount", condition.get("count", 1)))
+            try:
+                amount = float(condition.get("amount", condition.get("count", 1)))
+                tolerance = float(condition.get("tolerance", 1e-3))
+            except (TypeError, ValueError):
+                return False
             op = str(condition.get("op", ">="))
-            tolerance = float(condition.get("tolerance", 1e-3))
             if isinstance(identifier, str):
                 available = float(
                     CommonHandler.count_resource_in_inventory(self.game, identifier)
@@ -446,7 +455,10 @@ class EventManager:
             self.game.log("story", self.game.render_text(str(payload["description"])))
 
         if "sound_msg" in payload:
-            source_volume = max(0.0, float(payload.get("volume", 1.0)))
+            try:
+                source_volume = max(0.0, float(payload.get("volume", 1.0)))
+            except (TypeError, ValueError):
+                source_volume = 1.0
             if origin:
                 self.game.ai.notify_noise(origin, source_volume)
 
@@ -486,6 +498,18 @@ class EventManager:
 
         if "message" in payload:
             self.game.log("info", self.game.render_text(str(payload["message"])))
+        if "quest" in payload:
+            q_val = payload["quest"]
+            if isinstance(q_val, str) and q_val:
+                self.game.quests.start_quest(q_val)
+            elif isinstance(q_val, dict):
+                qid = q_val.get("id")
+                stage = q_val.get("stage")
+                if isinstance(qid, str) and qid:
+                    if stage is not None:
+                        self.game.quests.update_quest(qid, int(stage))
+                    else:
+                        self.game.quests.start_quest(qid)
         if "quest_start" in payload:
             self.game.quests.start_quest(payload["quest_start"])
         if "quest_update" in payload:
@@ -493,8 +517,9 @@ class EventManager:
             self.game.quests.update_quest(q_payload["id"], q_payload["stage"])
         if "quest_complete" in payload:
             self.game.quests.complete_quest(payload["quest_complete"])
-        if "effects" in payload:
-            self.game.effects.process(payload["effects"])
+        effects_payload = payload.get("effects", payload.get("effect"))
+        if effects_payload:
+            self.game.effects.process(effects_payload)
 
     def _execute_event(self, event: EventData) -> None:
         if self._trigger_depth >= self.MAX_TRIGGER_DEPTH:
@@ -524,6 +549,17 @@ class EventManager:
             if not ev.get("sound_msg") or not ev.get("origin_id"):
                 continue
             trigger_type = ev.get("trigger", "manual")
+            if (
+                "trigger" in ev
+                and trigger_type == "manual"
+                and not ev.get("triggered", False)
+                and "condition" not in ev
+                and "conditions" not in ev
+            ):
+                continue
+            if trigger_type == "location" and not ev.get("triggered", False):
+                if ev.get("location", ev.get("value")) != self.game.location:
+                    continue
             if trigger_type == "time" and self.game.time < ev.get("trigger_time", 0):
                 continue
             if trigger_type == "complex":

@@ -16,6 +16,7 @@ from engine.schema import (
     VocabularyData,
     validate_game_config,
 )
+from engine.strings import Texts
 
 logger = logging.getLogger(__name__)
 PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
@@ -83,7 +84,7 @@ class StoryLoader:
                 if isinstance(cfg.get("start_chapter"), str) and cfg["start_chapter"]:
                     discovered[mod_id] = cfg
             except (ImportError, OSError, AttributeError, TypeError, ValueError) as exc:
-                logger.warning("StoryLoader: Modul '%s' konnte nicht geladen werden: %s", entry.name, exc)
+                logger.warning(Texts.LOG_LOADER_MODULE_FAILED, entry.name, exc)
         return discovered
 
     @staticmethod
@@ -134,7 +135,7 @@ class StoryLoader:
         except ImportError as exc:
             if raise_on_error:
                 raise
-            logger.warning("StoryLoader: Common-Layer '%s' nicht verfügbar: %s", common_source, exc)
+            logger.warning(Texts.LOG_LOADER_COMMON_MISSING, common_source, exc)
             return _empty_common_config()
 
     @staticmethod
@@ -159,7 +160,7 @@ class StoryLoader:
         if chapter_source.lower().endswith(".json") or (
             os.path.isfile(chapter_source) and not chapter_source.lower().endswith(".py")
         ):
-            with open(chapter_source, "r", encoding="utf-8") as handle:
+            with open(chapter_source, encoding="utf-8") as handle:
                 data = json.load(handle)
             module_id = os.path.abspath(chapter_source)
             StoryLoader._resolve_dsl_files(data, Path(module_id).resolve().parent)
@@ -179,14 +180,44 @@ class StoryLoader:
 
         merged: list[dict[str, Any]] = []
         positions: dict[str, int] = {}
-        for entry in copy.deepcopy(base) + copy.deepcopy(overlay):
+        base_seen: set[str] = set()
+        for entry in copy.deepcopy(base):
+            if not isinstance(entry, dict):
+                raise ConfigurationError(
+                    Texts.ERR_LOADER_ENTRY_NOT_DICT.format(layer="Common")
+                )
             entry_id = entry.get("id")
-            if entry_id and entry_id in positions:
-                merged[positions[entry_id]] = entry
-            else:
-                if entry_id:
-                    positions[entry_id] = len(merged)
-                merged.append(entry)
+            if isinstance(entry_id, str) and entry_id:
+                if entry_id in base_seen:
+                    raise ConfigurationError(
+                        Texts.ERR_LOADER_DUPLICATE_ID.format(
+                            entry_id=entry_id, layer="Common"
+                        )
+                    )
+                base_seen.add(entry_id)
+                positions[entry_id] = len(merged)
+            merged.append(entry)
+
+        overlay_seen: set[str] = set()
+        for entry in copy.deepcopy(overlay):
+            if not isinstance(entry, dict):
+                raise ConfigurationError(
+                    Texts.ERR_LOADER_ENTRY_NOT_DICT.format(layer="Kapitel")
+                )
+            entry_id = entry.get("id")
+            if isinstance(entry_id, str) and entry_id:
+                if entry_id in overlay_seen:
+                    raise ConfigurationError(
+                        Texts.ERR_LOADER_DUPLICATE_ID.format(
+                            entry_id=entry_id, layer="Kapitel"
+                        )
+                    )
+                overlay_seen.add(entry_id)
+                if entry_id in positions:
+                    merged[positions[entry_id]] = entry
+                    continue
+                positions[entry_id] = len(merged)
+            merged.append(entry)
         return merged
 
     @staticmethod
@@ -196,19 +227,46 @@ class StoryLoader:
         """Merge relationship declarations by (source, target); chapter replaces common."""
         merged: list[dict[str, Any]] = []
         positions: dict[tuple[str, str], int] = {}
-        for entry in copy.deepcopy(base) + copy.deepcopy(overlay):
+        base_seen: set[tuple[str, str]] = set()
+        for entry in copy.deepcopy(base):
             if not isinstance(entry, dict):
                 merged.append(entry)
                 continue
             src = entry.get("source")
             tgt = entry.get("target", "player")
             key = (str(src), str(tgt)) if isinstance(src, str) and isinstance(tgt, str) else None
-            if key and key in positions:
-                merged[positions[key]] = entry
-            else:
-                if key:
-                    positions[key] = len(merged)
+            if key:
+                if key in base_seen:
+                    raise ConfigurationError(
+                        Texts.ERR_LOADER_DUPLICATE_REL.format(
+                            source=key[0], target=key[1], layer="Common"
+                        )
+                    )
+                base_seen.add(key)
+                positions[key] = len(merged)
+            merged.append(entry)
+
+        overlay_seen: set[tuple[str, str]] = set()
+        for entry in copy.deepcopy(overlay):
+            if not isinstance(entry, dict):
                 merged.append(entry)
+                continue
+            src = entry.get("source")
+            tgt = entry.get("target", "player")
+            key = (str(src), str(tgt)) if isinstance(src, str) and isinstance(tgt, str) else None
+            if key:
+                if key in overlay_seen:
+                    raise ConfigurationError(
+                        Texts.ERR_LOADER_DUPLICATE_REL.format(
+                            source=key[0], target=key[1], layer="Kapitel"
+                        )
+                    )
+                overlay_seen.add(key)
+                if key in positions:
+                    merged[positions[key]] = entry
+                    continue
+                positions[key] = len(merged)
+            merged.append(entry)
         return merged
 
     @staticmethod
@@ -424,7 +482,7 @@ class StoryLoader:
             ValueError,
             ConfigurationError,
         ) as exc:
-            logger.error("StoryLoader: Kapitel '%s' ist ungültig: %s", chapter_source, exc)
+            logger.error(Texts.LOG_LOADER_CHAPTER_INVALID, chapter_source, exc)
             if raise_on_error:
                 raise
             return None
@@ -444,7 +502,9 @@ class StoryLoader:
             )
             if not target_room_id or from_id not in rooms:
                 raise ConfigurationError(
-                    f"Layer-Link '{from_id}:{direction}' kann Tag '{to_tag}' nicht auflösen."
+                    Texts.ERR_LOADER_LINK_UNRESOLVED.format(
+                        room_id=from_id, direction=direction, tag=to_tag
+                    )
                 )
 
             rooms[from_id].setdefault("exits", {})[direction] = target_room_id
@@ -516,7 +576,7 @@ class StoryLoader:
                 "northwest": ["nw", "nordwest", "nordwesten"],
                 "southeast": ["se", "so", "südost", "südosten"],
                 "southwest": ["sw", "südwest", "südwesten"],
-                "out": ["raus", "draußen", "hinaus", "heraus", "herauskommen", "rauskommen"],
+                "out": ["raus", "draußen", "hinaus", "heraus", "herauskommen", "rauskommen", "ausgang", "out"],
             },
             "skip_words": [
                 "der",

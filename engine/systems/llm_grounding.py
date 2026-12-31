@@ -16,9 +16,9 @@ as referenceable facts.
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 from decimal import Decimal, InvalidOperation
-import re
 from typing import TYPE_CHECKING, Any
 
 from engine.access import get_connecting_doors, get_connecting_portals
@@ -44,9 +44,15 @@ LANGUAGE_NAMES: dict[str, str] = {
 }
 
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+_STRAY_THINK_TAG = re.compile(r"</?think[^>]*>", re.IGNORECASE)
+_CONTROL_TOKEN_RE = re.compile(r"<(?:start|end)_of_turn>|<\|[^|]*\|>", re.IGNORECASE)
 _WHITESPACE = re.compile(r"\s+")
-_NUMERIC_TOKEN = re.compile(r"(?<![A-Za-z0-9.,-])(-?\d+(?:[.,]\d+)?)(?![A-Za-z0-9])")
-_ALNUM_CODE_TOKEN = re.compile(r"\b(?:[A-Za-z]+-\d+|\d+[A-Za-z]+|[A-Za-z]+\d+)\b")
+_NUMERIC_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9.,])(?<![A-Za-z]-)((?:(?<![A-Za-z0-9])-)?\d+(?:[.,]\d+)?)(?![A-Za-z0-9]|-[A-Za-z])"
+)
+_ALNUM_CODE_TOKEN = re.compile(
+    r"\b(?:[A-Za-z]+-\d+[A-Za-z0-9]*|\d+-[A-Za-z]+[A-Za-z0-9]*|\d+[A-Za-z]+|[A-Za-z]+\d+)\b"
+)
 _FORBIDDEN_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bals\s+ki\b", re.IGNORECASE),
     re.compile(r"\bals\s+künstliche\s+intelligenz\b", re.IGNORECASE),
@@ -108,6 +114,9 @@ def _extract_fact_tokens(text: str) -> Counter[str]:
 
 
 def _clip(text: str, limit: int) -> str:
+    text = _THINK_BLOCK.sub(" ", text)
+    text = _STRAY_THINK_TAG.sub(" ", text)
+    text = _CONTROL_TOKEN_RE.sub(" ", text)
     text = _WHITESPACE.sub(" ", text).strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
@@ -148,6 +157,12 @@ def _room_desc(game: GameState, room_id: str) -> str:
     return re.sub(r"\{(\w+)\}", _replace, raw)
 
 
+def _npc_display_name(game: GameState, npc: NPCData) -> str:
+    if hasattr(game, "ai"):
+        return game.ai.get_display_name(npc)
+    return str(npc.get(ATTR_NAME, npc.get("id", "?")))
+
+
 def _format_npc_entry(
     game: GameState,
     other: NPCData,
@@ -155,7 +170,8 @@ def _format_npc_entry(
     include_location: bool = False,
 ) -> str:
     """Format a compact factual summary of an NPC's live state and description."""
-    name = str(other.get(ATTR_NAME, other.get("id", "?")))
+    name = _npc_display_name(game, other)
+    is_concealed = name != str(other.get(ATTR_NAME, other.get("id", "?")))
     state = str(other.get("state", "default"))
     loc_suffix = ""
     if include_location:
@@ -163,7 +179,7 @@ def _format_npc_entry(
         room_name = str(game.rooms.get(loc_id, {}).get(ATTR_NAME, loc_id))
         if room_name:
             loc_suffix = f" in {room_name}"
-    desc = _clip(str(other.get("desc", "")), 140)
+    desc = "" if is_concealed else _clip(str(other.get("desc", "")), 140)
     header = f"{name}{loc_suffix} [state: {state}]"
     return f"{header}: {desc}" if desc else header
 
@@ -278,11 +294,13 @@ def build_world_context(
         else [
             other
             for other in game.npcs
-            if other is not npc and other.get("location") == room_id
+            if other is not npc
+            and other.get("location") == room_id
+            and not other.get("remote_comms", False)
         ]
     )
     others = [
-        f"{other[ATTR_NAME]} [state: {other.get('state', 'default')}]"
+        f"{_npc_display_name(game, other)} [state: {other.get('state', 'default')}]"
         for other in local_npcs
     ]
     player_hidden = bool(game.hidden_in) and not is_remote
@@ -293,7 +311,7 @@ def build_world_context(
     share_hidden_inv = bool(settings.get("llm_share_hidden_inventory", True))
     player_items = (
         []
-        if (player_hidden or room_dark)
+        if (bool(game.hidden_in) or room_dark)
         else [
             str(obj[ATTR_NAME])
             for obj in game.objects.values()
@@ -332,7 +350,7 @@ def build_world_context(
                 portal_views.append(f"{portal_name} -> {target_name} (pitch-dark)")
             else:
                 target_npcs = [
-                    str(other[ATTR_NAME])
+                    _npc_display_name(game, other)
                     for other in game.npcs
                     if other.get("location") == conn.target_room
                     and other.get("alive") is not False
@@ -389,8 +407,8 @@ def build_world_context(
         if rel_lines:
             lines.append("Relationships:")
             lines.extend(f"- {entry}" for entry in rel_lines[:MAX_LIST_ENTRIES])
-    if room_id == game.location and not player_hidden and hasattr(game, "passive_effects"):
-        trait_lines = game.passive_effects.format_for_llm()
+    if room_id == game.location and not game.hidden_in and hasattr(game, "passive_effects"):
+        trait_lines = game.passive_effects.format_for_llm(include_visual=not room_dark)
         if trait_lines:
             lines.append("Observable player traits:")
             lines.extend(f"- {entry}" for entry in trait_lines[:MAX_LIST_ENTRIES])
@@ -425,8 +443,9 @@ def build_prompts(
     """
     lang_code, lang_name = get_target_language(game)
     genre = str(game.config.get("settings", {}).get("genre") or "text adventure")
+    npc_disp = _npc_display_name(game, npc)
     persona = (
-        f"You are roleplaying the character {npc.get(ATTR_NAME, '?')} in a "
+        f"You are roleplaying the character {npc_disp} in a "
         f"{genre}. "
         f"Personality: {npc.get('personality', 'Neutral')}. "
         f"Current mood/state: {npc.get('state', 'default')}."
@@ -522,13 +541,20 @@ def sanitize_reply(
     return text
 
 
-def preserves_core_facts(core_text: str, reply: str) -> bool:
-    """A rephrase must keep every normalized number and code of the authored line."""
+def preserves_core_facts(
+    core_text: str, reply: str, *, allowed_context: str = ""
+) -> bool:
+    """A rephrase must keep every normalized number and code of the authored line without inventing extras."""
     core_tokens = _extract_fact_tokens(core_text)
-    if not core_tokens:
-        return True
     reply_tokens = _extract_fact_tokens(reply)
-    return all(reply_tokens[token] >= count for token, count in core_tokens.items())
+    if core_tokens and not all(
+        reply_tokens[token] >= count for token, count in core_tokens.items()
+    ):
+        return False
+    allowed_tokens = set(core_tokens)
+    if allowed_context:
+        allowed_tokens.update(_extract_fact_tokens(allowed_context))
+    return all(token in allowed_tokens for token in reply_tokens)
 
 
 def build_topic_router_prompts(
@@ -538,7 +564,7 @@ def build_topic_router_prompts(
     candidates: list[tuple[str, str]],
 ) -> tuple[str, str]:
     """Build strict English prompts for mapping free player dialogue to an unlocked topic ID."""
-    npc_name = str(npc.get(ATTR_NAME, "?"))
+    npc_name = _npc_display_name(game, npc)
     topic_lines = "\n".join(f"- {topic_id}: {desc}" for topic_id, desc in candidates)
     system_prompt = (
         f"You are an intent classifier for a dialogue with the character {npc_name}.\n"

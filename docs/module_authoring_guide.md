@@ -151,7 +151,8 @@ Dictionary keys **must** match `room["id"]`. Every exit target must exist in `ro
 | `dark_desc` | `str` | Optional custom description shown instead of `desc` while the room is pitch-dark. |
 | `dark_img` | `str` | Optional custom scene image key shown instead of `img` while the room is pitch-dark (if omitted, the GUI applies a dark overlay). |
 | `img` | `str` | Optional scene image key. |
-| `state` / `states` | `str` / `dict` | Optional room state key (persisted across chapters by room ID) and metadata dict queried via the `room_state` condition and `set_room_state` effect. |
+| `state` | `str` | Optional room state key (persisted across chapters by room ID) queried via the `room_state` condition and `set_room_state` effect. |
+| `passive_effects` | `list[dict]` | Condition-gated passive traits / status effects active while in this room (`trait`, `disguise_as`, `scent`, `llm_note`, `stability_damage_multiplier`, `acoustic_boost`, `provides_light`). |
 | `desc_variants` | `list[dict]` | Condition-gated base description overrides (`{"condition": ..., "text": ..., "priority": ...}`). Highest-priority matching variant replaces `desc`. |
 | `desc_addons` | `list[dict]` | Condition-gated narrative sentences (`{"condition": ..., "text": ..., "priority": ...}`) appended dynamically after `desc`/`desc_variants` (e.g. weather, broken fixtures, time-of-day lighting). |
 | `img_variants` | `list[dict]` | Condition-gated scene image overrides (`{"condition": ..., "img": ..., "priority": ...}`). Highest-priority matching entry overrides `img`. |
@@ -535,7 +536,7 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"npc_order"` | `npc: str`, `order: str \| None` | NPC's `active_order["type"]` equals `order`. |
 | `"room_state"` | `room: str` (alias: `target`), `state: str` (alias: `value`) | Matches `rooms[room]["state"] == state`. |
 | `"room_dark"` | Optional `room: str` (defaults to current room), optional `value: bool` (default `True`) | True if `game.is_room_dark(room) == value` (takes both natural darkness and active light sources into account). |
-| `"weather"` | `value: str \| list[str]` | Matches `game.weather` against `value` (or any entry in list). |
+| `"weather"` | `value: str` or `values: list[str]` | Matches `game.weather` against `value` (or any entry in `values`). |
 | `"quest_state"` | `quest: str` (alias: `id`), optional `status`, `stage`, `outcome`, `visited_stage` | Matches quest state/history. |
 | `"stability"` | `value: float`, `op: "<" \| "<=" \| ">" \| ">=" \| "=="` | Compares `game.stability`. |
 | `"event_triggered"` | `id: str` (alias: `event`) | Event has already triggered. |

@@ -16,6 +16,7 @@ from engine.analysis import (
     validate_narrative_trees,
     validate_quest_state_graph,
 )
+from engine.narrative_dsl import DSLCompileError
 from engine.schema import ConfigurationError, validate_game_config
 from engine.story_loader import StoryLoader
 from engine.text_template import extract_bare_room_placeholders
@@ -38,7 +39,16 @@ def validate_integrity(chapter_source: str = DEFAULT_CHAPTER) -> int:
         if config is None:
             raise ConfigurationError("Kapitel konnte nicht geladen werden.")
         validate_game_config(config)
-    except (ConfigurationError, ImportError, OSError, ValueError) as exc:
+    except (
+        ConfigurationError,
+        DSLCompileError,
+        ImportError,
+        OSError,
+        ValueError,
+        SyntaxError,
+        AttributeError,
+        TypeError,
+    ) as exc:
         print(f"❌ DATENFEHLER: {exc}")
         return 1
 
@@ -142,7 +152,16 @@ def validate_module(mod_id: str, mod_cfg: dict[str, Any]) -> int:
     if exit_code == 0:
         try:
             loaded_chapters = _load_module_chapters(mod_cfg)
-        except (ConfigurationError, ImportError, OSError, ValueError) as exc:
+        except (
+            ConfigurationError,
+            DSLCompileError,
+            ImportError,
+            OSError,
+            ValueError,
+            SyntaxError,
+            AttributeError,
+            TypeError,
+        ) as exc:
             print(f"❌ KAPITEL-GRAPH: {exc}")
             return 1
         graph_errors = validate_module_chapter_graph(mod_cfg["start_chapter"], loaded_chapters)
@@ -195,14 +214,25 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         try:
             loaded_chapters = _load_module_chapters(mod_cfg)
-        except (ConfigurationError, ImportError, OSError, ValueError) as exc:
+        except (
+            ConfigurationError,
+            DSLCompileError,
+            ImportError,
+            OSError,
+            ValueError,
+            SyntaxError,
+            AttributeError,
+            TypeError,
+        ) as exc:
             print(f"❌ Kapitel konnten nicht geladen werden: {exc}")
             return 1
         print(export_module_chapter_graph_mermaid(mod_cfg["start_chapter"], loaded_chapters))
         return 0
 
     if args.export_trees:
-        target = args.source or DEFAULT_CHAPTER
+        target = args.source or (
+            StoryLoader.resolve_start_chapter(args.module) if args.module else DEFAULT_CHAPTER
+        )
         config = StoryLoader.load_chapter(target, raise_on_error=True)
         if config is None:
             print(f"❌ Kapitel '{target}' konnte nicht geladen werden.")

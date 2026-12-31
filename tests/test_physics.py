@@ -968,6 +968,174 @@ class PhysicsAndSimulationStressTests(unittest.TestCase):
             parser.parse("die karte nehmen")
             self.assertEqual(game0.objects["test_card"]["location"], LOC_INVENTORY)
 
+    def test_use_item_with_private_object_triggers_tamper_check(self) -> None:
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "Tamper Combine", "start_room": "room", "module": "tamper"},
+                "rooms": {
+                    "room": {"id": "room", "name": "Büro", "desc": "Büro.", "exits": {}}
+                },
+                "objects": {
+                    "crowbar": {
+                        "id": "crowbar",
+                        "name": "Brecheisen",
+                        "aliases": ["brecheisen"],
+                        "desc": "Eisen.",
+                        "location": LOC_INVENTORY,
+                        "type": "item",
+                        "weight": 1.0,
+                    },
+                    "safe": {
+                        "id": "safe",
+                        "name": "Wandtresor",
+                        "aliases": ["wandtresor"],
+                        "desc": "Tresor.",
+                        "location": "room",
+                        "type": "fixture",
+                        "private": True,
+                        "owner": "bob",
+                        "restricted_actions": ["use", "open", "take", "break"],
+                    },
+                    "loot": {
+                        "id": "loot",
+                        "name": "Akte",
+                        "desc": "Akte.",
+                        "location": "void",
+                        "type": "item",
+                        "weight": 0.1,
+                    },
+                },
+                "npcs": [
+                    {
+                        "id": "bob",
+                        "name": "Bob",
+                        "desc": "Wächter.",
+                        "location": "room",
+                        "behavior_id": "idle",
+                        "dialogue": {
+                            "default": {"caught_snooping": "Hände weg vom Wandtresor!"}
+                        },
+                    }
+                ],
+                "combinations": [
+                    {
+                        "id": "pry_safe",
+                        "verb": "use",
+                        "items": ["crowbar", "safe"],
+                        "result": "loot",
+                        "message": "Aufgehebelt.",
+                    }
+                ],
+            }
+        )
+        game = GameState(cfg, silent=False)
+        ActionDispatcher.dispatch(game, "use", ["brecheisen", "mit", "wandtresor"])
+        self.assertEqual(game.objects["loot"]["location"], "void")
+        self.assertTrue(any("Hände weg vom Wandtresor!" in e["text"] for e in game.logs))
+
+    def test_wave2_crafting_rollback_effect_safety_and_container_weights(self) -> None:
+        from engine.systems.effect_processor import EffectProcessingError
+
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "W2 Physics", "start_room": "room", "module": "w2phys"},
+                "rooms": {
+                    "room": {"id": "room", "name": "Labor", "desc": "Labor.", "exits": {}}
+                },
+                "npcs": [],
+                "objects": {
+                    "tray": {
+                        "id": "tray",
+                        "name": "Tablett",
+                        "aliases": ["tablett"],
+                        "location": "room",
+                        "level": 2,
+                        "type": TYPE_SURFACE,
+                        "movable": True,
+                        "weight": 0.5,
+                    },
+                    "heavy_bolt": {
+                        "id": "heavy_bolt",
+                        "name": "Schwerbolzen",
+                        "aliases": ["bolzen"],
+                        "location": "tray",
+                        "level": 2,
+                        "type": "item",
+                        "movable": False,
+                    },
+                    "crate_default": {
+                        "id": "crate_default",
+                        "name": "Kiste",
+                        "aliases": ["kiste"],
+                        "location": LOC_INVENTORY,
+                        "type": TYPE_CONTAINER,
+                        "weight": 1.0,
+                    },
+                    "ore": {
+                        "id": "ore",
+                        "name": "Erz",
+                        "aliases": ["erz"],
+                        "location": LOC_INVENTORY,
+                        "type": "item",
+                        "weight": 0.5,
+                    },
+                    "broken_craft": {
+                        "id": "broken_craft",
+                        "name": "Produkt",
+                        "location": LOC_VOID,
+                        "type": "item",
+                    },
+                },
+                "combinations": [
+                    {
+                        "id": "bad_recipe",
+                        "verb": "use",
+                        "items": ["ore", "crate_default"],
+                        "ingredients": {"ore": 1},
+                        "result": "broken_craft",
+                        "effects": [{"type": "learn", "fact": "tmp"}],
+                    }
+                ],
+                "clocks": {"c1": {"id": "c1", "name": "C1", "max": 3}},
+            }
+        )
+        g = GameState(cfg, silent=True)
+
+        # 1. Container omitting is_open defaults open in put/open/close
+        ActionDispatcher.dispatch(g, "put", ["erz", "in", "kiste"])
+        self.assertEqual(g.objects["ore"]["location"], "crate_default")
+
+        # 2. Failed effect in crafting rolls back ingredients & result
+        g.combinations[0]["effects"] = [
+            {"type": "spawn_item", "item": "ore", "location": "missing_room"}
+        ]
+        with self.assertRaises(EffectProcessingError):
+            g.crafting.perform_recipe("bad_recipe")
+        self.assertEqual(g.objects["ore"]["location"], "crate_default")
+        self.assertEqual(g.objects["broken_craft"]["location"], LOC_VOID)
+
+        # 3. Taking tray resets level=0 and leaves immovable child in room
+        g.elevation = 2
+        ActionDispatcher.dispatch(g, "take", ["tablett"])
+        self.assertEqual(g.objects["tray"]["location"], LOC_INVENTORY)
+        self.assertEqual(g.objects["tray"]["level"], 0)
+        self.assertEqual(g.objects["heavy_bolt"]["location"], "room")
+
+        # 4. drop invalidates weighed container metadata
+        g.item_meta["crate_default"] = {"weighed_exact_kg": 1.5}
+        ActionDispatcher.dispatch(g, "drop", ["erz"])
+        self.assertIsNone(g.item_meta["crate_default"]["weighed_exact_kg"])
+
+        # 5. damage_stability halts at <=0; bad clock delta raises EffectProcessingError
+        g.effects.process(
+            [
+                {"type": "damage_stability", "value": 150},
+                {"type": "learn", "fact": "should_not_run"},
+            ]
+        )
+        self.assertNotIn("should_not_run", g.knowledge)
+        with self.assertRaises(EffectProcessingError):
+            g.effects.process({"type": "clock_tick", "clock": "c1", "delta": "bad"})
 
 
 if __name__ == "__main__":

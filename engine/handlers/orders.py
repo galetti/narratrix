@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine.constants import ATTR_ALIASES, ATTR_NAME
+from engine.constants import ATTR_NAME
 from engine.handlers.common import CommonHandler
 from engine.resolver import Resolver
 from engine.schema import ACTOR_PLAYER, NPCCustomOrderData, NPCData
@@ -109,10 +109,14 @@ class OrderHandler:
 
         for tier in tiers:
             for npc in tier:
-                npc_id = Resolver.normalize_term(str(npc.get("id", "")))
-                npc_name = Resolver.normalize_term(str(npc.get(ATTR_NAME, "")))
-                aliases = [Resolver.normalize_term(a) for a in npc.get(ATTR_ALIASES, [])]
-                if norm_query == npc_id or norm_query == npc_name or norm_query in aliases:
+                concealed = Resolver._is_npc_concealed(game, npc)  # type: ignore[arg-type]
+                npc_id = "" if concealed else Resolver.normalize_term(str(npc.get("id", "")))
+                npc_name, aliases = Resolver._candidate_terms(game, npc)  # type: ignore[arg-type]
+                if (
+                    (npc_id and norm_query == npc_id)
+                    or norm_query == npc_name
+                    or norm_query in aliases
+                ):
                     return npc
 
         if exact_only:
@@ -121,8 +125,7 @@ class OrderHandler:
         for tier in tiers:
             matches: list[NPCData] = []
             for npc in tier:
-                npc_name = Resolver.normalize_term(str(npc.get(ATTR_NAME, "")))
-                aliases = [Resolver.normalize_term(a) for a in npc.get(ATTR_ALIASES, [])]
+                npc_name, aliases = Resolver._candidate_terms(game, npc)  # type: ignore[arg-type]
                 if norm_query in npc_name or any(norm_query in alias for alias in aliases):
                     matches.append(npc)
             if len(matches) == 1:
@@ -183,17 +186,21 @@ class OrderHandler:
         for ch in ".,!?;:":
             cleaned = cleaned.replace(ch, "")
         tokens = [tok for tok in cleaned.split() if tok]
-        if len(tokens) >= 2 and not OrderHandler._is_player_verb_or_direction(game, tokens[0]):
-            npc = OrderHandler._find_npc_globally(game, tokens[0], exact_only=True)
+        for prefix_len in range(min(3, len(tokens) - 1), 0, -1):
+            candidate = " ".join(tokens[:prefix_len])
+            if OrderHandler._is_player_verb_or_direction(game, candidate):
+                continue
+            npc = OrderHandler._find_npc_globally(game, candidate, exact_only=True)
             if npc is not None:
-                second = tokens[1].lower()
+                rest = tokens[prefix_len:]
+                starter = rest[0].lower()
                 is_starter = (
-                    second in (_MOVE_VERBS | _FOLLOW_VERBS | _STAY_VERBS | _DISMISS_VERBS)
-                    or OrderHandler._is_direction(game, second) is not None
-                    or OrderHandler._matches_custom_order_starter(npc, second)
+                    starter in (_MOVE_VERBS | _FOLLOW_VERBS | _STAY_VERBS | _DISMISS_VERBS)
+                    or OrderHandler._is_direction(game, starter) is not None
+                    or OrderHandler._matches_custom_order_starter(npc, starter)
                 )
                 if is_starter:
-                    return npc["id"], tokens[1:]
+                    return npc["id"], rest
 
         return None
 
@@ -282,13 +289,14 @@ class OrderHandler:
                 return room_id
             if query == Resolver.normalize_term(str(room.get(ATTR_NAME, ""))):
                 return room_id
-        matches = [
-            room_id
-            for room_id, room in game.rooms.items()
-            if query in Resolver.normalize_term(str(room.get(ATTR_NAME, "")))
-        ]
-        if len(matches) == 1:
-            return matches[0]
+        if len(query) >= 3:
+            matches = [
+                room_id
+                for room_id, room in game.rooms.items()
+                if query in Resolver.normalize_term(str(room.get(ATTR_NAME, "")))
+            ]
+            if len(matches) == 1:
+                return matches[0]
         return None
 
     @staticmethod
@@ -330,7 +338,8 @@ class OrderHandler:
         if not CommonHandler.is_npc_active(npc):
             game.log("error", Texts.ORDER_NPC_INACTIVE.format(npc=npc_name))
             return
-        orders_cfg = npc.get("orders") if isinstance(npc.get("orders"), dict) else {}
+        raw_orders = npc.get("orders")
+        orders_cfg = raw_orders if isinstance(raw_orders, dict) else {}
         is_local = npc.get("location") == game.location
         is_remote_capable = bool(
             npc.get("remote_comms", False) or orders_cfg.get("remote", False)

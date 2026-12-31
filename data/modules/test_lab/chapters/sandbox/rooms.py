@@ -25,6 +25,7 @@ ROOMS: dict[str, RoomData] = {
         },
         "acoustics": {
             "upper_deck": 0.8,
+            "soundproof_office": 0.0,
         },
         "_editor": {"x": 0, "y": 0, "z": 0},
     },
@@ -71,6 +72,9 @@ ROOMS: dict[str, RoomData] = {
             "north": "soundproof_office",
         },
         "img": "lab_briefing_anteroom",
+        "acoustics": {
+            "soundproof_office": 0.0,
+        },
         "_editor": {"x": -150, "y": 0, "z": 0},
     },
     "soundproof_office": {

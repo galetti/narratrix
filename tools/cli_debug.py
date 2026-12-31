@@ -150,6 +150,24 @@ def capture_debug_state(game: GameState, chapter_path: str = "") -> dict[str, An
                     "outcome": t_state.get("outcome"),
                 }
 
+        clocks_state: dict[str, dict[str, Any]] = {}
+        if hasattr(game, "clocks") and hasattr(game.clocks, "states"):
+            for cid, cstate in sorted(game.clocks.states.items()):
+                clocks_state[cid] = {
+                    "current": cstate.get("current"),
+                    "active": cstate.get("active"),
+                    "completed": cstate.get("completed"),
+                }
+
+        rels_state: dict[str, dict[str, Any]] = {}
+        if hasattr(game, "relationships") and hasattr(game.relationships, "relations"):
+            for (src, tgt), rec in sorted(game.relationships.relations.items()):
+                rels_state[f"{src}->{tgt}"] = {
+                    "trust": rec.get("trust"),
+                    "suspicion": rec.get("suspicion"),
+                    "attitude": rec.get("attitude"),
+                }
+
         partner = game.dialogue_partner
         partner_id = str(partner.get(ATTR_ID)) if isinstance(partner, dict) else None
 
@@ -173,6 +191,8 @@ def capture_debug_state(game: GameState, chapter_path: str = "") -> dict[str, An
             "quests": quests_state,
             "triggered_events": triggered_events,
             "trees": trees_state,
+            "clocks": clocks_state,
+            "relationships": rels_state,
             "object_states": object_states,
         }
 
@@ -192,6 +212,10 @@ def compute_state_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[st
         diff["time_delta"] = time_delta
     if before.get("weather") != after.get("weather"):
         diff["weather"] = {"from": before.get("weather"), "to": after.get("weather")}
+    if before.get("elevation") != after.get("elevation"):
+        diff["elevation"] = {"from": before.get("elevation"), "to": after.get("elevation")}
+    if before.get("stability") != after.get("stability"):
+        diff["stability"] = {"from": before.get("stability"), "to": after.get("stability")}
     if before.get("hidden_in") != after.get("hidden_in"):
         diff["hidden_in"] = {"from": before.get("hidden_in"), "to": after.get("hidden_in")}
     if (
@@ -242,12 +266,16 @@ def compute_state_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[st
             b_npc.get("state") != a_npc.get("state")
             or b_npc.get("display_name") != a_npc.get("display_name")
             or b_npc.get("active_order") != a_npc.get("active_order")
+            or b_npc.get("alive") != a_npc.get("alive")
+            or b_npc.get("incapacitated") != a_npc.get("incapacitated")
         ):
             npcs_state_changed[npc_id] = {
                 "from_state": b_npc.get("state"),
                 "to_state": a_npc.get("state"),
                 "display_name": a_npc.get("display_name"),
                 "active_order": a_npc.get("active_order"),
+                "alive": a_npc.get("alive"),
+                "incapacitated": a_npc.get("incapacitated"),
             }
     if npcs_moved:
         diff["npcs_moved"] = npcs_moved
@@ -286,6 +314,24 @@ def compute_state_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[st
     if objects_changed:
         diff["objects_changed"] = objects_changed
 
+    c_before = before.get("clocks", {})
+    c_after = after.get("clocks", {})
+    clocks_changed: dict[str, dict[str, Any]] = {}
+    for cid in sorted(set(c_before) | set(c_after)):
+        if c_before.get(cid) != c_after.get(cid):
+            clocks_changed[cid] = {"from": c_before.get(cid), "to": c_after.get(cid)}
+    if clocks_changed:
+        diff["clocks_changed"] = clocks_changed
+
+    r_before = before.get("relationships", {})
+    r_after = after.get("relationships", {})
+    rels_changed: dict[str, dict[str, Any]] = {}
+    for rkey in sorted(set(r_before) | set(r_after)):
+        if r_before.get(rkey) != r_after.get(rkey):
+            rels_changed[rkey] = {"from": r_before.get(rkey), "to": r_after.get(rkey)}
+    if rels_changed:
+        diff["relationships_changed"] = rels_changed
+
     return diff
 
 
@@ -306,6 +352,10 @@ def format_diff_lines(diff: dict[str, Any]) -> list[str]:
         lines.append(f"  time: {sign}{delta}m")
     if "weather" in diff:
         lines.append(f"  weather: {diff['weather']['from']} -> {diff['weather']['to']}")
+    if "elevation" in diff:
+        lines.append(f"  elevation: {diff['elevation']['from']} -> {diff['elevation']['to']}")
+    if "stability" in diff:
+        lines.append(f"  stability: {diff['stability']['from']} -> {diff['stability']['to']}")
     if "hidden_in" in diff:
         lines.append(f"  hidden_in: {diff['hidden_in']['from']} -> {diff['hidden_in']['to']}")
     if "dialogue" in diff:
@@ -343,6 +393,10 @@ def format_diff_lines(diff: dict[str, Any]) -> list[str]:
         )
     for obj_id, och in diff.get("objects_changed", {}).items():
         lines.append(f"  obj[{obj_id}]: {och['from']} -> {och['to']}")
+    for cid, cch in diff.get("clocks_changed", {}).items():
+        lines.append(f"  clock[{cid}]: {cch['from']} -> {cch['to']}")
+    for rkey, rch in diff.get("relationships_changed", {}).items():
+        lines.append(f"  rel[{rkey}]: {rch['from']} -> {rch['to']}")
     return lines
 
 
@@ -1062,17 +1116,22 @@ class TerminalDebugSession:
         self._log_cursor = len(self.game.logs)
 
         chapter_changed: str | None = None
-        with self.game.lock:
-            pending_chapter = self.game.pending_chapter_load
-        if pending_chapter:
-            transfer_state = self.game.export_transfer_state()
-            chapter_logs = self.load_chapter(
-                pending_chapter,
-                transfer_state=transfer_state,
-                run_initial_look=True,
-            )
-            new_logs.extend(chapter_logs)
-            chapter_changed = self.current_chapter
+        try:
+            with self.game.lock:
+                pending_chapter = self.game.pending_chapter_load
+            if pending_chapter:
+                transfer_state = self.game.export_transfer_state()
+                chapter_logs = self.load_chapter(
+                    pending_chapter,
+                    transfer_state=transfer_state,
+                    run_initial_look=True,
+                )
+                new_logs.extend(chapter_logs)
+                chapter_changed = self.current_chapter
+        except Exception as exc:  # noqa: BLE001 - Keep runner alive on invalid chapter transition
+            had_exception = True
+            self.game.log("error", f"Kapitelwechsel fehlgeschlagen: {exc}")
+            new_logs.append(self.game.logs[-1])
 
         after = capture_debug_state(self.game, self.current_chapter)
         diff = compute_state_diff(before, after)
@@ -1320,7 +1379,11 @@ def main(
         if args.script is not None:
             script_path = Path(args.script)
             if not script_path.is_file():
-                _emit(f"Skriptdatei nicht gefunden: {script_path}")
+                err_msg = f"Skriptdatei nicht gefunden: {script_path}"
+                if args.jsonl:
+                    _emit(json.dumps({"error": err_msg}, ensure_ascii=False))
+                else:
+                    _emit(err_msg)
                 return 1
             batch_commands.extend(_load_script_lines(script_path))
         if args.commands is not None:

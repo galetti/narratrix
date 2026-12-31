@@ -211,18 +211,40 @@ ITEMS: dict[str, ObjectData] = {
     },
     "code_sheet_1": {
         "id": "code_sheet_1",
-        "name": "Verschlüsselter Zettel #1",
-        "aliases": ["zettel", "code", "notiz", "papier", "codezettel", "codezettel #1", "codezettel 1"],
+        "name": "Verschlüsselter Codezettel #1",
+        "aliases": [
+            "code",
+            "codezettel",
+            "codezettel #1",
+            "codezettel 1",
+            "code 1",
+            "zettel",
+            "notizzettel",
+            "blatt",
+            "papier",
+            "verschluesselter zettel",
+            "verschlüsselter zettel",
+            "verschluesselter codezettel",
+            "verschlüsselter codezettel",
+        ],
         "location": LOC_VOID,
         "type": TYPE_ITEM,
         "weight": 0.02,
-        "read_text": "Code #1: ‚XQ VM KP TR LB …‘ – ohne ein passendes Chiffrierbuch ergibt die Buchstabenfolge keinen Sinn.",
-        "desc": "Ein Blatt mit Zahlen und Buchstaben aus dem Geheimfach des Klaviers.",
+        "read_text": "Code #1: ‚XQ VM KP TR LB …‘ – ohne den passenden Schlüssel oder ein Chiffrierbuch ergibt die Folge keinen Sinn.",
+        "desc": "Ein gefalteter Notizzettel mit einer Kolonne aus Buchstabenpaaren.",
     },
     "pirates_book": {
         "id": "pirates_book",
-        "name": "Buch 'Die Piraten'",
-        "aliases": ["buch", "piraten", "piratenbuch", "die piraten"],
+        "name": "Buch „Die Piraten“",
+        "aliases": [
+            "piratenbuch",
+            "buch",
+            "die piraten",
+            "buch die piraten",
+            "piraten",
+            "roman",
+            "pirates_book",
+        ],
         "location": "marie_bookshelf",
         "type": TYPE_ITEM,
         "weight": 0.6,
@@ -230,7 +252,10 @@ ITEMS: dict[str, ObjectData] = {
             "„Die Piraten der Gesellschaftsinseln“ – auf einer der letzten Seiten sind mit Bleistift "
             "ein Brunnen, ein Gezeitenteich und die Worte „Drei Tote wiegen zwei Tote“ unterstrichen."
         ),
-        "desc": "Ein abgegriffenes Buch über die Piraten von Maupiti. Mehrere Stellen über den alten Brunnen sind unterstrichen.",
+        "desc": (
+            "Ein abgegriffener, in dunkles Leder gebundener Roman über die Piraten der Südsee. "
+            "Einige Seiten sind hastig markiert."
+        ),
     },
     "garden_paper": {
         "id": "garden_paper",

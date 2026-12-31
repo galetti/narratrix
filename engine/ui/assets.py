@@ -8,6 +8,7 @@ try:
 except ImportError:  # Allow headless imports without pygame installed.
     pygame = None  # type: ignore[assignment]
 
+from engine.strings import Texts
 from engine.ui.config import PROJECT_ROOT
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ class AssetLoader:
                 self.cache[img_id] = img
                 return img
             except (pygame.error, OSError) as exc:
-                logger.error("Fehler beim Laden von '%s': %s", img_id, exc)
+                logger.error(Texts.LOG_ASSET_LOAD_ERROR, img_id, exc)
 
         self.cache[img_id] = None
         return None

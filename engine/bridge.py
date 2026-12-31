@@ -4,14 +4,16 @@ import copy
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import threading
 import time
-from typing import Any, Callable
-from urllib.parse import quote
 import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
 
+import engine.theme as theme
 from engine.action_dispatcher import ActionDispatcher
 from engine.game_state import GameState
 from engine.handlers.system import SystemHandler
@@ -19,7 +21,7 @@ from engine.parser.rule_based import RuleBasedParser
 from engine.parser.spacy_parser import SpacyParser
 from engine.schema import GameSnapshot
 from engine.story_loader import StoryLoader
-import engine.theme as theme
+from engine.strings import Texts
 from engine.ui.assets import AssetLoader
 from engine.ui.config import PROJECT_ROOT, load_system_config
 from engine.ui.minimap import build_minimap_layout
@@ -112,7 +114,9 @@ class NarratrixSession:
     ) -> dict[str, Any]:
         new_config = StoryLoader.load_chapter(chapter_source, raise_on_error=True)
         if not new_config:
-            raise ValueError(f"Kapitel '{chapter_source}' konnte nicht geladen werden.")
+            raise ValueError(
+                Texts.ERR_BRIDGE_CHAPTER_LOAD_FAILED.format(chapter=chapter_source)
+            )
 
         sys_sec = self.sys_config.get("system", {})
         game_sec = self.sys_config.get("game", {})
@@ -188,16 +192,16 @@ class NarratrixSession:
         if not cleaned:
             return self.get_payload()
 
+        self._broadcast(
+            {
+                "type": "busy",
+                "session_id": self.session_id,
+                "busy": True,
+                "command": cleaned,
+            }
+        )
         with self._cmd_lock:
             self.busy = True
-            self._broadcast(
-                {
-                    "type": "busy",
-                    "session_id": self.session_id,
-                    "busy": True,
-                    "command": cleaned,
-                }
-            )
             try:
                 if echo:
                     self.game.log("user", f"> {cleaned}")
@@ -229,8 +233,8 @@ class NarratrixSession:
                 self.version += 1
                 payload = self.get_payload()
 
-            self._broadcast({"type": "snapshot", "session_id": self.session_id, "data": payload})
-            return payload
+        self._broadcast({"type": "snapshot", "session_id": self.session_id, "data": payload})
+        return payload
 
     def update_settings(
         self,
@@ -280,7 +284,7 @@ class NarratrixSession:
                 filepath = os.path.join(SystemHandler.get_save_dir(), filename)
                 if os.path.isfile(filepath):
                     try:
-                        with open(filepath, "r", encoding="utf-8") as handle:
+                        with open(filepath, encoding="utf-8") as handle:
                             raw_data = json.load(handle)
                         if isinstance(raw_data, dict):
                             meta = raw_data.get("meta")
@@ -422,6 +426,12 @@ class NarratrixSession:
         with self._listeners_lock:
             self._listeners.pop(listener_id, None)
 
+    def close(self) -> None:
+        """Notify subscribers and release listener references on session teardown."""
+        self._broadcast({"type": "closed", "session_id": self.session_id})
+        with self._listeners_lock:
+            self._listeners.clear()
+
     def _broadcast(self, event: dict[str, Any]) -> None:
         with self._listeners_lock:
             callbacks = list(self._listeners.values())
@@ -447,6 +457,7 @@ class SessionManager:
         )
         self._lock: threading.Lock = threading.Lock()
         self._sessions: dict[str, NarratrixSession] = {}
+        self._pending_creations: int = 0
 
     def list_modules(self) -> dict[str, Any]:
         """Return discovered Narratrix modules plus the configured default module."""
@@ -489,25 +500,40 @@ class SessionManager:
             or "deep_zero"
         )
         session_id = uuid.uuid4().hex[:12]
-        session = NarratrixSession(
-            session_id=session_id,
-            target=chosen_target,
-            parser_mode=parser_mode,
-            llm_enabled=llm_enabled,
-            llm_model=llm_model,
-            ui_mode=ui_mode,
-            show_affordances=show_affordances,
-            show_quest_hud=show_quest_hud,
-            sys_config=self.sys_config,
-        )
+        evicted_sessions: list[NarratrixSession] = []
         with self._lock:
-            while len(self._sessions) >= self.max_sessions:
-                oldest_id = min(
-                    self._sessions,
-                    key=lambda sid: self._sessions[sid].last_activity,
-                )
-                self._sessions.pop(oldest_id, None)
-            self._sessions[session_id] = session
+            while (
+                len(self._sessions) + self._pending_creations >= self.max_sessions
+                and self._sessions
+            ):
+                idle_ids = [sid for sid, sess in self._sessions.items() if not sess.busy]
+                pool = idle_ids if idle_ids else list(self._sessions)
+                oldest_id = min(pool, key=lambda sid: self._sessions[sid].last_activity)
+                popped = self._sessions.pop(oldest_id, None)
+                if popped is not None:
+                    evicted_sessions.append(popped)
+            self._pending_creations += 1
+
+        for old_sess in evicted_sessions:
+            old_sess.close()
+
+        try:
+            session = NarratrixSession(
+                session_id=session_id,
+                target=chosen_target,
+                parser_mode=parser_mode,
+                llm_enabled=llm_enabled,
+                llm_model=llm_model,
+                ui_mode=ui_mode,
+                show_affordances=show_affordances,
+                show_quest_hud=show_quest_hud,
+                sys_config=self.sys_config,
+            )
+            with self._lock:
+                self._sessions[session_id] = session
+        finally:
+            with self._lock:
+                self._pending_creations = max(0, self._pending_creations - 1)
         return session
 
     def get_session(self, session_id: str) -> NarratrixSession | None:
@@ -516,7 +542,11 @@ class SessionManager:
 
     def delete_session(self, session_id: str) -> bool:
         with self._lock:
-            return self._sessions.pop(session_id, None) is not None
+            popped = self._sessions.pop(session_id, None)
+        if popped is None:
+            return False
+        popped.close()
+        return True
 
     def list_sessions(self) -> list[dict[str, Any]]:
         with self._lock:

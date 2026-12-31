@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from collections import deque
 import hashlib
 import math
+from collections import deque
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from engine.constants import ATTR_NAME, LOC_VOID
@@ -65,7 +65,7 @@ def generate_future_matrix(
             origin = event.get("origin_id")
             if origin in snapshot["rooms"]:
                 snapshot["rooms"][origin]["events"].append(
-                    event.get("title", event["id"])
+                    event.get("title") or event.get("id") or "event"
                 )
         timeline.append(snapshot)
 
@@ -263,6 +263,8 @@ def validate_quest_state_graph(config: dict[str, Any]) -> list[str]:
     walk(config.get("narrative_trees", {}), "narrative_trees")
     walk(config.get("rooms", {}), "rooms")
     walk(config.get("objects", {}), "objects")
+    walk(config.get("clocks", {}), "clocks")
+    walk(config.get("passive_effects", []), "passive_effects")
 
     return issues
 
@@ -351,7 +353,7 @@ def _collect_external_producers(config: dict[str, Any], skip_tree_id: str) -> tu
             if isinstance(res_id, str) and res_id:
                 ext_items.add(res_id)
 
-    for section in ("events", "narrative_matrix", "combinations", "npcs", "rooms", "objects"):
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "rooms", "objects", "clocks", "passive_effects"):
         walk_payloads(config.get(section, []))
     for tid, tdef in config.get("narrative_trees", {}).items():
         if tid != skip_tree_id:
@@ -557,7 +559,7 @@ def validate_narrative_trees(config: dict[str, Any]) -> list[str]:
             for idx, item in enumerate(node):
                 walk_conditions(item, f"{context}[{idx}]")
 
-    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees", "rooms", "objects"):
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees", "rooms", "objects", "clocks", "passive_effects"):
         walk_conditions(config.get(section, {}), section)
 
     return issues
@@ -617,7 +619,7 @@ def _extract_load_chapter_targets(config: dict[str, Any]) -> list[tuple[str, Any
             for idx, item in enumerate(node):
                 walk(item, f"{context}[{idx}]")
 
-    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees", "rooms", "objects"):
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees", "rooms", "objects", "clocks", "passive_effects"):
         if section in config:
             walk(config[section], section)
     return targets
@@ -652,7 +654,7 @@ def _collect_tree_state_conditions(config: dict[str, Any]) -> list[tuple[str, di
             for idx, item in enumerate(node):
                 walk(item, f"{context}[{idx}]")
 
-    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees", "rooms", "objects"):
+    for section in ("events", "narrative_matrix", "combinations", "npcs", "narrative_trees", "rooms", "objects", "clocks", "passive_effects"):
         if section in config:
             walk(config[section], section)
     return collected
@@ -1175,7 +1177,7 @@ def build_world_inspection(
                     "title": str(tdef.get("title") or tid),
                     "desc": str(tdef.get("desc") or ""),
                     "start_node": str(tdef.get("start_node") or ""),
-                    "auto_start": bool(tdef.get("auto_start", False)),
+                    "auto_start": bool(tdef.get("auto_start", True)),
                     "carry_over": bool(tdef.get("carry_over", False)),
                     "depends_on": list(tdef.get("depends_on") or []),
                     "exclusive_with": list(tdef.get("exclusive_with") or []),
@@ -1231,19 +1233,22 @@ def build_world_inspection(
                 to_label = str(entry.get("to"))
             elif "start_time" in entry or "end_time" in entry:
                 raw_s = int(entry.get("start_time", 0))
-                raw_e = int(entry.get("end_time", raw_s + 60))
+                has_end = "end_time" in entry and entry.get("end_time") is not None
+                raw_e = int(entry["end_time"]) if has_end else None
                 if base_min is not None:
                     start_min = (base_min + raw_s) % 1440
-                    end_min = (base_min + raw_e) % 1440
-                    if end_min == 0 and raw_e > raw_s:
-                        end_min = 1440
                     from_label = _format_minute_label(base_min + raw_s, base_min)
-                    to_label = _format_minute_label(base_min + raw_e, base_min)
+                    if raw_e is not None:
+                        end_min = (base_min + raw_e) % 1440
+                        if end_min == 0 and raw_e > raw_s:
+                            end_min = 1440
+                        to_label = _format_minute_label(base_min + raw_e, base_min)
                 else:
                     start_min = raw_s
-                    end_min = raw_e
                     from_label = f"T+{raw_s}m"
-                    to_label = f"T+{raw_e}m"
+                    if raw_e is not None:
+                        end_min = raw_e
+                        to_label = f"T+{raw_e}m"
             else:
                 from_label = "Immer"
                 to_label = ""

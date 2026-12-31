@@ -295,6 +295,49 @@ caught_stealing: Finger weg von {target}!
         with self.assertRaises(DSLCompileError):
             compile_dialogue_dsl(":: tree t\n  :: node n terminal\n", npc_id="bob")
 
+    def test_dsl_macro_dag_expansion_budget_raises_compile_error(self) -> None:
+        lines: list[str] = []
+        for idx in range(6):
+            lines.append(f":: macro m{idx}")
+            for _ in range(4):
+                lines.append(f"  @include m{idx + 1}")
+        lines.extend([":: macro m6", "  Hallo.", ":: dialogue bob", "  greeting:", "    @include m0"])
+        with self.assertRaises(DSLCompileError):
+            compile_narrative_dsl("\n".join(lines), source_name="dag.ndsl")
+
+    def test_wave2_inline_macros_in_dsl_files_and_missing_default_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            (tmp_path / "ext.ndsl").write_text(
+                ":: dialogue bob\n  + shared:\n    @include inline_macro\n",
+                encoding="utf-8",
+            )
+            cfg = _base_config()
+            cfg["dsl"] = ":: macro inline_macro\n  Shared Macro Text!\n"
+            cfg["dsl_files"] = ["ext.ndsl"]
+            chapter_path = tmp_path / "chapter.json"
+            chapter_path.write_text(json.dumps(cfg), encoding="utf-8")
+
+            loaded = StoryLoader.load_chapter(str(chapter_path), raise_on_error=True)
+            assert loaded is not None
+            self.assertEqual(
+                loaded["npcs"][0]["dialogue"]["default"]["shared"]["text"],
+                "Shared Macro Text!",
+            )
+
+        bad_state_cfg = _base_config()
+        bad_state_cfg["npcs"][0] = {
+            "id": "bob",
+            "name": "Bob",
+            "desc": "Stegwart.",
+            "location": "dock",
+            "state": "alert",
+            "states": {"alert": {"dialogue": {"greeting": "Achtung!"}}},
+        }
+        bad_state_cfg["dsl"] = ":: dialogue bob\n  greeting: Hallo.\n"
+        with self.assertRaises((ConfigurationError, DSLCompileError)):
+            validate_game_config(bad_state_cfg)
+
 
 if __name__ == "__main__":
     unittest.main()

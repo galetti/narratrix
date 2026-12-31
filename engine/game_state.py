@@ -5,7 +5,8 @@ import logging
 import random
 import threading
 from collections import deque
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from engine.access import get_connecting_doors, get_connecting_portals, get_exit_doors
 from engine.constants import (
@@ -41,23 +42,22 @@ from engine.schema import (
     RecipeData,
     RoomData,
 )
+from engine.strings import Texts
 from engine.systems.acoustics import AcousticsSystem
 from engine.systems.ai import AISystem
 from engine.systems.clocks import ClockManager
 from engine.systems.connections import ConnectionSystem
-from engine.systems.crafting import CraftResult, CraftingSystem
+from engine.systems.crafting import CraftingSystem, CraftResult
 from engine.systems.dialogue_system import DialogueSystem
 from engine.systems.effect_processor import EffectProcessingError, EffectProcessor
-from engine.systems.narrative_tree import NarrativeTreeManager
 from engine.systems.event_manager import EventManager
+from engine.systems.narrative_tree import NarrativeTreeManager
 from engine.systems.object_behavior import ObjectBehaviorSystem
 from engine.systems.passive_effects import PassiveEffectSystem
 from engine.systems.pathfinder import Pathfinder
 from engine.systems.quest_manager import QuestManager
 from engine.systems.relationships import RelationshipManager
-from engine.strings import Texts
 from engine.text_template import render_text_template
-
 
 logger = logging.getLogger(__name__)
 SAVE_SCHEMA_VERSION: int = 2
@@ -141,17 +141,17 @@ class GameState:
             for event in self.events.events:
                 if event.get("id") in fired_ids:
                     event["triggered"] = True
-        self.trees: NarrativeTreeManager = NarrativeTreeManager(self)
-        self.trees.load_definitions(
-            config.get("narrative_trees", {}),
-            transfer_trees=transfer_state.get("trees") if transfer_state else None,
-        )
         self.clocks: ClockManager = ClockManager(self)
         self.clocks.load_definitions(
             config.get("clocks", {}),
             transfer_clocks=transfer_state.get("clocks") if transfer_state else None,
         )
         self.passive_effects: PassiveEffectSystem = PassiveEffectSystem(self)
+        self.trees: NarrativeTreeManager = NarrativeTreeManager(self)
+        self.trees.load_definitions(
+            config.get("narrative_trees", {}),
+            transfer_trees=transfer_state.get("trees") if transfer_state else None,
+        )
 
         if not self.silent:
             intro = config.get("meta", {}).get("intro")
@@ -277,6 +277,8 @@ class GameState:
             for obj_id, saved_fields in transfer_state.get("persisted_objects", {}).items():
                 target_obj = self.objects.get(obj_id)
                 if not target_obj or target_obj.get("location") == LOC_INVENTORY:
+                    continue
+                if target_obj.get("persist_across_chapters") is False:
                     continue
                 if not isinstance(saved_fields, dict):
                     continue
@@ -475,39 +477,40 @@ class GameState:
 
     def is_item_combinable(self, obj: ObjectData, mode: str) -> bool:
         """Determine whether ``obj`` should be shown as combinable under ``mode``."""
-        obj_id = obj.get(ATTR_ID)
-        res_id = obj.get("resource_id")
+        with self.lock:
+            obj_id = obj.get(ATTR_ID)
+            res_id = obj.get("resource_id")
 
-        def _recipe_uses_obj(recipe: RecipeData) -> bool:
-            if isinstance(obj_id, str) and (
-                obj_id in recipe.get("items", [])
-                or obj_id in recipe.get("tools", [])
-                or obj_id in recipe.get("ingredients", {})
-            ):
-                return True
-            if isinstance(res_id, str) and res_id and res_id in recipe.get("ingredients", {}):
-                return True
+            def _recipe_uses_obj(recipe: RecipeData) -> bool:
+                if isinstance(obj_id, str) and (
+                    obj_id in recipe.get("items", [])
+                    or obj_id in recipe.get("tools", [])
+                    or obj_id in recipe.get("ingredients", {})
+                ):
+                    return True
+                if isinstance(res_id, str) and res_id and res_id in recipe.get("ingredients", {}):
+                    return True
+                return False
+
+            if mode == "all":
+                if obj.get("combinable_hint") is False:
+                    return False
+                return obj.get("combinable_hint") is True or any(
+                    _recipe_uses_obj(recipe) for recipe in self.combinations
+                )
+            if mode == "discovered":
+                if obj.get("combinable_hint") is True:
+                    return True
+                if obj.get("combinable_hint") is False:
+                    return False
+                return any(
+                    _recipe_uses_obj(recipe)
+                    and isinstance(recipe.get("blueprint"), str)
+                    and bool(recipe.get("blueprint"))
+                    and recipe["blueprint"] in self.knowledge
+                    for recipe in self.combinations
+                )
             return False
-
-        if mode == "all":
-            if obj.get("combinable_hint") is False:
-                return False
-            return obj.get("combinable_hint") is True or any(
-                _recipe_uses_obj(recipe) for recipe in self.combinations
-            )
-        if mode == "discovered":
-            if obj.get("combinable_hint") is True:
-                return True
-            if obj.get("combinable_hint") is False:
-                return False
-            return any(
-                _recipe_uses_obj(recipe)
-                and isinstance(recipe.get("blueprint"), str)
-                and bool(recipe.get("blueprint"))
-                and recipe["blueprint"] in self.knowledge
-                for recipe in self.combinations
-            )
-        return False
 
     def build_inventory_table(self) -> InventoryTableData:
         """Build the structured tabular inventory view for CLI, GUI, and snapshot consumers."""
@@ -639,6 +642,7 @@ class GameState:
                 row: InventoryTableRow = {
                     "id": item_id,
                     "item": display_name,
+                    "raw_name": str(item_obj[ATTR_NAME]),
                     "found_at": found_label,
                     "used": used_label,
                     "ever_used": ever_used,
@@ -669,7 +673,7 @@ class GameState:
 
             def _format_cells(values: list[str]) -> str:
                 padded: list[str] = []
-                for col, width, val in zip(columns, col_widths, values):
+                for col, width, val in zip(columns, col_widths, values, strict=False):
                     padded.append(val.rjust(width) if col["align"] == "right" else val.ljust(width))
                 return " | ".join(padded).rstrip()
 
@@ -728,17 +732,22 @@ class GameState:
     def set_npc_state(self, npc: NPCData, new_state: str | None) -> None:
         with self.lock:
             if npc.get("states") and new_state not in npc["states"]:
-                raise ValueError(f"NPC '{npc.get('id')}': Zustand '{new_state}' fehlt.")
+                raise ValueError(
+                    Texts.ERR_NPC_STATE_MISSING.format(
+                        npc_id=npc.get("id"), state=new_state
+                    )
+                )
             if new_state is not None:
                 npc["state"] = new_state
             self._hydrate_npc(npc)
 
     def clone(self) -> GameState:
         with self.lock:
-            clone = GameState(self.config, silent=True)
-            clone.rng = random.Random(self.rng.randrange(1 << 30))
+            clone = GameState(copy.deepcopy(self.config), silent=True)
+            clone.rng = random.Random()
+            clone.rng.setstate(self.rng.getstate())
             if not clone.deserialize_state(self.serialize_state(), allow_chapter_mismatch=False):
-                raise ValueError("GameState konnte nicht geklont werden.")
+                raise ValueError(Texts.ERR_CLONE_FAILED)
             clone.silent = True
             return clone
 
@@ -902,6 +911,16 @@ class GameState:
                     return self.is_dark_time_phase()
             return False
 
+    def _player_provides_light(self) -> bool:
+        if not (hasattr(self, "passive_effects") and self.passive_effects.provides_light()):
+            return False
+        if self.hidden_in:
+            spot = self.objects.get(self.hidden_in)
+            if spot and spot.get("type") == TYPE_CONTAINER and not spot.get("is_open", False):
+                if not spot.get("transparent", False):
+                    return False
+        return True
+
     def is_room_dark(
         self, room_id: str | None = None, *, _visited: frozenset[str] = frozenset()
     ) -> bool:
@@ -912,7 +931,7 @@ class GameState:
                 return False
             if self.get_active_light_sources(rid):
                 return False
-            if rid == self.location and hasattr(self, "passive_effects") and self.passive_effects.provides_light():
+            if rid == self.location and self._player_provides_light():
                 return False
             if not hasattr(self, "connections"):
                 return True
@@ -925,7 +944,11 @@ class GameState:
                     continue
                 visited.add(curr)
                 if curr != rid:
-                    if not self.is_room_naturally_dark(curr) or self.get_active_light_sources(curr):
+                    if (
+                        not self.is_room_naturally_dark(curr)
+                        or self.get_active_light_sources(curr)
+                        or (curr == self.location and self._player_provides_light())
+                    ):
                         return False
                 for conn in self.connections.get_connections_to(curr):
                     if conn.light_mode == "full" and conn.source_room not in visited:
@@ -999,7 +1022,7 @@ class GameState:
 
             room = self.rooms.get(room_id)
             if not room:
-                return f"ERROR: Raum '{room_id}' nicht gefunden."
+                return Texts.ERR_ROOM_NOT_FOUND.format(room_id=room_id)
 
             if self.is_room_dark(room_id):
                 dark_raw = room.get("dark_desc")
@@ -1809,14 +1832,16 @@ class GameState:
             old_clock_states = copy.deepcopy(self.clocks.states)
             try:
                 if not isinstance(data, dict):
-                    raise ValueError("Spielstand muss ein JSON-Objekt sein.")
+                    raise ValueError(Texts.ERR_SAVE_NOT_DICT)
                 meta = data.get("meta", {})
                 if not isinstance(meta, dict):
-                    raise ValueError("Metadaten im Spielstand fehlen oder sind ungültig.")
+                    raise ValueError(Texts.ERR_SAVE_META_INVALID)
                 if meta.get("schema_version") != SAVE_SCHEMA_VERSION:
                     raise ValueError(
-                        f"Saveformat {meta.get('schema_version')} wird nicht unterstützt "
-                        f"(erwartet: {SAVE_SCHEMA_VERSION})."
+                        Texts.ERR_SAVE_SCHEMA_UNSUPPORTED.format(
+                            found=meta.get("schema_version"),
+                            expected=SAVE_SCHEMA_VERSION,
+                        )
                     )
                 saved_chapter = meta.get("chapter")
                 current_chapter = self.config.get("meta", {}).get("module")
@@ -1827,34 +1852,38 @@ class GameState:
                     and saved_chapter != current_chapter
                 ):
                     raise ValueError(
-                        f"Spielstand gehört zu '{saved_chapter}', nicht zu '{current_chapter}'."
+                        Texts.ERR_SAVE_CHAPTER_MISMATCH.format(
+                            saved=saved_chapter, current=current_chapter
+                        )
                     )
 
                 raw_rooms = data["rooms"]
                 raw_objects = data["objects"]
                 raw_npcs = data["npcs"]
                 if not isinstance(raw_rooms, dict) or not raw_rooms:
-                    raise ValueError("'rooms' im Spielstand ungültig.")
+                    raise ValueError(Texts.ERR_SAVE_FIELD_INVALID.format(field="rooms"))
                 if not isinstance(raw_objects, dict):
-                    raise ValueError("'objects' im Spielstand ungültig.")
+                    raise ValueError(Texts.ERR_SAVE_FIELD_INVALID.format(field="objects"))
                 if not isinstance(raw_npcs, list):
-                    raise ValueError("'npcs' im Spielstand ungültig.")
+                    raise ValueError(Texts.ERR_SAVE_FIELD_INVALID.format(field="npcs"))
 
                 raw_combinations = data.get("combinations", self.combinations)
                 if not isinstance(raw_combinations, list):
-                    raise ValueError("'combinations' im Spielstand ungültig.")
+                    raise ValueError(
+                        Texts.ERR_SAVE_FIELD_INVALID.format(field="combinations")
+                    )
                 raw_events = data.get("events", [])
                 if not isinstance(raw_events, list):
-                    raise ValueError("'events' im Spielstand ungültig.")
+                    raise ValueError(Texts.ERR_SAVE_FIELD_INVALID.format(field="events"))
                 raw_quests = data.get("quests", {})
                 if not isinstance(raw_quests, dict):
-                    raise ValueError("'quests' im Spielstand ungültig.")
+                    raise ValueError(Texts.ERR_SAVE_FIELD_INVALID.format(field="quests"))
                 raw_knowledge = data.get("knowledge", [])
                 if not isinstance(raw_knowledge, (list, set, tuple)):
-                    raise ValueError("'knowledge' im Spielstand ungültig.")
+                    raise ValueError(Texts.ERR_SAVE_FIELD_INVALID.format(field="knowledge"))
                 raw_item_meta = data.get("item_meta", {})
                 if not isinstance(raw_item_meta, dict):
-                    raise ValueError("'item_meta' im Spielstand ungültig.")
+                    raise ValueError(Texts.ERR_SAVE_FIELD_INVALID.format(field="item_meta"))
                 new_item_meta: dict[str, ItemMetaData] = {
                     str(k): copy.deepcopy(v)
                     for k, v in raw_item_meta.items()
@@ -1862,17 +1891,21 @@ class GameState:
                 }
                 raw_tamper = data.get("tamper_tracker", {})
                 if not isinstance(raw_tamper, dict):
-                    raise ValueError("'tamper_tracker' im Spielstand ungültig.")
+                    raise ValueError(
+                        Texts.ERR_SAVE_FIELD_INVALID.format(field="tamper_tracker")
+                    )
                 new_tamper_tracker: dict[str, dict[str, Any]] = {}
                 for k, v in raw_tamper.items():
                     if not isinstance(k, str) or not isinstance(v, dict):
-                        raise ValueError("Eintrag in 'tamper_tracker' ungültig.")
+                        raise ValueError(Texts.ERR_SAVE_TAMPER_ENTRY_INVALID)
                     new_tamper_tracker[k] = copy.deepcopy(v)
 
                 new_rooms = copy.deepcopy(raw_rooms)
                 new_location = data["location"]
                 if not isinstance(new_location, str) or new_location not in new_rooms:
-                    raise ValueError(f"Gespeicherter Raum '{new_location}' fehlt.")
+                    raise ValueError(
+                        Texts.ERR_SAVE_ROOM_MISSING.format(room_id=new_location)
+                    )
                 raw_prev = data.get("previous_location")
                 new_previous_location = (
                     raw_prev if isinstance(raw_prev, str) and raw_prev in new_rooms else None
@@ -1897,16 +1930,18 @@ class GameState:
                 new_knowledge = set(raw_knowledge)
                 new_hidden_in = data.get("hidden_in")
                 if new_hidden_in is not None and new_hidden_in not in new_objects:
-                    raise ValueError(f"Versteck-Objekt '{new_hidden_in}' fehlt.")
+                    raise ValueError(
+                        Texts.ERR_SAVE_HIDDEN_MISSING.format(obj_id=new_hidden_in)
+                    )
                 new_game_over = bool(data.get("game_over", False))
 
                 for npc in new_npcs:
                     if not isinstance(npc, dict):
-                        raise ValueError("NPC-Eintrag im Spielstand ungültig.")
+                        raise ValueError(Texts.ERR_SAVE_NPC_ENTRY_INVALID)
                     self._prepare_npc_state(npc)
                 for obj in new_objects.values():
                     if not isinstance(obj, dict):
-                        raise ValueError("Objekt-Eintrag im Spielstand ungültig.")
+                        raise ValueError(Texts.ERR_SAVE_OBJECT_ENTRY_INVALID)
                     obj.setdefault(ATTR_TEMP, 20)
                     obj.setdefault(ATTR_MATTER, MATTER_SOLID)
 
@@ -1950,7 +1985,9 @@ class GameState:
                 self.disambiguation = None
                 self.dialogue_active = False
                 self.dialogue_partner = None
+                self.last_subject_id = None
                 self.logs.clear()
+                self.dialogue_system._session_seq += 1
                 self.dialogue_system._conversation_history.clear()
                 self.dialogue_system.last_route_info = None
 
@@ -1970,5 +2007,5 @@ class GameState:
                 self.trees.states = old_tree_states
                 self.relationships.relations = old_relationships
                 self.clocks.states = old_clock_states
-                logger.error("Laden fehlgeschlagen: %s", exc)
+                logger.error(Texts.LOG_LOAD_FAILED, exc)
                 return False

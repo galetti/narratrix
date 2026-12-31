@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import io
 import os
 from pathlib import Path
 from typing import Any
@@ -60,12 +61,15 @@ MAUPITI_EP3: str = "data.modules.maupiti.chapters.ep3_finale.config"
 
 class RuleBasedParserTests(unittest.TestCase):
     game_config: dict[str, Any]
+    ep1_config: dict[str, Any]
 
     @classmethod
     def setUpClass(cls) -> None:
         config = StoryLoader.load_chapter(EP0, raise_on_error=True)
-        assert config is not None
+        ep1 = StoryLoader.load_chapter(EP1, raise_on_error=True)
+        assert config is not None and ep1 is not None
         cls.game_config = config
+        cls.ep1_config = ep1
 
     def setUp(self) -> None:
         self.game = GameState(copy.deepcopy(self.game_config))
@@ -84,8 +88,7 @@ class RuleBasedParserTests(unittest.TestCase):
         self.assertEqual(self.game.location, "central_hub")
 
     def test_climb_directional_phrases_use_room_climbable(self) -> None:
-        ep1_cfg = StoryLoader.load_chapter(EP1, raise_on_error=True)
-        assert ep1_cfg is not None
+        ep1_cfg = copy.deepcopy(self.ep1_config)
         ep1_game = GameState(ep1_cfg, silent=True)
         ep1_parser = RuleBasedParser(ep1_game)
 
@@ -256,6 +259,7 @@ class EngineCoreTests(unittest.TestCase):
     ep2: dict[str, Any]
     ep3: dict[str, Any]
     maupiti_ep1: dict[str, Any]
+    maupiti_ep3: dict[str, Any]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -265,6 +269,7 @@ class EngineCoreTests(unittest.TestCase):
         ep2 = StoryLoader.load_chapter(EP2, raise_on_error=True)
         ep3 = StoryLoader.load_chapter(EP3, raise_on_error=True)
         maupiti_ep1 = StoryLoader.load_chapter(MAUPITI_EP1, raise_on_error=True)
+        maupiti_ep3 = StoryLoader.load_chapter(MAUPITI_EP3, raise_on_error=True)
         assert (
             ep0 is not None
             and ep0_arrival is not None
@@ -272,6 +277,7 @@ class EngineCoreTests(unittest.TestCase):
             and ep2 is not None
             and ep3 is not None
             and maupiti_ep1 is not None
+            and maupiti_ep3 is not None
         )
         cls.ep0 = ep0
         cls.ep0_arrival = ep0_arrival
@@ -279,6 +285,7 @@ class EngineCoreTests(unittest.TestCase):
         cls.ep2 = ep2
         cls.ep3 = ep3
         cls.maupiti_ep1 = maupiti_ep1
+        cls.maupiti_ep3 = maupiti_ep3
 
     def test_chapters_validate_and_intro_is_loaded(self) -> None:
         validate_game_config(copy.deepcopy(self.ep0))
@@ -288,13 +295,8 @@ class EngineCoreTests(unittest.TestCase):
         validate_game_config(copy.deepcopy(self.ep3))
         validate_game_config(copy.deepcopy(self.maupiti_ep1))
         self.assertEqual(validate_quest_state_graph(self.maupiti_ep1), [])
-        maupiti_ep3 = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep3_finale.config",
-            raise_on_error=True,
-        )
-        assert maupiti_ep3 is not None
-        validate_game_config(copy.deepcopy(maupiti_ep3))
-        self.assertEqual(validate_quest_state_graph(maupiti_ep3), [])
+        validate_game_config(copy.deepcopy(self.maupiti_ep3))
+        self.assertEqual(validate_quest_state_graph(self.maupiti_ep3), [])
         game = GameState(self.ep1)
         texts = [entry["text"] for entry in game.logs]
         self.assertTrue(any("Andockklammern" in text for text in texts))
@@ -616,6 +618,62 @@ class EngineCoreTests(unittest.TestCase):
 
         self.assertEqual(issues, [])
 
+    def test_runtime_german_strings_centralized_in_strings_py(self) -> None:
+        import re
+
+        german_diag_re = re.compile(
+            r"[äöüÄÖÜß]|\b(Fehler|Ungültig|Unbekannt|Fehlt|muss|darf|nicht|keine|kein|Laden|Speichern|Raum|Objekt|Kapitel|Zwischenablage|Dialog|Uhr|Baum|Quest|Szene)\b"
+        )
+        root = Path(__file__).resolve().parent.parent
+        runtime_files: list[Path] = [
+            root / "engine" / "game_state.py",
+            root / "engine" / "bridge.py",
+            root / "engine" / "llm_bridge.py",
+        ]
+        runtime_files.extend(sorted((root / "engine" / "handlers").glob("*.py")))
+        runtime_files.extend(sorted((root / "engine" / "ui").glob("*.py")))
+        runtime_files.extend(
+            p
+            for p in sorted((root / "engine" / "systems").glob("*.py"))
+            if p.name != "llm_grounding.py"
+        )
+
+        # Minimal allowlist for German parser/grammar inflection & command tokens in handlers.
+        allowed_tokens: dict[str, set[str]] = {
+            "engine/handlers/common.py": {"fläche", "tüte", "hülle", "röhre"},
+            "engine/handlers/dialogue.py": {"tschüss"},
+            "engine/handlers/movement.py": {"zurück"},
+        }
+        hits: list[str] = []
+        for py_file in runtime_files:
+            rel = str(py_file.relative_to(root))
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
+            doc_nodes: set[ast.AST] = set()
+            for node in ast.walk(tree):
+                if isinstance(
+                    node,
+                    (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef),
+                ):
+                    if (
+                        node.body
+                        and isinstance(node.body[0], ast.Expr)
+                        and isinstance(node.body[0].value, ast.Constant)
+                        and isinstance(node.body[0].value.value, str)
+                    ):
+                        doc_nodes.add(node.body[0].value)
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Constant)
+                    and isinstance(node.value, str)
+                    and node not in doc_nodes
+                ):
+                    if node.value in allowed_tokens.get(rel, set()):
+                        continue
+                    if german_diag_re.search(node.value):
+                        hits.append(f"{rel}:{node.lineno}: {node.value!r}")
+
+        self.assertEqual(hits, [])
+
     def test_parse_cli_args_module_shorthand_flags(self) -> None:
         from main_gui import parse_cli_args
 
@@ -752,11 +810,7 @@ class EngineCoreTests(unittest.TestCase):
     def test_play_command_edge_cases_and_schema_validation(self) -> None:
         from engine.strings import Texts
 
-        config = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep1_disappearance.config"
-        )
-        self.assertIsNotNone(config)
-        assert config is not None
+        config = copy.deepcopy(self.maupiti_ep1)
         game = GameState(config)
         game.location = "saloon"
         parser = RuleBasedParser(game)
@@ -807,12 +861,18 @@ class EngineCoreTests(unittest.TestCase):
 
 class EffectAndHardeningTests(unittest.TestCase):
     game_config: dict[str, Any]
+    ep1: dict[str, Any]
+    maupiti_ep1: dict[str, Any]
 
     @classmethod
     def setUpClass(cls) -> None:
         config = StoryLoader.load_chapter(EP0, raise_on_error=True)
-        assert config is not None
+        ep1 = StoryLoader.load_chapter(EP1, raise_on_error=True)
+        maupiti_ep1 = StoryLoader.load_chapter(MAUPITI_EP1, raise_on_error=True)
+        assert config is not None and ep1 is not None and maupiti_ep1 is not None
         cls.game_config = config
+        cls.ep1 = ep1
+        cls.maupiti_ep1 = maupiti_ep1
 
     def setUp(self) -> None:
         self.game = GameState(copy.deepcopy(self.game_config))
@@ -1191,8 +1251,7 @@ class EffectAndHardeningTests(unittest.TestCase):
     def test_sim_viewer_bfs_layout_separates_deep_zero_rooms(self) -> None:
         from tools.sim_viewer import compute_room_layout
 
-        cfg = StoryLoader.load_chapter(EP1, raise_on_error=True)
-        assert cfg is not None
+        cfg = copy.deepcopy(self.ep1)
         layout = compute_room_layout(cfg["rooms"])
         self.assertEqual(set(layout.keys()), set(cfg["rooms"].keys()))
         self.assertEqual(len(set(layout.values())), len(cfg["rooms"]))
@@ -1600,12 +1659,7 @@ class EffectAndHardeningTests(unittest.TestCase):
         self.assertIsNone(game.hidden_in)
 
     def test_hide_reflexive_pronoun_and_exit_synonyms(self) -> None:
-        from engine.story_loader import StoryLoader
-
-        cfg = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep1_disappearance.config",
-            raise_on_error=True,
-        )
+        cfg = copy.deepcopy(self.maupiti_ep1)
         g = GameState(cfg)
         g.location = "marie_room"
         p = RuleBasedParser(g)
@@ -1786,11 +1840,13 @@ class EffectAndHardeningTests(unittest.TestCase):
 
 class InventoryTableTests(unittest.TestCase):
     base_vocab: dict[str, Any]
+    ep0: dict[str, Any]
 
     @classmethod
     def setUpClass(cls) -> None:
         ep0_cfg = StoryLoader.load_chapter(EP0, raise_on_error=True)
         assert ep0_cfg is not None
+        cls.ep0 = ep0_cfg
         cls.base_vocab = copy.deepcopy(ep0_cfg.get("vocabulary", {}))
 
     @classmethod
@@ -2447,6 +2503,192 @@ class InventoryTableTests(unittest.TestCase):
         aff_off = game.get_snapshot()["affordances"]
         self.assertFalse(aff_off["enabled"])
         self.assertEqual(aff_off["chips"], [])
+
+    def test_wave1_story_loader_dups_clone_isolation_ausgang_and_disambiguation(self) -> None:
+        from engine.schema import ConfigurationError
+        from engine.story_loader import StoryLoader
+
+        # 1. StoryLoader rejects intra-layer duplicate IDs (while allowing overlay over base)
+        with self.assertRaises(ConfigurationError):
+            StoryLoader._merge_by_id(
+                [],
+                [{"id": "dup_e", "trigger": "manual"}, {"id": "dup_e", "trigger": "manual"}],
+            )
+        with self.assertRaises(ConfigurationError):
+            StoryLoader._merge_by_id(
+                [{"id": "dup_c", "trigger": "manual"}, {"id": "dup_c", "trigger": "manual"}],
+                [],
+            )
+        merged = StoryLoader._merge_by_id(
+            [{"id": "shared", "val": 1}], [{"id": "shared", "val": 2}]
+        )
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["val"], 2)
+
+        # 2. GameState.clone() preserves source RNG and isolates config/quests, deserialize resets last_subject_id
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "Clone & Disambig", "start_room": "room_a", "module": "w1"},
+                "rooms": {
+                    "room_a": {
+                        "id": "room_a",
+                        "name": "Raum A",
+                        "desc": "Start.",
+                        "exits": {"out": "room_b"},
+                    },
+                    "room_b": {
+                        "id": "room_b",
+                        "name": "Draußen",
+                        "desc": "Außen.",
+                        "exits": {"south": "room_a"},
+                    },
+                },
+                "objects": {
+                    "book_1": {
+                        "id": "book_1",
+                        "name": "Buch der Geheimnisse Alpha",
+                        "aliases": ["buch geheimnisse"],
+                        "desc": "A",
+                        "location": "room_a",
+                        "type": "item",
+                        "weight": 0.5,
+                    },
+                    "book_2": {
+                        "id": "book_2",
+                        "name": "Buch der Geheimnisse Beta",
+                        "aliases": ["buch geheimnisse"],
+                        "desc": "B",
+                        "location": "room_a",
+                        "type": "item",
+                        "weight": 0.5,
+                    },
+                    "red_ball": {
+                        "id": "red_ball",
+                        "name": "Rote Kugel",
+                        "desc": "Kugel",
+                        "location": "inventory",
+                        "type": "item",
+                        "weight": 0.2,
+                    },
+                    "crate_1": {
+                        "id": "crate_1",
+                        "name": "Rote Kiste Holz",
+                        "desc": "Holz",
+                        "location": "room_a",
+                        "type": "container",
+                        "is_open": True,
+                    },
+                    "crate_2": {
+                        "id": "crate_2",
+                        "name": "Rote Kiste Metall",
+                        "desc": "Metall",
+                        "location": "room_a",
+                        "type": "container",
+                        "is_open": True,
+                    },
+                },
+                "npcs": [],
+                "quests": {
+                    "q1": {
+                        "title": "Quest 1",
+                        "stages": {0: {"desc": "Start"}},
+                        "start_stage": 0,
+                    }
+                },
+                "vocabulary": StoryLoader._get_default_vocabulary(),
+            }
+        )
+        g = GameState(cfg, silent=False)
+        rng_before = g.rng.getstate()
+        cloned = g.clone()
+        self.assertEqual(g.rng.getstate(), rng_before)
+        cloned.config["meta"]["title"] = "Mutated"
+        cloned.quests.definitions["q1"]["title"] = "MutatedQ"
+        self.assertEqual(g.config["meta"]["title"], "Clone & Disambig")
+        self.assertEqual(g.quests.definitions["q1"]["title"], "Quest 1")
+
+        g.last_subject_id = "stale_entity"
+        snap_save = g.serialize_state()
+        self.assertTrue(g.deserialize_state(snap_save))
+        self.assertIsNone(g.last_subject_id)
+
+        # 3. Disambiguation with pre-cleaned stopwords ("buch der geheimnisse")
+        p = RuleBasedParser(g)
+        p.parse("untersuche buch der geheimnisse")
+        self.assertIsNotNone(g.disambiguation)
+        p.parse("Buch der Geheimnisse Beta")
+        self.assertIsNone(g.disambiguation)
+        self.assertTrue(any(e["text"] == "B" for e in g.logs))
+
+        # 4. Disambiguation with shared prefix tokens in two-object command ("put rote kugel in rote kiste")
+        p.parse("lege rote kugel in rote kiste")
+        self.assertIsNotNone(g.disambiguation)
+        p.parse("Rote Kiste Metall")
+        self.assertIsNone(g.disambiguation)
+        self.assertEqual(g.objects["red_ball"]["location"], "crate_2")
+
+        # 5. Clickable "Ausgang" exit affordance command ("ausgang") moves via "out"
+        aff_out = [c["command"] for c in g.build_affordances()["chips"] if c["kind"] == "exit"]
+        self.assertIn("ausgang", aff_out)
+        p.parse("ausgang")
+        self.assertEqual(g.location, "room_b")
+
+    def test_wave2_parser_pending_escape_orders_cli_debug_and_tools(self) -> None:
+        from tools.cli_debug import compute_state_diff, main as cli_debug_main
+        from tools.sim_viewer import _DIR_OFFSETS, run_viewer
+
+        cfg = copy.deepcopy(self.ep0)
+        cfg["npcs"].append(
+            {
+                "id": "jean_luc",
+                "name": "Jean Luc",
+                "aliases": ["jean luc"],
+                "location": "central_hub",
+                "orders": {"enabled": True},
+                "dialogue": {"default": {"greeting": "Ja?"}},
+            }
+        )
+        g = GameState(validate_game_config(cfg), silent=True)
+        p = RuleBasedParser(g)
+
+        # 1. "nach norden" & "in richtung süden"
+        p.parse("nach norden")
+        self.assertEqual(g.location, "test_chamber")
+        p.parse("in richtung süden")
+        self.assertEqual(g.location, "central_hub")
+
+        # 2. _handle_pending lets meta command "look"/"help" escape cleanly
+        p.parse("benutze")
+        ActionDispatcher.dispatch(g, "use", ["stahlschlüssel"])
+        g.pending_interaction = {"verb": "use", "args": ["laterne"]}
+        p.parse("hilfe")
+        self.assertIsNone(g.pending_interaction)
+
+        # 3. Unpunctuated multi-word NPC order & <3 char room substring rejected
+        from engine.handlers.orders import OrderHandler
+
+        self.assertIsNotNone(OrderHandler.extract_addressed_order(g, "Jean Luc geh nach norden"))
+        self.assertIsNone(OrderHandler._resolve_room_target(g, ["ce"]))
+
+        # 4. cli_debug --jsonl emits JSON on missing script & diffs extended fields
+        err_buf = io.StringIO()
+        code = cli_debug_main(["--module", "test_lab", "--script", "/no/such/file.txt", "--jsonl"], stdout=err_buf)
+        self.assertEqual(code, 1)
+        self.assertIn('"error":', err_buf.getvalue())
+        diffs = compute_state_diff(
+            {"location": "a", "elevation": 0, "stability": 100.0, "clocks": {"c": {"current": 0}}},
+            {"location": "a", "elevation": 1, "stability": 80.0, "clocks": {"c": {"current": 2}}},
+        )
+        self.assertEqual(diffs["elevation"], {"from": 0, "to": 1})
+        self.assertEqual(diffs["stability"], {"from": 100.0, "to": 80.0})
+
+        # 5. sim_viewer supports diagonal directions and handles missing chapter
+        for d in ("northeast", "northwest", "southeast", "southwest"):
+            self.assertIn(d, _DIR_OFFSETS)
+        with patch("tools.sim_viewer.StoryLoader.load_chapter", return_value=None), patch(
+            "sys.argv", ["sim_viewer", "nonexistent_mod"]
+        ):
+            run_viewer()
 
 
 if __name__ == "__main__":

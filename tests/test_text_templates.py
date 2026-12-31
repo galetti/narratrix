@@ -381,6 +381,66 @@ class TestTextTemplates(unittest.TestCase):
         caught_logs = [entry["text"] for entry in game.get_logs()[start_idx:]]
         self.assertTrue(any("Finger weg von Frachtkiste bei diesem Sauwetter" in line for line in caught_logs))
 
+    def test_snippet_dag_explosion_recursion_limits_and_linear_glue(self) -> None:
+        from engine.text_template import _apply_glue, parse_inline_condition
+
+        # 1. Exponential snippet DAG ("Billion Laughs") rejected statically and bounded at runtime
+        dag_snippets = {
+            f"s{i}": " ".join([f"@include s{i + 1}"] * 4)
+            for i in range(6)
+        }
+        dag_snippets["s6"] = "boom"
+        with self.assertRaises(TemplateSyntaxError):
+            validate_snippet_registry(dag_snippets)
+
+        cfg = _base_config()
+        cfg["snippets"] = dag_snippets
+        game = GameState(cfg, silent=True)
+        rendered = render_text_template(game, "@include s0")
+        self.assertLessEqual(len(rendered), 100_000)
+
+        # 2. Deeply nested conditions and @if blocks fail cleanly with TemplateSyntaxError
+        with self.assertRaises(TemplateSyntaxError):
+            parse_inline_condition(("not " * 40) + "dark")
+        with self.assertRaises(TemplateSyntaxError):
+            parse_inline_condition(("(" * 40) + "dark" + (")" * 40))
+        deep_if = ("@if dark: " * 30) + "x" + ("@endif" * 30)
+        with self.assertRaises(TemplateSyntaxError):
+            validate_text_template(deep_if)
+
+        # 3. Linear glue matches expected edge cases and handles 5,000 markers quickly
+        self.assertEqual(_apply_glue("A <>   <> B"), "A B")
+        self.assertEqual(_apply_glue("A\n   <>   \nB"), "A B")
+        self.assertEqual(_apply_glue("A<><>B"), "AB")
+        self.assertEqual(_apply_glue("A <>   \n"), "A")
+        many = ("wort <>\n   ") * 5000 + "ende"
+        glued = _apply_glue(many)
+        self.assertTrue(glued.startswith("wort wort "))
+        self.assertTrue(glued.endswith(" ende"))
+
+    def test_wave2_crlf_visited_stage_and_unknown_snippet_args(self) -> None:
+        cfg = _base_config()
+        cfg["rooms"]["dock"]["desc"] = "@if dark:\r\nDunkel.\r\n@else:\r\nHell.\r\n@endif"
+        cfg["objects"]["sea_chest"]["desc"] = (
+            "@if quest:main_case.visited_stage == 0: Bekannt.@endif"
+        )
+        cfg["quests"] = {
+            "main_case": {
+                "title": "Main Case",
+                "stages": {0: {"desc": "Start"}},
+                "start_stage": 0,
+            }
+        }
+        game = GameState(validate_game_config(copy.deepcopy(cfg)), silent=True)
+        game.quests.start_quest("main_case")
+        self.assertEqual(game.render_room_desc("dock"), "\r\nHell.\r\n")
+        self.assertEqual(game.render_object_desc(game.objects["sea_chest"]), "Bekannt.")
+
+        bad_cfg = _base_config()
+        bad_cfg["rooms"]["dock"]["desc"] = '{snippet:cautious_reply(bogus="x")}'
+        with self.assertRaises((TemplateSyntaxError, ConfigurationError)):
+            validate_game_config(bad_cfg)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,10 +19,10 @@ from engine.constants import (
     TYPE_CONTAINER,
     TYPE_SCENERY,
 )
+from engine.handlers.common import CommonHandler
 from engine.resolver import AmbiguityError, ResolutionError, Resolver
 from engine.schema import ObjectData
 from engine.strings import Texts
-from engine.handlers.common import CommonHandler
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -47,7 +47,8 @@ class MovementHandler:
             if portal not in room_objects:
                 room_objects.append(portal)
         for obj in room_objects:
-                if obj.get('type') == TYPE_SCENERY: continue
+                if obj.get('type') == TYPE_SCENERY:
+                    continue
                 if is_dark and not game.connections.is_object_visible_in_dark(obj, room_id):
                     continue
                 
@@ -55,8 +56,10 @@ class MovementHandler:
                 level_info = ""
                 
                 if obj_level != game.elevation:
-                    if obj_level > game.elevation: level_info = Texts.LEVEL_INFO_UP.format(level=obj_level)
-                    else: level_info = Texts.LEVEL_INFO_DOWN.format(level=obj_level)
+                    if obj_level > game.elevation:
+                        level_info = Texts.LEVEL_INFO_UP.format(level=obj_level)
+                    else:
+                        level_info = Texts.LEVEL_INFO_DOWN.format(level=obj_level)
 
                 name = obj[ATTR_NAME]
                 
@@ -340,7 +343,7 @@ class MovementHandler:
                         MovementHandler._climb_target(game, climbable_candidates[0])
                         return
                     if len(climbable_candidates) > 1:
-                        raise AmbiguityError(climbable_candidates, err.query_words)
+                        raise AmbiguityError(climbable_candidates, err.query_words) from err
                     climb_candidate = None
                 if climb_candidate and climb_candidate.get(ATTR_CLIMBABLE, False):
                     MovementHandler.climb(game, candidate_words)

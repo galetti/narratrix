@@ -3,7 +3,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from engine.resolver import AmbiguityError, Resolver, ResolutionError
+from engine.access import (
+    _root_entity_and_location,
+    is_directly_reachable,
+    reach_error,
+)
 from engine.constants import (
     ATTR_ID,
     ATTR_MATTER,
@@ -20,14 +24,10 @@ from engine.constants import (
     TYPE_SCENERY,
     TYPE_SURFACE,
 )
-from engine.strings import Texts
 from engine.handlers.common import CommonHandler
-from engine.access import (
-    _root_entity_and_location,
-    is_directly_reachable,
-    reach_error,
-)
+from engine.resolver import AmbiguityError, ResolutionError, Resolver
 from engine.schema import DialogueOptionData, NPCData, ObjectData
+from engine.strings import Texts
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -45,7 +45,8 @@ class InventoryHandler:
 
     @staticmethod
     def take(game: GameState, args: list[str]) -> None:
-        if game.hidden_in: return game.log('error', Texts.ERR_HIDDEN)
+        if game.hidden_in:
+            return game.log('error', Texts.ERR_HIDDEN)
         
         # Check "take X with Y"
         separators = ["mit", "with", "using"]
@@ -75,7 +76,8 @@ class InventoryHandler:
             skipped_observed: list[dict[str, Any]] = []
             affected_scales: list[dict[str, Any]] = []
             for item in candidates:
-                if item.get(ATTR_MATTER) == MATTER_LIQUID: continue
+                if item.get(ATTR_MATTER) == MATTER_LIQUID:
+                    continue
                 
                 # Check Reach (Reichweite)
                 if not is_directly_reachable(game, item, upward_reach=1):
@@ -128,13 +130,14 @@ class InventoryHandler:
                 if len(room_candidates) == 1:
                     target = room_candidates[0]
                 elif len(room_candidates) > 1:
-                    raise AmbiguityError(room_candidates, exc.query_words)
+                    raise AmbiguityError(room_candidates, exc.query_words) from exc
                 else:
                     raise
             if target:
                 if not any(target is obj for obj in game.objects.values()):
                     return game.log('error', Texts.TAKE_CANNOT_PERSON)
-                if target['location'] == LOC_INVENTORY: return game.log('info', Texts.TAKE_ALREADY)
+                if target['location'] == LOC_INVENTORY:
+                    return game.log('info', Texts.TAKE_ALREADY)
                 if not InventoryHandler._is_takeable(target):
                     return game.log('error', Texts.TAKE_TOO_HEAVY)
                 
@@ -244,7 +247,9 @@ class InventoryHandler:
                         game.tick(1)
                         return
 
+                old_surface_level = int(target.get('level', game.elevation))
                 target['location'] = LOC_INVENTORY
+                target['level'] = 0
                 game.record_item_found(target, source_location=old_loc)
                 if used_reach_tool is not None:
                     game.record_item_used(used_reach_tool, "reach")
@@ -255,18 +260,32 @@ class InventoryHandler:
                     contents = [o for o in game.objects.values() if o['location'] == target[ATTR_ID]]
                     names: list[str] = []
                     for item in contents:
+                        if (
+                            item.get('movable') is False
+                            or item.get(ATTR_MATTER) == MATTER_LIQUID
+                            or not CommonHandler.check_observed_action(game, item, "take")
+                        ):
+                            item['location'] = (
+                                old_loc if old_loc in game.rooms else game.location
+                            )
+                            item['level'] = old_surface_level
+                            continue
                         item['location'] = LOC_INVENTORY
+                        item['level'] = 0
                         game.record_item_found(item, source_location=old_loc)
                         names.append(item[ATTR_NAME])
-                    if names: game.log('info', Texts.TAKE_STORED_ALSO.format(', '.join(names)))
+                    if names:
+                        game.log('info', Texts.TAKE_STORED_ALSO.format(', '.join(names)))
                 
                 CommonHandler.log_scale_updates(game, old_scales)
                 game.tick(1)
-        except ResolutionError as e: game.log('error', str(e))
+        except ResolutionError as e:
+            game.log('error', str(e))
 
     @staticmethod
     def drop(game: GameState, args: list[str]) -> None:
-        if game.hidden_in: return game.log('error', Texts.ERR_HIDDEN)
+        if game.hidden_in:
+            return game.log('error', Texts.ERR_HIDDEN)
         
         clean_args = Resolver.clean_args(args)
         try:
@@ -274,9 +293,11 @@ class InventoryHandler:
             if target:
                 if target.get(ATTR_MATTER) == MATTER_LIQUID:
                     return game.log('error', Texts.TAKE_LIQUID_ERROR)
+                old_loc = target.get('location')
                 target['location'] = game.location
                 # Item landet auf aktueller Ebene
                 target['level'] = game.elevation
+                game.invalidate_container_weight(old_loc)
                 
                 drop_msg = (
                     Texts.DROP_ZERO_G_SUCCESS.format(item=target[ATTR_NAME])
@@ -285,7 +306,8 @@ class InventoryHandler:
                 )
                 game.log('success', drop_msg)
                 game.tick(1)
-        except ResolutionError as e: game.log('error', str(e))
+        except ResolutionError as e:
+            game.log('error', str(e))
 
     @staticmethod
     def _split_item_and_npc_args(game: GameState, args: list[str]) -> tuple[list[str], list[str]]:
@@ -295,12 +317,22 @@ class InventoryHandler:
         for idx in reversed(sep_indices):
             left = args[:idx]
             right = args[idx + 1 :]
-            if left and right and Resolver.find_mentioned_npc(game, right) is not None:
-                return left, right
+            if left and right:
+                try:
+                    found = Resolver.find_mentioned_npc(game, right) is not None
+                except AmbiguityError:
+                    found = True
+                if found:
+                    return left, right
 
         if game.dialogue_active and game.dialogue_partner is not None:
-            if len(args) >= 2 and Resolver.find_mentioned_npc(game, [args[-1]]) is not None:
-                return args[:-1], [args[-1]]
+            if len(args) >= 2:
+                try:
+                    found_last = Resolver.find_mentioned_npc(game, [args[-1]]) is not None
+                except AmbiguityError:
+                    found_last = True
+                if found_last:
+                    return args[:-1], [args[-1]]
             return list(args), []
 
         if sep_indices:
@@ -424,6 +456,7 @@ class InventoryHandler:
                             obj['location'] = LOC_VOID
                             _void_recursive(obj[ATTR_ID])
 
+                old_loc = item.get('location')
                 if item.get('is_resource'):
                     remaining = int(item.get('count', 1)) - 1
                     if remaining > 0:
@@ -433,6 +466,7 @@ class InventoryHandler:
                 else:
                     item['location'] = LOC_VOID
                     _void_recursive(item[ATTR_ID])
+                game.invalidate_container_weight(old_loc)
                 for t_id in trigger_ids:
                     game.add_knowledge(t_id)
                 if was_lit and game.is_room_dark(game.location):
@@ -442,6 +476,9 @@ class InventoryHandler:
                 game.record_item_used(item, "show")
                 game.dialogue_active = True
                 game.dialogue_partner = npc
+                if not was_dialogue_active:
+                    game.dialogue_system._session_seq += 1
+                expected_seq = game.dialogue_system._session_seq
                 game.dialogue_system._conversation_history.clear()
 
                 if not was_dialogue_active:
@@ -459,6 +496,13 @@ class InventoryHandler:
         game.dialogue_system.print_dialogue(npc, reaction_entry)
 
         with game.lock:
+            if (
+                not game.dialogue_active
+                or game.dialogue_partner is not npc
+                or game.dialogue_system._session_seq != expected_seq
+                or game.game_over
+            ):
+                return
             effects = reaction_entry.get('effects', reaction_entry.get('effect'))
             if effects:
                 game.effects.process(effects, context_npc=npc)
@@ -557,11 +601,13 @@ class InventoryHandler:
                 game.dialogue_active = True
                 game.dialogue_partner = npc
                 if not was_dialogue_active:
+                    game.dialogue_system._session_seq += 1
                     game.dialogue_system._conversation_history.clear()
                     game.log(
                         'event',
                         Texts.DIALOGUE_HEADER.format(npc=npc[ATTR_NAME].upper()),
                     )
+                expected_seq = game.dialogue_system._session_seq
             except ResolutionError as e:
                 game.log('error', str(e))
                 return
@@ -572,6 +618,13 @@ class InventoryHandler:
         game.dialogue_system.print_dialogue(npc, reaction_entry, prompt_context=item_name)
 
         with game.lock:
+            if (
+                not game.dialogue_active
+                or game.dialogue_partner is not npc
+                or game.dialogue_system._session_seq != expected_seq
+                or game.game_over
+            ):
+                return
             effects = reaction_entry.get('effects', reaction_entry.get('effect'))
             if effects:
                 game.effects.process(effects, context_npc=npc)
@@ -604,7 +657,7 @@ class InventoryHandler:
                 Texts.LIQUID_CAPTURE_NOT_CONTAINER.format(target=container[ATTR_NAME]),
             )
             return
-        if not container.get('is_open', False):
+        if not CommonHandler.is_open_container(container):
             game.log('error', Texts.PUT_CONTAINER_CLOSED.format(target=container[ATTR_NAME]))
             return
 

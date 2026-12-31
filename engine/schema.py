@@ -7,7 +7,9 @@ while a chapter is loaded instead of failing much later during play.
 
 from __future__ import annotations
 
-from typing import Any, Iterable, TypedDict
+import copy
+from collections.abc import Iterable
+from typing import Any, TypedDict
 
 from engine.archetypes import expand_config_archetypes
 from engine.constants import LOC_INVENTORY, LOC_VOID
@@ -16,6 +18,7 @@ from engine.constants import LOC_INVENTORY, LOC_VOID
 class ConditionDict(TypedDict, total=False):
     type: str
     value: Any
+    values: list[str]
     item: str
     location: str
     npc: str
@@ -78,6 +81,9 @@ class EffectData(TypedDict, total=False):
     reason: str
     id: str
     message: str
+    text: str
+    outcome: str
+    weather: str
     log_type: str
     quest: str
     stage: int | str
@@ -357,6 +363,9 @@ class RelationshipData(TypedDict, total=False):
 class ClockThresholdData(TypedDict, total=False):
     at: int
     message: str
+    text: str
+    outcome: str
+    weather: str
     log_type: str
     effects: EffectData | list[EffectData]
     effect: EffectData | list[EffectData]
@@ -414,6 +423,9 @@ class NPCOverrideData(TypedDict, total=False):
     target: str
     priority: float
     concealed_name: str
+    start_time: int
+    end_time: int
+    # "from" and "to" (HH:MM strings) are supported and accessed via dict syntax at runtime
 
 
 class NPCData(TypedDict, total=False):
@@ -598,6 +610,7 @@ class InventoryTableColumn(TypedDict):
 class InventoryTableRow(TypedDict, total=False):
     id: str
     item: str
+    raw_name: str
     found_at: str
     weight: str
     combinable: str
@@ -655,6 +668,7 @@ class GameSnapshot(TypedDict, total=False):
     location: str
     room_name: str
     room_img: str
+    room_img_fallback: str
     dialogue_active: bool
     dialogue_header: str
     dialogue_img: str
@@ -973,6 +987,32 @@ def _validate_npc_autonomy(
                 _require(
                     isinstance(cname, str) and bool(cname.strip()),
                     f"{ctx}: 'concealed_name' muss ein nicht-leerer String sein.",
+                )
+            start_t = entry.get("start_time")
+            end_t = entry.get("end_time")
+            if "start_time" in entry:
+                _require(
+                    isinstance(start_t, int) and not isinstance(start_t, bool) and start_t >= 0,
+                    f"{ctx}: 'start_time' muss eine Ganzzahl >= 0 sein.",
+                )
+            if "end_time" in entry:
+                _require(
+                    isinstance(end_t, int) and not isinstance(end_t, bool) and end_t >= 0,
+                    f"{ctx}: 'end_time' muss eine Ganzzahl >= 0 sein.",
+                )
+            if "start_time" in entry and "end_time" in entry:
+                _require(
+                    int(end_t) > int(start_t),  # type: ignore[arg-type]
+                    f"{ctx}: 'end_time' muss größer als 'start_time' sein.",
+                )
+            if "from" in entry or "to" in entry:
+                _require(
+                    "from" in entry and "to" in entry,
+                    f"{ctx}: 'from' und 'to' müssen paarweise angegeben werden.",
+                )
+                _require(
+                    _is_valid_hhmm(entry.get("from")) and _is_valid_hhmm(entry.get("to")),
+                    f"{ctx}: 'from' und 'to' müssen gültige HH:MM-Zeitstrings sein.",
                 )
 
 
@@ -1581,6 +1621,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
     """Validate and return a normalized runtime configuration."""
 
     _require(isinstance(config, dict), "Konfiguration muss ein Dict sein.")
+    config = copy.deepcopy(config)
     rooms = config.get("rooms")
     objects = config.get("objects")
     npcs = config.get("npcs")
@@ -1792,7 +1833,7 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
                 or (isinstance(spill_val, str) and spill_val in {"none", "spill", "full"}),
                 f"Objekt '{object_id}': 'light_spill' muss bool oder 'none'/'spill'/'full' sein.",
             )
-        for acoustic_key in ("acoustic_open", "acoustic_closed"):
+        for acoustic_key in ("acoustic_open", "acoustic_closed", "acoustic_damping", "acoustic_boost"):
             if acoustic_key in obj and obj[acoustic_key] is not None:
                 a_val = obj[acoustic_key]
                 _require(
@@ -2040,6 +2081,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             isinstance(start_node, str) and start_node in nodes,
             f"Ereignisbaum '{tree_id}': start_node '{start_node}' fehlt in nodes.",
         )
+        for bool_tree_key in ("auto_start", "carry_over"):
+            if bool_tree_key in tree_def:
+                _require(
+                    isinstance(tree_def[bool_tree_key], bool),
+                    f"Ereignisbaum '{tree_id}': '{bool_tree_key}' muss ein Boolean sein.",
+                )
         for dep_key in ("depends_on", "exclusive_with"):
             if dep_key in tree_def:
                 dep_list = tree_def[dep_key]
@@ -2050,10 +2097,21 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         for node_id, node_def in nodes.items():
             _require(isinstance(node_id, str) and bool(node_id), f"Ereignisbaum '{tree_id}': ungültige Knoten-ID.")
             _require(isinstance(node_def, dict), f"Ereignisbaum '{tree_id}' Knoten '{node_id}' muss Dict sein.")
+            if "terminal" in node_def:
+                _require(
+                    isinstance(node_def["terminal"], bool),
+                    f"Ereignisbaum '{tree_id}' Knoten '{node_id}': 'terminal' muss ein Boolean sein.",
+                )
             branches = node_def.get("branches", [])
             _require(isinstance(branches, list), f"Ereignisbaum '{tree_id}' Knoten '{node_id}': branches muss Liste sein.")
             for b_idx, branch in enumerate(branches):
                 _require(isinstance(branch, dict), f"Ereignisbaum '{tree_id}' Knoten '{node_id}' Branch #{b_idx} muss Dict sein.")
+                if "priority" in branch and branch["priority"] is not None:
+                    b_prio = branch["priority"]
+                    _require(
+                        isinstance(b_prio, (int, float)) and not isinstance(b_prio, bool),
+                        f"Ereignisbaum '{tree_id}' Knoten '{node_id}' Branch #{b_idx}: 'priority' muss eine Zahl sein.",
+                    )
                 target = branch.get("to")
                 _require(
                     isinstance(target, str) and target in nodes,
@@ -2393,8 +2451,8 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             _require(quest_id in quests, f"{context}: Quest '{quest_id}' fehlt.")
             try:
                 stage = int(payload.get("stage"))
-            except (TypeError, ValueError):
-                raise ConfigurationError(f"{context}: Quest-Stage fehlt.")
+            except (TypeError, ValueError) as exc:
+                raise ConfigurationError(f"{context}: Quest-Stage fehlt.") from exc
             _require(stage in quests[quest_id]["stages"], f"{context}: Quest-Stage {stage} fehlt.")
         elif effect_type in {"tree_start", "tree_cancel"}:
             tree_id = effect.get("tree") or effect.get("id")
@@ -2665,6 +2723,12 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
         if "orders" in npc:
             orders_cfg = npc["orders"]
             _require(isinstance(orders_cfg, dict), f"NPC '{npc['id']}'.orders muss ein Dict sein.")
+            for bool_ord_key in ("enabled", "remote"):
+                if bool_ord_key in orders_cfg and orders_cfg[bool_ord_key] is not None:
+                    _require(
+                        isinstance(orders_cfg[bool_ord_key], bool),
+                        f"NPC '{npc['id']}'.orders.{bool_ord_key} muss ein Boolean sein.",
+                    )
             if "allowed" in orders_cfg:
                 allowed = orders_cfg["allowed"]
                 _require(
@@ -2849,6 +2913,14 @@ def validate_game_config(config: dict[str, Any]) -> dict[str, Any]:
             _validate_passive_effect_list(
                 obj["passive_effects"],
                 f"Objekt '{object_id}'.passive_effects",
+                require_id=False,
+            )
+
+    for room_id, room in rooms.items():
+        if "passive_effects" in room and room["passive_effects"] is not None:
+            _validate_passive_effect_list(
+                room["passive_effects"],
+                f"Raum '{room_id}'.passive_effects",
                 require_id=False,
             )
 

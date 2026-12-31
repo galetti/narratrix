@@ -246,6 +246,9 @@ class ConnectionSystem:
             if raw_sight is False:
                 can_peek = False
                 clear_sight = False
+            elif raw_sight == "peek":
+                can_peek = is_see_through
+                clear_sight = False
             else:
                 can_peek = is_see_through
                 clear_sight = is_see_through
@@ -255,11 +258,11 @@ class ConnectionSystem:
                 is_see_through=is_see_through,
                 default_mode="spill",
             )
-            ac_tx = (
-                ACOUSTIC_OPEN_DOOR
-                if passable
-                else float(obj.get("acoustic_damping", ACOUSTIC_CLOSED_DOOR))
+            ac_open = float(obj.get("acoustic_open", ACOUSTIC_OPEN_DOOR))
+            ac_closed = float(
+                obj.get("acoustic_closed", obj.get("acoustic_damping", ACOUSTIC_CLOSED_DOOR))
             )
+            ac_tx = ac_open if passable else ac_closed
             raw_pass_items = obj.get("pass_items")
             can_pass_items = (raw_pass_items == "always") or (
                 passable if raw_pass_items is not False else False
@@ -340,14 +343,16 @@ class ConnectionSystem:
                 ]
                 if any(mode == "none" for mode in door_light_modes):
                     light_mode = "none"
-                elif any(mode == "full" for mode in door_light_modes):
-                    light_mode = "full"
-                else:
+                elif any(mode == "spill" for mode in door_light_modes):
                     light_mode = "spill"
+                else:
+                    light_mode = "full"
                 ac_tx = min(
-                    ACOUSTIC_OPEN_DOOR
+                    float(d.get("acoustic_open", ACOUSTIC_OPEN_DOOR))
                     if (bool(d.get("is_open", True)) or d.get("state") == STATE_BROKEN)
-                    else float(d.get("acoustic_damping", ACOUSTIC_CLOSED_DOOR))
+                    else float(
+                        d.get("acoustic_closed", d.get("acoustic_damping", ACOUSTIC_CLOSED_DOOR))
+                    )
                     for d in doors
                 )
                 can_pass_items = all(

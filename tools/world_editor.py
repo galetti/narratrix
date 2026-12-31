@@ -655,9 +655,9 @@ class WorldEditor(tk.Tk):
                         exits[direction] = new_id
             # Update location of items/npcs
             for i in self.items.values():
-                if i['location'] == self.selected_node: i['location'] = new_id
+                if i.get('location') == self.selected_node: i['location'] = new_id
             for n in self.npcs:
-                if n['location'] == self.selected_node: n['location'] = new_id
+                if n.get('location') == self.selected_node: n['location'] = new_id
             if self.meta.get('start_room') == self.selected_node:
                 self.meta['start_room'] = new_id
             

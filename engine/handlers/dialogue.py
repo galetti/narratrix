@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from engine.resolver import Resolver
-from engine.constants import ATTR_ALIASES, ATTR_ID, ATTR_NAME
 from engine.access import is_directly_reachable, reach_error
+from engine.constants import ATTR_ALIASES, ATTR_ID, ATTR_NAME, FILTER_INVENTORY
 from engine.handlers.common import CommonHandler
+from engine.resolver import AmbiguityError, ResolutionError, Resolver
 from engine.schema import DialogueEntry, NPCData
 from engine.strings import Texts
 
@@ -19,7 +19,9 @@ class DialogueHandler:
     def talk(game: GameState, args_words: list[str]) -> None:
         with game.lock:
             clean_args = [w for w in args_words if w.lower() not in ["mit", "zu", "an"]]
-            target_npc = Resolver.find_mentioned_npc(game, clean_args)
+            target_npc = Resolver.find_mentioned_npc(
+                game, clean_args, respect_darkness=True
+            )
 
             if not target_npc:
                 local = [
@@ -160,7 +162,18 @@ class DialogueHandler:
                 return
             npc_id_str = str(npc.get("id", ""))
 
-            exit_words = {"bye", "ende", "tschüss", "weg", "stop", "exit", "leave", "q"}
+            exit_words = {
+                "bye",
+                "ende",
+                "tschüss",
+                "tschuess",
+                "weg",
+                "stop",
+                "exit",
+                "leave",
+                "q",
+            }
+            clean_ctrl = text.strip(".,!?;: \t")
             if game.disambiguation:
                 cancel_words_raw = (
                     game.config.get("vocabulary", {})
@@ -172,32 +185,79 @@ class DialogueHandler:
                     for w in cancel_words_raw
                     if isinstance(w, str) and w.strip()
                 }
-                if text in exit_words and text not in cancel_words:
+                if clean_ctrl in exit_words and clean_ctrl not in cancel_words:
                     game.dialogue_system.end_dialogue()
                     game.dialogue_system.record_route("exit", npc_id=npc_id_str)
                     return
                 handle_disambiguation = True
             else:
-                if text in exit_words:
+                if clean_ctrl in exit_words:
                     game.dialogue_system.end_dialogue()
                     game.dialogue_system.record_route("exit", npc_id=npc_id_str)
                     return
 
-                if text in {"notizen", "notizbuch", "hinweise", "spuren", "notes", "clues"}:
+                if clean_ctrl in {"notizen", "notizbuch", "hinweise", "spuren", "notes", "clues"}:
                     show_notes = True
                 else:
-                    # "Gib/Zeige Item" Sonderfall im Dialog
+                    # "Gib/Zeige Item" Sonderfall im Dialog (nur wenn gehaltenes Item passt)
                     args = text.split()
-                    if args and args[0] in ["gib", "give", "geb", "geben", "reich"]:
-                        give_args = [tok for w in args[1:] if (tok := w.strip(".,!?;:"))]
-                    elif args and args[0] in ["zeige", "zeig", "zeigen", "show"]:
-                        show_args = [tok for w in args[1:] if (tok := w.strip(".,!?;:"))]
-                    else:
+                    candidate_args = [tok for w in args[1:] if (tok := w.strip(".,!?;:"))]
+                    intercepted_item_action = False
+                    if args and args[0] in ["gib", "give", "geb", "geben", "reich"] and candidate_args:
+                        from engine.handlers.inventory import InventoryHandler
+
+                        item_words, _ = InventoryHandler._split_item_and_npc_args(
+                            game, candidate_args
+                        )
+                        if not item_words:
+                            item_words = candidate_args
+                        cleaned_item = Resolver.clean_args(item_words)
+                        if cleaned_item:
+                            try:
+                                if Resolver.resolve_target(
+                                    game,
+                                    cleaned_item,
+                                    location_filter=FILTER_INVENTORY,
+                                    verb="give_item",
+                                ):
+                                    give_args = candidate_args
+                                    intercepted_item_action = True
+                            except AmbiguityError:
+                                give_args = candidate_args
+                                intercepted_item_action = True
+                            except ResolutionError:
+                                pass
+                    elif args and args[0] in ["zeige", "zeig", "zeigen", "show"] and candidate_args:
+                        from engine.handlers.inventory import InventoryHandler
+
+                        item_words, _ = InventoryHandler._split_item_and_npc_args(
+                            game, candidate_args
+                        )
+                        if not item_words:
+                            item_words = candidate_args
+                        cleaned_item = Resolver.clean_args(item_words)
+                        if cleaned_item:
+                            try:
+                                if Resolver.resolve_target(
+                                    game,
+                                    cleaned_item,
+                                    location_filter=FILTER_INVENTORY,
+                                    verb="show_item",
+                                ):
+                                    show_args = candidate_args
+                                    intercepted_item_action = True
+                            except AmbiguityError:
+                                show_args = candidate_args
+                                intercepted_item_action = True
+                            except ResolutionError:
+                                pass
+
+                    if not intercepted_item_action:
                         visible_topics, _ = game.dialogue_system.get_visible_topics(npc)
                         unlocked_topics = game.dialogue_system.get_all_unlocked_topics(npc)
 
-                        if text.isdigit():
-                            idx = int(text) - 1
+                        if clean_ctrl.isdigit():
+                            idx = int(clean_ctrl) - 1
                             if 0 <= idx < len(visible_topics):
                                 chosen_topic_key, chosen_entry = visible_topics[idx]
                                 route_path = "menu_index"
@@ -305,22 +365,35 @@ class DialogueHandler:
                     game.dialogue_system.refresh_topics()
             return
 
+        if not chosen_entry:
+            with game.lock:
+                if (
+                    game.dialogue_active
+                    and game.dialogue_partner is npc
+                    and isinstance(npc.get("orders"), dict)
+                ):
+                    from engine.handlers.orders import OrderHandler
+
+                    orders_cfg = npc["orders"]
+                    orders_active = (
+                        bool(orders_cfg["enabled"])
+                        if "enabled" in orders_cfg
+                        else bool("condition" in orders_cfg or "custom_orders" in orders_cfg)
+                    )
+                    if orders_active:
+                        order_tokens = DialogueHandler._extract_dialogue_order_tokens(
+                            npc, user_input
+                        )
+                        if order_tokens:
+                            game.dialogue_system.record_route("order", npc_id=npc_id_str)
+                            OrderHandler.handle(game, [npc["id"], *order_tokens])
+                            return
+
         if not chosen_entry and try_llm_router:
             routed = game.dialogue_system.route_topic_via_llm(npc, user_input.strip())
             if routed:
                 chosen_topic_key, chosen_entry = routed
                 route_path = "llm_router"
-
-        if not chosen_entry and isinstance(npc.get("orders"), dict) and npc["orders"].get("enabled"):
-            from engine.handlers.orders import OrderHandler
-
-            order_tokens = DialogueHandler._extract_dialogue_order_tokens(npc, user_input)
-            if order_tokens:
-                game.dialogue_system.record_route("order", npc_id=npc_id_str)
-                with game.lock:
-                    if game.dialogue_active and game.dialogue_partner is npc:
-                        OrderHandler.handle(game, [npc[ATTR_NAME]] + order_tokens)
-                return
 
         if chosen_entry:
             game.dialogue_system.record_route(

@@ -79,13 +79,16 @@ class WebBridgeTests(unittest.TestCase):
     def tearDown(self) -> None:
         theme.set_active_theme("default")
 
-    def _start_test_server(self) -> tuple[NarratrixWebServer, str, threading.Thread]:
+    def _start_test_server(
+        self, *, cors_origin: str | None = None
+    ) -> tuple[NarratrixWebServer, str, threading.Thread]:
         server = build_server(
             host="127.0.0.1",
             port=0,
             module_id="maupiti",
             parser_mode="rule",
             llm_enabled=False,
+            cors_origin=cors_origin,
         )
         host, port = server.server_address[:2]
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -94,12 +97,18 @@ class WebBridgeTests(unittest.TestCase):
 
     @staticmethod
     def _http_json(
-        url: str, *, method: str = "GET", body: dict[str, Any] | None = None
+        url: str,
+        *,
+        method: str = "GET",
+        body: dict[str, Any] | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> tuple[int, dict[str, Any]]:
         data = (
             json.dumps(body).encode("utf-8") if body is not None else None
         )
         headers = {"Content-Type": "application/json"} if body is not None else {}
+        if extra_headers:
+            headers.update(extra_headers)
         req = Request(url, data=data, headers=headers, method=method)
         try:
             with urlopen(req, timeout=5) as resp:
@@ -401,6 +410,246 @@ class WebBridgeTests(unittest.TestCase):
         self.assertEqual(web_args.module, "maupiti")
         self.assertEqual(web_args.parser, "rule")
         self.assertFalse(web_args.llm_enabled)
+
+    def test_origin_validation_and_chapter_allowlist(self) -> None:
+        server, host_port, thread = self._start_test_server()
+        base = f"http://{host_port}"
+        host, port_str = host_port.split(":")
+        port = int(port_str)
+        try:
+            # Disallowed Origin on POST /api/sessions -> 403
+            st_bad_origin, _ = self._http_json(
+                f"{base}/api/sessions",
+                method="POST",
+                body={"module": "maupiti"},
+                extra_headers={"Origin": "https://evil.example"},
+            )
+            self.assertEqual(st_bad_origin, 403)
+
+            # Unknown / arbitrary chapter import targets -> 400
+            for bad_target in ("os", "engine.game_state", "/etc/passwd", "data/config.json"):
+                st_bad_ch, _ = self._http_json(
+                    f"{base}/api/sessions",
+                    method="POST",
+                    body={"chapter": bad_target},
+                    extra_headers={"Origin": f"http://localhost:{port}"},
+                )
+                self.assertEqual(st_bad_ch, 400)
+
+            # Same-host / loopback Origin allowed
+            st_ok, sess_payload = self._http_json(
+                f"{base}/api/sessions",
+                method="POST",
+                body={"module": "maupiti", "parser": "rule", "llm_enabled": False},
+                extra_headers={"Origin": f"http://localhost:{port}"},
+            )
+            self.assertEqual(st_ok, 201)
+            sid = sess_payload["session_id"]
+
+            # Disallowed Origin on command & DELETE -> 403
+            st_cmd_bad, _ = self._http_json(
+                f"{base}/api/sessions/{sid}/command",
+                method="POST",
+                body={"input": "schaue"},
+                extra_headers={"Origin": "https://evil.example"},
+            )
+            self.assertEqual(st_cmd_bad, 403)
+            st_del_bad, _ = self._http_json(
+                f"{base}/api/sessions/{sid}",
+                method="DELETE",
+                extra_headers={"Origin": "https://evil.example"},
+            )
+            self.assertEqual(st_del_bad, 403)
+
+            # Disallowed Origin on WebSocket upgrade -> 403
+            ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+            with socket.create_connection((host, port), timeout=5) as sock:
+                sock.sendall(
+                    (
+                        f"GET /ws/{sid} HTTP/1.1\r\n"
+                        f"Host: {host_port}\r\n"
+                        "Origin: https://evil.example\r\n"
+                        "Upgrade: websocket\r\n"
+                        "Connection: Upgrade\r\n"
+                        f"Sec-WebSocket-Key: {ws_key}\r\n"
+                        "Sec-WebSocket-Version: 13\r\n"
+                        "\r\n"
+                    ).encode("ascii")
+                )
+                resp = sock.recv(1024).decode("ascii", errors="ignore")
+                self.assertIn("403", resp.splitlines()[0])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+        # Explicit cors_origin allows configured origin
+        server2, host_port2, thread2 = self._start_test_server(cors_origin="https://trusted.example")
+        try:
+            st_cors_ok, _ = self._http_json(
+                f"http://{host_port2}/api/sessions",
+                method="POST",
+                body={"module": "maupiti", "parser": "rule", "llm_enabled": False},
+                extra_headers={"Origin": "https://trusted.example"},
+            )
+            self.assertEqual(st_cors_ok, 201)
+        finally:
+            server2.shutdown()
+            server2.server_close()
+            thread2.join(timeout=3)
+
+    def test_websocket_fragmentation_interleaved_ping_and_slow_header(self) -> None:
+        import time
+
+        def _encode_raw_frame(payload: bytes, *, fin: bool, opcode: int) -> bytes:
+            mask_key = os.urandom(4)
+            b1 = (0x80 if fin else 0x00) | (opcode & 0x0F)
+            header = bytearray([b1, 0x80 | len(payload)])
+            header.extend(mask_key)
+            masked = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
+            return bytes(header) + masked
+
+        server, host_port, thread = self._start_test_server()
+        host, port_str = host_port.split(":")
+        port = int(port_str)
+        try:
+            st_create, sess_payload = self._http_json(
+                f"http://{host_port}/api/sessions",
+                method="POST",
+                body={"module": "maupiti", "parser": "rule", "llm_enabled": False},
+            )
+            self.assertEqual(st_create, 201)
+            sid = sess_payload["session_id"]
+
+            ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+            with socket.create_connection((host, port), timeout=5) as sock:
+                sock.settimeout(5.0)
+                sock.sendall(
+                    (
+                        f"GET /ws/{sid} HTTP/1.1\r\n"
+                        f"Host: {host_port}\r\n"
+                        f"Origin: http://{host_port}\r\n"
+                        "Upgrade: websocket\r\n"
+                        "Connection: Upgrade\r\n"
+                        f"Sec-WebSocket-Key: {ws_key}\r\n"
+                        "Sec-WebSocket-Version: 13\r\n"
+                        "\r\n"
+                    ).encode("ascii")
+                )
+                raw_resp = b""
+                while b"\r\n\r\n" not in raw_resp:
+                    raw_resp += sock.recv(1024)
+                _read_server_ws_frame(sock)  # initial snapshot
+
+                # 1. Split a fragmented message across slow chunks (>0.55s) with an interleaved Ping
+                msg_bytes = json.dumps({"type": "ping"}).encode("utf-8")
+                mid = len(msg_bytes) // 2
+                f1 = _encode_raw_frame(msg_bytes[:mid], fin=False, opcode=0x1)
+                f_ping = _encode_raw_frame(b"mid", fin=True, opcode=0x9)
+                f2 = _encode_raw_frame(msg_bytes[mid:], fin=True, opcode=0x0)
+
+                sock.sendall(f1[:3])
+                time.sleep(0.55)
+                sock.sendall(f1[3:])
+                sock.sendall(f_ping)
+                sock.sendall(f2)
+
+                op_pong, data_pong = _read_server_ws_frame(sock)
+                self.assertEqual(op_pong, 0xA)
+                self.assertEqual(data_pong, b"mid")
+
+                op_jp, data_jp = _read_server_ws_frame(sock)
+                self.assertEqual(op_jp, 0x1)
+                self.assertEqual(json.loads(data_jp.decode("utf-8"))["type"], "pong")
+
+                # 2. Invalid JSON over WebSocket yields error frame instead of crashing connection
+                sock.sendall(_encode_masked_ws_frame(b"{broken json", opcode=0x1))
+                op_jerr, data_jerr = _read_server_ws_frame(sock)
+                self.assertEqual(op_jerr, 0x1)
+                self.assertEqual(json.loads(data_jerr.decode("utf-8"))["type"], "error")
+
+                # 3. Unexpected continuation frame cleanly yields WS error
+                sock.sendall(_encode_raw_frame(b"bad", fin=True, opcode=0x0))
+                op_err, data_err = _read_server_ws_frame(sock)
+                self.assertEqual(op_err, 0x1)
+                self.assertEqual(json.loads(data_err.decode("utf-8"))["type"], "error")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+    def test_wave2_bridge_inventory_raw_name_eviction_and_http_routes(self) -> None:
+        # 1. --no-venv accepted by web_bridge
+        web_args = parse_web_args(["--module", "maupiti", "--no-venv"])
+        self.assertTrue(web_args.no_venv)
+
+        # 2. SessionManager evicts oldest idle session first when over max_sessions
+        mgr = SessionManager(max_sessions=2)
+        s1 = mgr.create_session("maupiti", parser_mode="rule", llm_enabled=False)
+        s2 = mgr.create_session("maupiti", parser_mode="rule", llm_enabled=False)
+        s3 = mgr.create_session("maupiti", parser_mode="rule", llm_enabled=False)
+        active_sids = {item["session_id"] for item in mgr.list_sessions()}
+        self.assertNotIn(s1.session_id, active_sids)
+        self.assertIn(s2.session_id, active_sids)
+        self.assertIn(s3.session_id, active_sids)
+
+        # 3. HTTP save/load/restart endpoints, inventory raw_name, and error codes
+        server, host_port, thread = self._start_test_server()
+        base = f"http://{host_port}"
+        try:
+            st_create, created = self._http_json(
+                f"{base}/api/sessions",
+                method="POST",
+                body={"module": "maupiti", "parser": "rule", "llm_enabled": False},
+            )
+            self.assertEqual(st_create, 201)
+            sid = created["session_id"]
+
+            st_take, taken = self._http_json(
+                f"{base}/api/sessions/{sid}/command",
+                method="POST",
+                body={"input": "nimm Sturmlaterne"},
+            )
+            self.assertEqual(st_take, 200)
+            rows = taken["snapshot"]["inventory_table"]["rows"]
+            self.assertGreater(len(rows), 0)
+            self.assertTrue(any(r.get("raw_name") == "Sturmlaterne" for r in rows))
+
+            save_slot = "wave2_slot"
+            with patch(
+                "engine.bridge.NarratrixSession.save_game",
+                return_value={"slot": save_slot, "path": f"/tmp/{save_slot}.json"},
+            ):
+                st_save, save_res = self._http_json(
+                    f"{base}/api/sessions/{sid}/save",
+                    method="POST",
+                    body={"slot": save_slot},
+                )
+                self.assertEqual(st_save, 200)
+                self.assertEqual(save_res["payload"]["slot"], save_slot)
+
+            with patch("engine.bridge.NarratrixSession.load_game", return_value=taken):
+                st_load, _ = self._http_json(
+                    f"{base}/api/sessions/{sid}/load",
+                    method="POST",
+                    body={"slot": save_slot},
+                )
+                self.assertEqual(st_load, 200)
+
+            st_restart, restarted = self._http_json(
+                f"{base}/api/sessions/{sid}/restart",
+                method="POST",
+                body={},
+            )
+            self.assertEqual(st_restart, 200)
+            self.assertEqual(restarted["snapshot"]["inventory_table"]["rows"], [])
+
+            st_404, _ = self._http_json(f"{base}/api/sessions/does_not_exist/restart", method="POST", body={})
+            self.assertEqual(st_404, 404)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
 
 
 if __name__ == "__main__":

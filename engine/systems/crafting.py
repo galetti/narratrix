@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any
 
 from engine.access import _root_entity_and_location, is_directly_reachable, reach_error
 from engine.constants import (
@@ -42,6 +43,18 @@ class CraftingSystem:
             if isinstance(value, str) and value
         }
 
+    def _check_observed_entities(
+        self, entities: Sequence[EntityData], verb: str
+    ) -> bool:
+        from engine.handlers.common import CommonHandler
+
+        for entity in entities:
+            entity_id = entity.get("id")
+            if isinstance(entity_id, str) and self.game.objects.get(entity_id) is entity:
+                if not CommonHandler.check_observed_action(self.game, entity, verb):
+                    return False
+        return True
+
     def perform_combine(
         self, item1_name: str, item2_name: str, verb: str = "use"
     ) -> CraftResult:
@@ -66,6 +79,8 @@ class CraftingSystem:
         ]
         if not possible:
             return CraftResult(False, Texts.CRAFT_NO_RECIPE, "no_recipe")
+        if not self._check_observed_entities((item1, item2), verb):
+            return CraftResult(False, "", "blocked")
 
         failures: list[CraftResult] = []
         for recipe in possible:
@@ -93,6 +108,8 @@ class CraftingSystem:
         ]
         if not possible:
             return CraftResult(False, Texts.CRAFT_NO_RECIPE, "no_recipe")
+        if not self._check_observed_entities((first, second), verb):
+            return CraftResult(False, "", "blocked")
         failures: list[CraftResult] = []
         for recipe in possible:
             result = self._try_craft(recipe, (first, second))
@@ -124,7 +141,10 @@ class CraftingSystem:
         requested = set(recipe.get("items", []))
         identifiers = [self._identifiers(entity) for entity in entities]
         if requested:
-            return all(any(item_id in values for values in identifiers) for item_id in requested)
+            return (
+                all(any(item_id in values for values in identifiers) for item_id in requested)
+                and all(bool(values & requested) for values in identifiers)
+            )
 
         station = recipe.get("station")
         ingredients = set(recipe.get("ingredients", {}))
@@ -194,7 +214,9 @@ class CraftingSystem:
         if result_id:
             result_obj = self.game.objects.get(result_id)
             if not result_obj:
-                raise ValueError(f"Rezept-Ergebnis '{result_id}' fehlt trotz Validierung.")
+                raise ValueError(
+                    Texts.ERR_CRAFT_RESULT_MISSING.format(result_id=result_id)
+                )
             if result_obj.get("location") != LOC_VOID:
                 return CraftResult(
                     False,
@@ -244,9 +266,13 @@ class CraftingSystem:
 
         # Validation is complete; all following mutations form one atomic action.
         touched_stacks: list[ObjectData] = []
+        touched_snapshots: list[tuple[ObjectData, Any, Any]] = []
+        old_result_loc = result_obj.get("location") if result_obj else None
         for _, (required_count, stacks) in ingredient_plan.items():
             remaining = required_count
             for entity in stacks:
+                if remaining <= 0:
+                    break
                 if entity.get("location") == LOC_VOID:
                     continue
                 available = int(entity.get("count", 1)) if entity.get("is_resource") else 1
@@ -254,15 +280,22 @@ class CraftingSystem:
                     continue
                 consumed = min(remaining, available)
                 remaining -= consumed
+                old_loc = entity.get("location")
                 touched_stacks.append(entity)
+                touched_snapshots.append(
+                    (
+                        entity,
+                        old_loc,
+                        entity.get("count") if "count" in entity else None,
+                    )
+                )
                 if entity.get("is_resource") and consumed < available:
                     entity["count"] = available - consumed
                 else:
                     if entity.get("is_resource"):
                         entity["count"] = 0
                     entity["location"] = LOC_VOID
-                if remaining == 0:
-                    break
+                self.game.invalidate_container_weight(old_loc)
 
         object_values = set(id(obj) for obj in self.game.objects.values())
         for entity in interacting_items:
@@ -271,7 +304,14 @@ class CraftingSystem:
         for stack in touched_stacks:
             self.game.record_item_used(stack, "craft")
         for tool_id in recipe.get("tools", []):
-            tool_obj = next(iter(self._inventory_entities(tool_id)), None)
+            tool_obj = next(
+                (
+                    cand
+                    for cand in self._inventory_entities(tool_id)
+                    if cand.get("state") not in {STATE_BROKEN, STATE_SABOTAGED}
+                ),
+                None,
+            )
             if tool_obj is not None:
                 self.game.record_item_used(tool_obj, "craft")
 
@@ -303,7 +343,17 @@ class CraftingSystem:
                 (entity for entity in interacting_items if entity in self.game.npcs),
                 None,
             )
-            self.game.effects.process(effects, context_npc)  # type: ignore[arg-type]
+            try:
+                self.game.effects.process(effects, context_npc)  # type: ignore[arg-type]
+            except Exception:
+                for stack, orig_loc, orig_count in touched_snapshots:
+                    stack["location"] = orig_loc
+                    if orig_count is not None:
+                        stack["count"] = orig_count
+                    self.game.invalidate_container_weight(orig_loc)
+                if result_id and result_obj and old_result_loc is not None:
+                    result_obj["location"] = old_result_loc
+                raise
             for target_obj in tamper_targets:
                 self.game.prune_restored_tamper(target_obj)
 

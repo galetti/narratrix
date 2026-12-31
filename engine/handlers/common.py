@@ -50,7 +50,11 @@ class CommonHandler:
     @staticmethod
     def should_hide_closed_container_state(obj: dict[str, Any]) -> bool:
         """True, wenn ein geschlossener/verschlossener Behälter-Status verborgen bleiben soll (z. B. Geheimverstecke)."""
-        return bool(obj.get("hide_container_tag")) and not bool(obj.get("is_open", False))
+        if not obj.get("hide_container_tag"):
+            return False
+        if obj.get("type") == TYPE_CONTAINER and not obj.get("linked_exit"):
+            return not CommonHandler.is_container_open(obj)
+        return not bool(obj.get("is_open", False))
 
     @staticmethod
     def format_with_elevation(game: GameState, obj: dict[str, Any]) -> str:
@@ -615,12 +619,24 @@ class CommonHandler:
         return visible_npcs
 
     @staticmethod
-    def format_contents_recursive(game: GameState, obj_id: str, depth: int = 0) -> str:
+    def format_contents_recursive(
+        game: GameState,
+        obj_id: str,
+        depth: int = 0,
+        *,
+        only_visible_in_dark: bool = False,
+    ) -> str:
         """Erzeugt einen String für den Inhalt, inklusive Unter-Containern."""
         if depth > 5:
             return ""
 
         contents = [sub for sub in game.objects.values() if sub["location"] == obj_id]
+        if only_visible_in_dark:
+            contents = [
+                sub
+                for sub in contents
+                if game.connections.is_object_visible_in_dark(sub, game.location)
+            ]
         if not contents:
             return ""
 
@@ -628,7 +644,12 @@ class CommonHandler:
         for item in contents:
             name = item[ATTR_NAME]
             if CommonHandler.is_open_container(item):
-                sub_text = CommonHandler.format_contents_recursive(game, item[ATTR_ID], depth + 1)
+                sub_text = CommonHandler.format_contents_recursive(
+                    game,
+                    item[ATTR_ID],
+                    depth + 1,
+                    only_visible_in_dark=only_visible_in_dark,
+                )
                 if sub_text:
                     name += f" ({sub_text})"
             names.append(name)

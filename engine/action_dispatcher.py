@@ -2,19 +2,19 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Callable
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
-from engine.handlers.movement import MovementHandler
 from engine.handlers.dialogue import DialogueHandler
-from engine.handlers.system import SystemHandler
 from engine.handlers.exploration import ExplorationHandler
 from engine.handlers.inventory import InventoryHandler
 from engine.handlers.mechanics import MechanicsHandler
+from engine.handlers.movement import MovementHandler
 from engine.handlers.orders import OrderHandler
+from engine.handlers.system import SystemHandler
 
 # NEU: Wir müssen AmbiguityError importieren
 from engine.resolver import AmbiguityError, Resolver
-from engine.constants import ATTR_NAME
 from engine.strings import Texts
 
 if TYPE_CHECKING:
@@ -107,7 +107,7 @@ class ActionDispatcher:
 
     @staticmethod
     def _set_disambiguation(game: GameState, verb: str, args: list[str], err: AmbiguityError) -> None:
-        names = [m[ATTR_NAME] for m in err.candidates]
+        names = [Resolver.get_entity_display_name(game, m) for m in err.candidates]
         game.log('info', Texts.DISAMBIGUATION_PROMPT.format(', '.join(names)))
         game.disambiguation = {
             'verb': verb,
@@ -197,6 +197,23 @@ class ActionDispatcher:
         if raw_second.lower() in cancel_words:
             game.pending_interaction = None
             game.log('info', Texts.DISAMBIGUATION_CANCELLED)
+            return
+
+        verb_low = verb.strip().lower()
+        verbs_cfg = game.config.get("vocabulary", {}).get("verbs", {})
+        meta_cmds = {"look", "inventory", "help", "status", "notes", "save", "load", "quit"}
+        matched_meta: str | None = None
+        if verb_low in meta_cmds:
+            matched_meta = verb_low
+        else:
+            for can_cmd in meta_cmds:
+                syns = verbs_cfg.get(can_cmd, [])
+                if verb_low in syns:
+                    matched_meta = can_cmd
+                    break
+        if matched_meta and (not args or matched_meta in {"save", "load"}):
+            game.pending_interaction = None
+            ActionDispatcher.dispatch(game, matched_meta, args)
             return
 
         item2_name = raw_second
@@ -309,10 +326,9 @@ class ActionDispatcher:
             exact_matches = []
             substring_matches = []
             for cand in candidates:
-                c_name = cand['name'].lower()
-                c_aliases = [a.lower() for a in cand.get('aliases', [])]
-                norm_name = Resolver.normalize_term(cand['name'])
-                norm_aliases = [Resolver.normalize_term(a) for a in cand.get('aliases', [])]
+                norm_name, norm_aliases = Resolver._candidate_terms(game, cand)
+                c_name = Resolver.get_entity_display_name(game, cand).lower()
+                c_aliases = norm_aliases if Resolver._is_npc_concealed(game, cand) else [a.lower() for a in cand.get('aliases', [])]
                 if any(
                     q == c_name or q in c_aliases for q in query_variants
                 ) or any(
@@ -338,59 +354,68 @@ class ActionDispatcher:
                 if len(norm_tokens) >= 2:
                     token_matches = []
                     for cand in candidates:
-                        haystack = " ".join(
-                            [Resolver.normalize_term(cand['name'])]
-                            + [Resolver.normalize_term(a) for a in cand.get('aliases', [])]
-                        )
+                        norm_name, norm_aliases = Resolver._candidate_terms(game, cand)
+                        haystack = " ".join([norm_name] + norm_aliases)
                         if all(tok in haystack for tok in norm_tokens):
                             token_matches.append(cand)
                     matches = token_matches
         
         if len(matches) == 1:
             target = matches[0]
-            game.log('user', Texts.DISAMBIGUATION_SELECTED.format(name=target['name']))
+            display_target_name = Resolver.get_entity_display_name(game, target)
+            game.log('user', Texts.DISAMBIGUATION_SELECTED.format(name=display_target_name))
             
             # --- REKONSTRUKTION DES BEFEHLS ---
             original_verb = state['verb']
             full_args = state['full_args'] # Liste von Strings
             ambiguous_part = state['ambiguous_words'] # Liste von Strings (z.B. ["key"])
             
-            # Wir müssen die ambiguous_part Sequenz in full_args finden und durch den vollen Namen ersetzen
             new_args = list(full_args)
-            
-            # Einfacher Ansatz: Wir suchen das erste Vorkommen des ersten Worts der Ambiguität
-            # und ersetzen die Länge der Ambiguität.
             if ambiguous_part:
-                start_word = ambiguous_part[0]
-                try:
-                    # Finde Startindex
-                    idx = -1
-                    # Wir suchen manuell, um sicher zu sein (case sensitive check in args)
-                    for i, w in enumerate(new_args):
-                        if w == start_word: # Strenger Match, da Resolver clean_args nutzt, könnte unscharf sein
-                            idx = i
-                            break
-                    
-                    if idx == -1:
-                        # Fallback: Versuche case-insensitive
-                        for i, w in enumerate(new_args):
-                            if w.lower() == start_word.lower():
-                                idx = i
-                                break
+                target_tokens = display_target_name.split()
+                q_len = len(ambiguous_part)
+                matched_span: tuple[int, int] | None = None
 
-                    if idx != -1:
-                        # Wir entfernen die mehrdeutigen Worte
-                        # Wir ersetzen sie durch den präzisen Namen des Ziels (als Token-Liste)
-                        target_tokens = target['name'].split()
-                        
-                        # Slice replacement
-                        end_idx = idx + len(ambiguous_part)
-                        new_args[idx:end_idx] = target_tokens
-                        
-                except (KeyError, IndexError, ValueError, TypeError) as e:
-                    logger.warning("Disambiguierung Rekonstruktion fehlgeschlagen: %s", e)
-                    # Fallback: Einfach Namen anhängen (funktioniert nur bei simplen Verben)
-                    new_args = [target['name']]
+                # 1. Exakte zusammenhängende Subsequenz (case-insensitive)
+                low_new = [w.lower() for w in new_args]
+                low_amb = [w.lower() for w in ambiguous_part]
+                for i in range(len(low_new) - q_len + 1):
+                    if low_new[i : i + q_len] == low_amb:
+                        matched_span = (i, i + q_len)
+                        break
+
+                # 2. Stoppwort-toleranter Span-Match (falls Handler clean_args() vorab aufgerufen hat)
+                if matched_span is None:
+                    for i in range(len(low_new)):
+                        if low_new[i] != low_amb[0]:
+                            continue
+                        k = 1
+                        j = i + 1
+                        valid = True
+                        while k < q_len and j < len(low_new):
+                            if low_new[j] == low_amb[k]:
+                                k += 1
+                                j += 1
+                            elif low_new[j] in Resolver._IGNORE_WORDS:
+                                j += 1
+                            else:
+                                valid = False
+                                break
+                        if valid and k == q_len:
+                            matched_span = (i, j)
+                            break
+
+                # 3. Fallback: erstes Vorkommen des ersten Tokens
+                if matched_span is None:
+                    first_low = low_amb[0]
+                    for i, w in enumerate(low_new):
+                        if w == first_low:
+                            matched_span = (i, min(len(new_args), i + q_len))
+                            break
+
+                if matched_span is not None:
+                    start_i, end_i = matched_span
+                    new_args[start_i:end_i] = target_tokens
 
             # Reset State
             game.disambiguation = None 
@@ -399,7 +424,7 @@ class ActionDispatcher:
             return (original_verb, new_args)
 
         elif len(matches) > 1:
-            names = [m['name'] for m in matches]
+            names = [Resolver.get_entity_display_name(game, m) for m in matches]
             game.log('info', Texts.DISAMBIGUATION_STILL_AMBIGUOUS.format(names=', '.join(names)))
         else:
             game.log('info', Texts.DISAMBIGUATION_INVALID)

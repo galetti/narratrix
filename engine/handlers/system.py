@@ -39,11 +39,12 @@ class SystemHandler:
                 continue
             try:
                 mtime = os.path.getmtime(filepath)
-                with open(filepath, "r", encoding="utf-8") as f:
+                with open(filepath, encoding="utf-8") as f:
                     data = json.load(f)
                 if not isinstance(data, dict):
                     continue
-                meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+                raw_meta = data.get("meta")
+                meta = raw_meta if isinstance(raw_meta, dict) else {}
                 entries.append(
                     (
                         mtime,
@@ -120,7 +121,7 @@ class SystemHandler:
                     os.unlink(tmp_path)
                 except OSError:
                     pass
-            logger.error("Fehler beim Speichern von '%s': %s", filename, e)
+            logger.error(Texts.LOG_SAVE_FILE_ERROR, filename, e)
             game.log('error', Texts.SAVE_ERROR.format(error=e))
 
     @staticmethod
@@ -138,7 +139,7 @@ class SystemHandler:
             return game.log('error', Texts.LOAD_NOT_FOUND.format(filename=filename))
             
         try:
-            with open(filepath, 'r', encoding='utf-8') as f:
+            with open(filepath, encoding='utf-8') as f:
                 data = json.load(f)
             
             if not isinstance(data, dict):
@@ -154,7 +155,7 @@ class SystemHandler:
                 game.log('error', Texts.LOAD_PROCESS_ERROR)
                 
         except (OSError, json.JSONDecodeError, TypeError, ValueError) as e:
-            logger.error("Kritischer Fehler beim Laden von '%s': %s", filename, e)
+            logger.error(Texts.LOG_LOAD_CRITICAL_ERROR, filename, e)
             game.log('error', Texts.LOAD_CRITICAL_ERROR.format(error=e))
 
     @staticmethod
@@ -199,7 +200,8 @@ class SystemHandler:
             game.log('info', "NPCs:\n  " + "\n  ".join(npc_info))
 
         warnings: list[str] = []
-        if game.stability < 50: warnings.append(Texts.ORACLE_CRITICAL_STABILITY)
+        if game.stability < 50:
+            warnings.append(Texts.ORACLE_CRITICAL_STABILITY)
         sabotaged_rooms = [r.get('name', r_id) for r_id, r in game.rooms.items() if r.get('state') == STATE_SABOTAGED]
         if sabotaged_rooms:
             warnings.append(Texts.ORACLE_SABOTAGE_IN.format(rooms=', '.join(sabotaged_rooms)))

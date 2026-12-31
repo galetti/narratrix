@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
-from typing import Any, Callable, TypedDict
 import urllib.parse
+from collections.abc import Callable
+from typing import Any, TypedDict
+
+from engine.strings import Texts
 
 try:
     import requests
@@ -28,6 +32,20 @@ class LLMBridge:
     CONNECT_TIMEOUT: float = 2.0
     TIMEOUT: float = 30.0
     COOLDOWN_SECONDS: float = 30.0
+    ALLOWED_API_KEY_ENV_PREFIXES: tuple[str, ...] = (
+        "NARRATRIX_LLM_",
+        "OPENAI_",
+        "OLLAMA_",
+        "ANTHROPIC_",
+        "GEMINI_",
+        "OPENROUTER_",
+        "GROQ_",
+        "MISTRAL_",
+        "LLM_",
+    )
+    _ALLOWED_ENV_NAME_RE: re.Pattern[str] = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
+    _URL_SECRET_RE: re.Pattern[str] = re.compile(r"(https?://)[^/@\s]+@")
+    _URL_QUERY_RE: re.Pattern[str] = re.compile(r"(https?://[^\s?#]+)\?[^\s#]*")
     _cooldown_lock: threading.Lock = threading.Lock()
     _unreachable_until: dict[tuple[str, str], float] = {}
     _no_reasoning_param_keys: set[tuple[str, str]] = set()
@@ -43,15 +61,79 @@ class LLMBridge:
     def get_api_url(configured_url: str | None = None) -> str:
         return configured_url or os.getenv("NARRATRIX_LLM_URL", LLMBridge.DEFAULT_URL)
 
-    @staticmethod
+    @classmethod
+    def _is_allowed_api_key_env(cls, env_var: str) -> bool:
+        cleaned = env_var.strip()
+        if not cls._ALLOWED_ENV_NAME_RE.fullmatch(cleaned):
+            return False
+        return cleaned.startswith(cls.ALLOWED_API_KEY_ENV_PREFIXES)
+
+    @classmethod
+    def _redact_url(cls, url: str) -> str:
+        cleaned = url.strip()
+        if not cleaned:
+            return ""
+        try:
+            parsed = urllib.parse.urlsplit(cleaned)
+        except ValueError:
+            return "<invalid-url>"
+        if not parsed.scheme or not parsed.hostname:
+            return f"{parsed.scheme or '<none>'}://<invalid>"
+        host = parsed.hostname
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        try:
+            port = parsed.port
+        except ValueError:
+            port = None
+        netloc = f"{host}:{port}" if port is not None else host
+        path = parsed.path or ""
+        return f"{parsed.scheme.lower()}://{netloc}{path}"
+
+    @classmethod
+    def _redact_error(cls, exc: BaseException, raw_url: str = "") -> str:
+        msg = str(exc)
+        if raw_url:
+            msg = msg.replace(raw_url, cls._redact_url(raw_url))
+        msg = cls._URL_SECRET_RE.sub(r"\1", msg)
+        msg = cls._URL_QUERY_RE.sub(r"\1", msg)
+        return msg
+
+    @classmethod
+    def _validate_url(cls, url: str | None) -> str | None:
+        cleaned = str(url or "").strip()
+        if not cleaned:
+            return None
+        try:
+            parsed = urllib.parse.urlsplit(cleaned)
+        except ValueError:
+            logger.warning(Texts.LOG_LLM_URL_INVALID)
+            return None
+        scheme = parsed.scheme.lower()
+        if scheme not in {"http", "https"} or not parsed.hostname:
+            logger.warning(Texts.LOG_LLM_URL_DISALLOWED, cls._redact_url(cleaned))
+            return None
+        try:
+            _ = parsed.port
+        except ValueError:
+            logger.warning(Texts.LOG_LLM_PORT_INVALID, cls._redact_url(cleaned))
+            return None
+        return cleaned
+
+    @classmethod
     def _resolve_api_key(
+        cls,
         configured_key: str | None = None,
         env_var: str | None = None,
     ) -> str:
         if configured_key and configured_key.strip():
             return configured_key.strip()
         if env_var:
-            env_val = os.getenv(env_var, "").strip()
+            env_name = str(env_var).strip()
+            if not cls._is_allowed_api_key_env(env_name):
+                logger.warning(Texts.LOG_LLM_API_KEY_ENV_IGNORED, env_name)
+                return ""
+            env_val = os.getenv(env_name, "").strip()
             if env_val:
                 return env_val
         return ""
@@ -75,7 +157,7 @@ class LLMBridge:
             for entry in providers:
                 if not isinstance(entry, dict):
                     continue
-                url = str(entry.get("url") or "").strip()
+                url = cls._validate_url(entry.get("url"))
                 if not url:
                     continue
                 spec: LLMProviderSpec = {
@@ -89,7 +171,7 @@ class LLMBridge:
                     spec["api_key"] = key
                 ordered.append(spec)
         else:
-            primary_url = str(cls.get_api_url(api_url) or "").strip()
+            primary_url = cls._validate_url(cls.get_api_url(api_url))
             if primary_url:
                 primary_spec: LLMProviderSpec = {
                     "url": primary_url,
@@ -102,9 +184,9 @@ class LLMBridge:
                     primary_spec["api_key"] = primary_key
                 ordered.append(primary_spec)
 
-        fb_url = str(
+        fb_url = cls._validate_url(
             fallback_url or os.getenv("NARRATRIX_LLM_FALLBACK_URL", "")
-        ).strip()
+        )
         if fb_url:
             fb_model = str(
                 fallback_model
@@ -185,6 +267,7 @@ class LLMBridge:
                 headers=headers,
                 json=payload,
                 timeout=(cls.CONNECT_TIMEOUT, resolved_timeout),
+                allow_redirects=False,
             )
             if (
                 getattr(response, "status_code", 200) in (400, 422)
@@ -199,6 +282,7 @@ class LLMBridge:
                     headers=headers,
                     json=retry_payload,
                     timeout=(cls.CONNECT_TIMEOUT, resolved_timeout),
+                    allow_redirects=False,
                 )
             response.raise_for_status()
             data = response.json()
@@ -226,11 +310,18 @@ class LLMBridge:
             with cls._cooldown_lock:
                 cls._unreachable_until[cooldown_key] = time.monotonic() + cls.COOLDOWN_SECONDS
         except requests.exceptions.Timeout:
-            logger.warning("LLM Timeout (%s) - Server antwortet zu langsam.", url)
+            logger.warning(
+                Texts.LOG_LLM_TIMEOUT,
+                cls._redact_url(url),
+            )
             with cls._cooldown_lock:
                 cls._unreachable_until[cooldown_key] = time.monotonic() + cls.COOLDOWN_SECONDS
-        except (ValueError, KeyError, TypeError, AttributeError, requests.RequestException) as exc:
-            logger.warning("LLM Fehler (%s): %s", url, exc)
+        except (ValueError, KeyError, TypeError, AttributeError, requests.exceptions.RequestException) as exc:
+            logger.warning(
+                Texts.LOG_LLM_ERROR,
+                cls._redact_url(url),
+                cls._redact_error(exc, url),
+            )
             with cls._cooldown_lock:
                 cls._unreachable_until[cooldown_key] = time.monotonic() + cls.COOLDOWN_SECONDS
         return None
@@ -322,8 +413,16 @@ class LLMBridge:
     @staticmethod
     def _build_ollama_tags_url(chat_url: str) -> str:
         parsed = urllib.parse.urlsplit(chat_url)
-        if parsed.scheme and parsed.netloc:
-            return f"{parsed.scheme}://{parsed.netloc}/api/tags"
+        if parsed.scheme and parsed.hostname:
+            host = parsed.hostname
+            if ":" in host and not host.startswith("["):
+                host = f"[{host}]"
+            try:
+                port = parsed.port
+            except ValueError:
+                return ""
+            netloc = f"{host}:{port}" if port is not None else host
+            return f"{parsed.scheme.lower()}://{netloc}/api/tags"
         return ""
 
     @staticmethod
@@ -358,7 +457,9 @@ class LLMBridge:
         if requests is None:
             return False, []
 
-        resolved_url = LLMBridge.get_api_url(api_url)
+        resolved_url = LLMBridge._validate_url(LLMBridge.get_api_url(api_url))
+        if not resolved_url:
+            return False, []
         headers: dict[str, str] = {}
         resolved_key = LLMBridge._resolve_api_key(api_key, "NARRATRIX_LLM_API_KEY")
         if resolved_key:
@@ -372,7 +473,12 @@ class LLMBridge:
 
         for target_url in candidate_urls:
             try:
-                response = requests.get(target_url, headers=headers, timeout=timeout)
+                response = requests.get(
+                    target_url,
+                    headers=headers,
+                    timeout=timeout,
+                    allow_redirects=False,
+                )
                 if not response.ok:
                     continue
                 try:

@@ -962,6 +962,136 @@ class TestModuleChapterGraphValidation(unittest.TestCase):
         self.assertIn("Finale (END)", mermaid)
         self.assertIn("load_chapter", mermaid)
 
+    def test_auto_start_tree_on_enter_can_touch_clocks_and_passive_effects(self) -> None:
+        cfg = self._chapter(
+            "Start",
+            narrative_trees={
+                "intro_arc": {
+                    "start_node": "entry",
+                    "auto_start": True,
+                    "nodes": {
+                        "entry": {
+                            "on_enter": {
+                                "effects": [
+                                    {"type": "clock_tick", "clock": "alert_clock", "delta": 1}
+                                ]
+                            },
+                            "branches": [
+                                {
+                                    "id": "go_alert",
+                                    "to": "done",
+                                    "condition": {"type": "has_trait", "trait": "watchful"},
+                                }
+                            ],
+                        },
+                        "done": {"terminal": True, "outcome": "ok"},
+                    },
+                }
+            },
+        )
+        cfg["meta"]["start_room"] = "start"
+        cfg["rooms"] = {
+            "start": {"id": "start", "name": "Start", "desc": "Start.", "exits": {}}
+        }
+        cfg["objects"] = {}
+        cfg["clocks"] = {
+            "alert_clock": {
+                "id": "alert_clock",
+                "name": "Alarm",
+                "max": 4,
+                "initial": 0,
+                "active": True,
+            }
+        }
+        cfg["passive_effects"] = [
+            {
+                "id": "watchful_trait",
+                "trait": "watchful",
+                "condition": {"type": "location", "value": "start"},
+            }
+        ]
+        game = GameState(validate_game_config(cfg), silent=False)
+        clock_state = game.clocks.get_state("alert_clock")
+        assert clock_state is not None
+        self.assertEqual(clock_state["current"], 1)
+        self.assertEqual(game.trees.states["intro_arc"]["status"], "completed")
+
+    def test_wave2_terminal_order_analysis_walkers_and_room_passive_effects(self) -> None:
+        from engine.analysis import _extract_load_chapter_targets, build_world_inspection
+
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "W2 Trees", "start_room": "hall", "module": "w2trees"},
+                "rooms": {
+                    "hall": {
+                        "id": "hall",
+                        "name": "Halle",
+                        "desc": "Halle.",
+                        "passive_effects": [{"id": "hall_buff", "trait": "alert"}],
+                    }
+                },
+                "objects": {},
+                "npcs": [{"id": "bob", "name": "Bob", "location": "hall", "schedule": [{"target": "hall", "start_time": 10}]}],
+                "clocks": {
+                    "c1": {
+                        "id": "c1",
+                        "name": "Uhr",
+                        "max": 2,
+                        "thresholds": {2: {"effects": [{"type": "load_chapter", "chapter": "ep2_next"}]}},
+                    }
+                },
+                "narrative_trees": {
+                    "t_done": {
+                        "start_node": "end",
+                        "auto_start": False,
+                        "nodes": {
+                            "end": {
+                                "terminal": True,
+                                "outcome": "win",
+                                "on_enter": {"effects": [{"type": "learn", "fact": "saw_win"}]},
+                            }
+                        },
+                    }
+                },
+                "events": [
+                    {
+                        "id": "watch_win",
+                        "trigger": "condition",
+                        "condition": {"type": "tree_state", "tree": "t_done", "status": "completed", "outcome": "win"},
+                        "effects": [{"type": "learn", "fact": "tree_completed_before_on_enter"}],
+                    }
+                ],
+            }
+        )
+        cfg_before = copy.deepcopy(cfg)
+        g = GameState(cfg, silent=True)
+        seen_during_enter: list[tuple[Any, Any]] = []
+        orig_emit = g.events.emit_narrative_payload
+
+        def _spy_emit(payload: dict[str, Any]) -> None:
+            st = g.trees.states["t_done"]
+            seen_during_enter.append((st.get("status"), st.get("outcome")))
+            orig_emit(payload)
+
+        with patch.object(g.events, "emit_narrative_payload", side_effect=_spy_emit):
+            g.trees.start_tree("t_done")
+        self.assertEqual(seen_during_enter, [("completed", "win")])
+        g.events.update()
+        # validate_game_config deep-copied internally; passive_effects on room works; terminal status/outcome set before on_enter
+        self.assertEqual(cfg, cfg_before)
+        self.assertTrue(g.passive_effects.has_trait("alert"))
+        self.assertEqual(g.trees.states["t_done"]["outcome"], "win")
+        self.assertIn("saw_win", g.knowledge)
+        self.assertIn("tree_completed_before_on_enter", g.knowledge)
+
+        # analysis walkers detect clocks & auto_start=True & open-ended schedule end_min=None
+        targets = _extract_load_chapter_targets(cfg)
+        self.assertTrue(any("clocks" in ctx and tgt == "ep2_next" for ctx, tgt in targets))
+        insp = build_world_inspection(cfg)
+        tree_entry = next(t for t in insp["narrative_trees"] if t["id"] == "t_done")
+        self.assertFalse(tree_entry["auto_start"])
+        self.assertIsNone(insp["npc_timelines"][0]["schedule"][0]["end_min"])
+
 
 if __name__ == "__main__":
     unittest.main()

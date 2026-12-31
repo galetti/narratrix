@@ -742,12 +742,7 @@ class MaupitiModuleTests(unittest.TestCase):
             self.assertTrue(any("Prägung" in t for t in fallback_logs))
 
     def test_maupiti_saloon_piano_play_alone_and_with_audience(self) -> None:
-        config = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep1_disappearance.config"
-        )
-        self.assertIsNotNone(config)
-        assert config is not None
-        game = GameState(config)
+        game = GameState(copy.deepcopy(self.maupiti_ep1))
         game.location = "saloon"
 
         # 1. Allein im Salon -> nur schlechtes Spiel, kein Publikums-Schnauben
@@ -775,16 +770,9 @@ class MaupitiModuleTests(unittest.TestCase):
     def test_maupiti_three_arcs_and_optional_ep1b_chapter_chain(self) -> None:
         from engine.handlers.dialogue import DialogueHandler
 
-        ep1_cfg = StoryLoader.load_chapter(MAUPITI_EP1, raise_on_error=True)
-        ep1b_cfg = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep1b_bamboo_heist.config",
-            raise_on_error=True,
-        )
-        ep2_cfg = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep2_night.config",
-            raise_on_error=True,
-        )
-        assert ep1_cfg is not None and ep1b_cfg is not None and ep2_cfg is not None
+        ep1_cfg = copy.deepcopy(self.maupiti_ep1)
+        ep1b_cfg = copy.deepcopy(self.maupiti_ep1b)
+        ep2_cfg = copy.deepcopy(self.maupiti_ep2)
 
         # Arc 1: Roy escapes with book -> ep1b_bamboo_heist -> ep2_night
         g1 = GameState(copy.deepcopy(ep1_cfg), silent=True)
@@ -915,11 +903,7 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertIn("from_bob_witness", g2_arc3.trees.states["ep2_night_arc"]["choices"])
 
     def test_maupiti_ep2_midnight_events_and_tides(self) -> None:
-        ep2_cfg = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep2_night.config",
-            raise_on_error=True,
-        )
-        assert ep2_cfg is not None
+        ep2_cfg = copy.deepcopy(self.maupiti_ep2)
 
         # Verify zero teleport_npc in ep2_night
         self.assertNotIn("teleport_npc", str(ep2_cfg))
@@ -1033,11 +1017,7 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertTrue(any("Zeitvertreib auf See" in e["text"] for e in g_dlg.logs))
 
     def test_maupiti_ep3_finale_full_e2e(self) -> None:
-        ep3_cfg = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep3_finale.config",
-            raise_on_error=True,
-        )
-        assert ep3_cfg is not None
+        ep3_cfg = copy.deepcopy(self.maupiti_ep3)
 
         # Verify zero teleport_npc in ep3_finale
         self.assertNotIn("teleport_npc", str(ep3_cfg))
@@ -1227,11 +1207,7 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertEqual(g_fail.trees.states["ep3_final_quiz"]["outcome"], "case_unsolved")
 
     def test_maupiti_ep2_to_ep3_campaign_transfer(self) -> None:
-        ep2_cfg = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep2_night.config",
-            raise_on_error=True,
-        )
-        assert ep2_cfg is not None
+        ep2_cfg = copy.deepcopy(self.maupiti_ep2)
         g2 = GameState(copy.deepcopy(ep2_cfg), silent=True)
         g2.time = (31 * 60 + 5) - 1170  # 07:05 at end of ep2_night (695 min elapsed)
         g2.objects["chess_book"]["location"] = "inventory"
@@ -1244,11 +1220,7 @@ class MaupitiModuleTests(unittest.TestCase):
             "data.modules.maupiti.chapters.ep3_finale.config",
         )
 
-        ep3_cfg = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep3_finale.config",
-            raise_on_error=True,
-        )
-        assert ep3_cfg is not None
+        ep3_cfg = copy.deepcopy(self.maupiti_ep3)
         transfer = g2.export_transfer_state()
         g3 = GameState(copy.deepcopy(ep3_cfg), silent=True, transfer_state=transfer)
         self.assertEqual(g3.time, 0)
@@ -1297,11 +1269,7 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertEqual(g.location, "bamboo_hold")
 
     def test_maupiti_ep2_midnight_schedule_stepped_wait_and_murder(self) -> None:
-        ep2_cfg = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep2_night.config",
-            raise_on_error=True,
-        )
-        assert ep2_cfg is not None
+        ep2_cfg = copy.deepcopy(self.maupiti_ep2)
         g = GameState(copy.deepcopy(ep2_cfg), silent=False)
         p = RuleBasedParser(g)
 
@@ -1323,11 +1291,7 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertTrue(g.objects["juste_hut_door"].get("is_locked"))
 
     def test_maupiti_ep3_show_verb_scale_three_skulls_and_closed_door_ai(self) -> None:
-        ep3_cfg = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep3_finale.config",
-            raise_on_error=True,
-        )
-        assert ep3_cfg is not None
+        ep3_cfg = copy.deepcopy(self.maupiti_ep3)
         g = GameState(copy.deepcopy(ep3_cfg), silent=False)
         p = RuleBasedParser(g)
 
@@ -1400,11 +1364,7 @@ class MaupitiModuleTests(unittest.TestCase):
         DialogueHandler.step(g1, "tschüss")
 
         # Ep3 closing plea: structured interrogation STILL renders numbered [1]/[2]/[3] choices
-        ep3_cfg = StoryLoader.load_chapter(
-            "data.modules.maupiti.chapters.ep3_finale.config",
-            raise_on_error=True,
-        )
-        assert ep3_cfg is not None
+        ep3_cfg = copy.deepcopy(self.maupiti_ep3)
         g3 = GameState(copy.deepcopy(ep3_cfg), silent=False)
         g3.add_knowledge("ep3_parlor_assembled")
         g3.location = "saloon"
@@ -2556,6 +2516,20 @@ class MaupitiModuleTests(unittest.TestCase):
         self.assertEqual(maguy["location"], "maguy_room")
         self.assertTrue(g.objects["maguy_door"]["is_open"])
         self.assertEqual(g.relationships.get("maguy")["suspicion"], 0)
+
+    def test_maupiti_ep1_to_ep1b_transfer_keeps_roy_cabin_door_locked(self) -> None:
+        g1 = GameState(copy.deepcopy(self.maupiti_ep1), silent=True)
+        g1.objects["maguy_door"]["is_open"] = True
+        self.assertFalse(g1.objects["roy_cabin_door"]["is_locked"])
+
+        transfer = g1.export_transfer_state()
+        g1b = GameState(copy.deepcopy(self.maupiti_ep1b), transfer_state=transfer, silent=True)
+
+        # Target chapter explicitly opts out via persist_across_chapters: False
+        self.assertTrue(g1b.objects["roy_cabin_door"]["is_locked"])
+        self.assertEqual(g1b.objects["roy_cabin_door"].get("key_id"), "roy_drawer_key")
+        # Target chapter still preserves objects with persist_across_chapters: True
+        self.assertTrue(g1b.objects["maguy_door"]["is_open"])
 
 
 if __name__ == "__main__":

@@ -437,8 +437,8 @@ class DeepZeroModuleTests(unittest.TestCase):
         self.assertEqual(game1.pending_chapter_load, EP2)
 
         # Übergang in Episode 2 mit übertragenem Inventar und Zustand
-        ep2_cfg = StoryLoader.load_chapter(game1.pending_chapter_load, raise_on_error=True)
-        assert ep2_cfg is not None
+        self.assertEqual(game1.pending_chapter_load, EP2)
+        ep2_cfg = copy.deepcopy(self.ep2)
         game2 = GameState(ep2_cfg, transfer_state=game1.export_transfer_state())
         self.assertNotIn("ep2_quest_started", game2.knowledge)
         self.assertEqual(game2.objects["keycard_quarters"]["location"], "inventory")
@@ -465,8 +465,8 @@ class DeepZeroModuleTests(unittest.TestCase):
         self.assertEqual(game2.pending_chapter_load, EP3)
 
         # Übergang in Episode 3 mit übertragenem Reaktorchip
-        ep3_cfg = StoryLoader.load_chapter(game2.pending_chapter_load, raise_on_error=True)
-        assert ep3_cfg is not None
+        self.assertEqual(game2.pending_chapter_load, EP3)
+        ep3_cfg = copy.deepcopy(self.ep3)
         game3 = GameState(ep3_cfg, transfer_state=game2.export_transfer_state())
         self.assertNotIn("ep3_quest_started", game3.knowledge)
         self.assertEqual(game3.objects["core_access_chip"]["location"], "inventory")
@@ -499,16 +499,14 @@ class DeepZeroModuleTests(unittest.TestCase):
         self.assertTrue(game3.game_over)
 
     def test_ep3_rusty_absent_when_not_repaired_in_ep2(self) -> None:
-        ep3_cfg = StoryLoader.load_chapter(EP3, raise_on_error=True)
-        assert ep3_cfg is not None
+        ep3_cfg = copy.deepcopy(self.ep3)
         game3 = GameState(ep3_cfg)
         game3.tick(1)
         rusty = next(npc for npc in game3.npcs if npc["id"] == "rusty")
         self.assertEqual(rusty["location"], LOC_VOID)
 
     def test_deep_zero_rusty_core_easter_egg_ep2_to_ep3(self) -> None:
-        ep2_cfg = StoryLoader.load_chapter(EP2, raise_on_error=True)
-        assert ep2_cfg is not None
+        ep2_cfg = copy.deepcopy(self.ep2)
         game2 = GameState(ep2_cfg)
         parser2 = SpacyParser(game2)
 
@@ -564,8 +562,7 @@ class DeepZeroModuleTests(unittest.TestCase):
         self.assertEqual(rusty2["location"], "living_commons")
 
         # Übergang in Episode 3: Rusty erscheint auf der Brücke und erhält das NPU-Upgrade
-        ep3_cfg = StoryLoader.load_chapter(EP3, raise_on_error=True)
-        assert ep3_cfg is not None
+        ep3_cfg = copy.deepcopy(self.ep3)
         game3 = GameState(ep3_cfg, transfer_state=game2.export_transfer_state())
         parser3 = SpacyParser(game3)
         rusty3 = next(npc for npc in game3.npcs if npc["id"] == "rusty")
@@ -664,8 +661,7 @@ class DeepZeroModuleTests(unittest.TestCase):
         self.assertEqual(game.pending_chapter_load, EP1)
 
         # Sauberer Transfer in Episode 1 ohne geleakte Ep1-Questflags
-        ep1_cfg = StoryLoader.load_chapter(EP1, raise_on_error=True)
-        assert ep1_cfg is not None
+        ep1_cfg = copy.deepcopy(self.ep1)
         game1 = GameState(ep1_cfg, transfer_state=game.export_transfer_state())
         self.assertNotIn("ep1_quest_started", game1.knowledge)
         self.assertEqual(game1.objects["parents_photo"]["location"], "inventory")
@@ -673,20 +669,17 @@ class DeepZeroModuleTests(unittest.TestCase):
     def test_deep_zero_assets_wired_and_core_scoped(self) -> None:
         from engine.ui import AssetLoader
 
-        for ep in (
-            EP1,
-            "data.modules.deep_zero.chapters.ep2_habitat_sector.config",
-            "data.modules.deep_zero.chapters.ep3_reactor_core.config",
+        for ep, cfg in (
+            (EP1, self.ep1),
+            (EP2, self.ep2),
+            (EP3, self.ep3),
         ):
-            cfg = StoryLoader.load_chapter(ep, raise_on_error=True)
-            assert cfg is not None
             loader = AssetLoader(cfg["asset_dir"])
             for room_id, room in cfg["rooms"].items():
                 self.assertTrue(room.get("img"), f"{ep}:{room_id} missing img")
                 self.assertIsNotNone(loader._find_image_path(str(room["img"])))
 
-        ep1_cfg = StoryLoader.load_chapter(EP1, raise_on_error=True)
-        assert ep1_cfg is not None
+        ep1_cfg = copy.deepcopy(self.ep1)
         game1 = GameState(ep1_cfg)
         core = next(n for n in game1.npcs if n["id"] == "core_ai")
         topics = game1.dialogue_system.get_visible_topics(core)[0]
@@ -694,13 +687,8 @@ class DeepZeroModuleTests(unittest.TestCase):
         self.assertNotIn("Elena Vance", joined_text)
 
     def test_deep_zero_ep2_to_ep3_does_not_collide_chapter_local_event_id(self) -> None:
-        ep2 = StoryLoader.load_chapter(
-            "data.modules.deep_zero.chapters.ep2_habitat_sector.config", raise_on_error=True
-        )
-        ep3 = StoryLoader.load_chapter(
-            "data.modules.deep_zero.chapters.ep3_reactor_core.config", raise_on_error=True
-        )
-        assert ep2 is not None and ep3 is not None
+        ep2 = copy.deepcopy(self.ep2)
+        ep3 = copy.deepcopy(self.ep3)
         g2 = GameState(ep2, silent=True)
         g2.events.trigger_event_by_id("event_quest_start")
         g2.time = 105
@@ -721,10 +709,7 @@ class DeepZeroModuleTests(unittest.TestCase):
         from engine.parser.rule_based import RuleBasedParser
         from engine.ui.minimap import build_minimap_layout
 
-        cfg = StoryLoader.load_chapter(
-            "data.modules.test_lab.chapters.sandbox.config", raise_on_error=True
-        )
-        assert cfg is not None
+        cfg = copy.deepcopy(self.ep0)
         self.assertEqual(cfg["meta"].get("clock_start_minutes"), 600)
 
         # Symmetric exits and collision-free 3D minimap grid

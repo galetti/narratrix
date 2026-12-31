@@ -10,7 +10,6 @@ from engine.access import (
     is_directly_reachable,
     reach_error,
 )
-from engine.resolver import Resolver, ResolutionError
 from engine.constants import (
     ATTR_ID,
     ATTR_MATTER,
@@ -29,8 +28,9 @@ from engine.constants import (
     TYPE_SCENERY,
     TYPE_SURFACE,
 )
-from engine.strings import Texts
 from engine.handlers.common import CommonHandler
+from engine.resolver import ResolutionError, Resolver
+from engine.strings import Texts
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -81,7 +81,8 @@ class ExplorationHandler:
                 )
                 game.log('success', msg)
                 
-        except ResolutionError as e: game.log('error', str(e))
+        except ResolutionError as e:
+            game.log('error', str(e))
 
     @staticmethod
     def look(game: GameState, args: list[str]) -> None:
@@ -200,9 +201,15 @@ class ExplorationHandler:
                 
                 # Türen/Schotts extra anzeigen (Status)
                 elif obj.get('linked_exit') or (obj.get('connects_to') and obj.get('openable')):
-                    state = Texts.LOOK_OPEN if obj.get('is_open', True) else Texts.LOOK_CLOSED
-                    door_label = CommonHandler.format_with_elevation(game, obj)
-                    game.log('info', Texts.LOOK_DOOR_STATUS.format(name=door_label, state=state))
+                    if not CommonHandler.should_hide_closed_container_state(obj):
+                        state = Texts.LOOK_OPEN if obj.get('is_open', True) else Texts.LOOK_CLOSED
+                        door_label = CommonHandler.format_with_elevation(game, obj)
+                        game.log('info', Texts.LOOK_DOOR_STATUS.format(name=door_label, state=state))
+                    elif obj.get('type') != TYPE_SCENERY:
+                        door_label = CommonHandler.format_with_elevation(game, obj)
+                        if game.is_object_emitting_light(obj):
+                            door_label += Texts.LIGHT_TAG_LIT
+                        visible_objs.append(door_label)
 
                 # Geschlossene Nicht-Tür-Container anzeigen
                 elif obj.get('type') == TYPE_CONTAINER:
@@ -257,9 +264,12 @@ class ExplorationHandler:
                 
                 # Temperatur Info
                 temp = target.get(ATTR_TEMP, 20)
-                if temp > 50: status.append(Texts.LOOK_HOT)
-                elif temp > 30: status.append(Texts.LOOK_WARM)
-                elif temp < 5: status.append(Texts.LOOK_COLD)
+                if temp > 50:
+                    status.append(Texts.LOOK_HOT)
+                elif temp > 30:
+                    status.append(Texts.LOOK_WARM)
+                elif temp < 5:
+                    status.append(Texts.LOOK_COLD)
                 
                 # Aggregatszustand
                 if target.get(ATTR_MATTER) == MATTER_LIQUID:
@@ -296,9 +306,15 @@ class ExplorationHandler:
                         if not CommonHandler.should_hide_closed_container_state(target):
                             status.append(Texts.LOOK_LOCKED)
                     elif CommonHandler.is_open_container(target):
-                        content_str = CommonHandler.format_contents_recursive(game, target[ATTR_ID])
-                        if content_str: status.append(Texts.LOOK_CONTENT.format(content_str))
-                        else: status.append(Texts.LOOK_EMPTY_CONTAINER)
+                        content_str = CommonHandler.format_contents_recursive(
+                            game,
+                            target[ATTR_ID],
+                            only_visible_in_dark=game.is_room_dark(game.location),
+                        )
+                        if content_str:
+                            status.append(Texts.LOOK_CONTENT.format(content_str))
+                        else:
+                            status.append(Texts.LOOK_EMPTY_CONTAINER)
                     elif target.get('type') == TYPE_CONTAINER:
                         if not CommonHandler.should_hide_closed_container_state(target):
                             if target.get('linked_exit'):
@@ -322,10 +338,13 @@ class ExplorationHandler:
                         status.append(Texts.LOOK_LIGHT_OFF)
 
                 # Defekte / Sabotage
-                if target.get('state') == STATE_SABOTAGED: status.append(Texts.LOOK_SABOTAGED)
-                if target.get('state') == STATE_BROKEN: status.append(Texts.LOOK_BROKEN)
+                if target.get('state') == STATE_SABOTAGED:
+                    status.append(Texts.LOOK_SABOTAGED)
+                if target.get('state') == STATE_BROKEN:
+                    status.append(Texts.LOOK_BROKEN)
                 
-                if status: desc += " " + " ".join(status)
+                if status:
+                    desc += " " + " ".join(status)
                 game.log('story', desc)
                 on_examine = target.get("on_examine")
                 if on_examine:
@@ -340,6 +359,16 @@ class ExplorationHandler:
     @staticmethod
     def peek(game: GameState, args: list[str]) -> None:
         """Blickt durch ein Fenster, Loch oder eine Öffnung in einen angrenzenden Raum."""
+        if game.hidden_in:
+            hide_obj = game.objects.get(game.hidden_in)
+            if (
+                hide_obj is not None
+                and hide_obj.get("type") == TYPE_CONTAINER
+                and not CommonHandler.is_container_open(hide_obj)
+                and not hide_obj.get("transparent", False)
+            ):
+                game.log("error", Texts.ERR_HIDDEN)
+                return
         clean_args = Resolver.clean_args(args)
         if not clean_args:
             game.log("error", Texts.PEEK_MISSING_TARGET)
@@ -460,7 +489,12 @@ class ExplorationHandler:
             if not is_directly_reachable(game, target):
                 game.log("error", reach_error(game, target))
                 return
-            if game.is_room_dark(game.location) and not target.get("visible_in_dark"):
+            if game.hidden_in and not CommonHandler.is_held_by_player(game, target):
+                game.log("error", Texts.ERR_HIDDEN)
+                return
+            if game.is_room_dark(game.location) and not game.connections.is_object_visible_in_dark(
+                target, game.location
+            ):
                 game.log("error", Texts.READ_TOO_DARK)
                 return
             read_text = target.get("read_text")
@@ -595,7 +629,8 @@ class ExplorationHandler:
                     and not tool_words
                     and (target.get("linked_exit") or target.get("connects_to"))
                 ):
-                    active_tool = used_tool or inventory_boost_tool
+                    active_tool = used_tool if used_tool is not None else inventory_boost_tool
+                    assert active_tool is not None
                     if active_tool.get("state") == STATE_BROKEN:
                         game.log("error", Texts.TOOL_BROKEN_ERROR.format(tool=active_tool[ATTR_NAME]))
                         return

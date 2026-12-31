@@ -1,7 +1,8 @@
 # narratrix_engine/engine/systems/ai.py
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from engine.access import get_exit_doors
 from engine.constants import (
@@ -13,8 +14,8 @@ from engine.constants import (
     STATE_SABOTAGED,
 )
 from engine.handlers.common import CommonHandler
-from engine.strings import Texts
 from engine.schema import NPCData
+from engine.strings import Texts
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -106,11 +107,15 @@ class AISystem:
     def process_all_npcs(self, minutes: int = 1) -> None:
         """Wird jeden Tick aufgerufen."""
         for npc in self.game.npcs:
+            if self.game.game_over or self.game.pending_chapter_load:
+                break
             if not CommonHandler.is_npc_active(npc) or npc.get("location") == LOC_VOID:
                 continue
             self._prepare_active_order(npc)
             self._handle_movement(npc, minutes)
             self._check_owner_tampering(npc)
+            if self.game.game_over or self.game.pending_chapter_load:
+                break
             if self._finalize_or_hold_active_order(npc):
                 pass
             elif self._apply_active_override(npc):
@@ -283,7 +288,8 @@ class AISystem:
 
         order_type = active.get('type')
         if order_type in {'move', 'goto'}:
-            if npc.get('location') == active.get('target') or not npc.get('path'):
+            target = active.get('target')
+            if npc.get('location') == target:
                 orders_cfg = npc.get('orders')
                 allowed = (
                     orders_cfg.get('allowed')
@@ -294,6 +300,13 @@ class AISystem:
                     npc['active_order'] = {'type': 'stay'}
                 else:
                     npc['active_order'] = None
+            elif not npc.get('path'):
+                if not (isinstance(target, str) and self.move_npc(npc['id'], target)):
+                    npc['active_order'] = None
+                    npc['path'] = []
+                    npc['target_location'] = None
+                    npc['move_acc'] = 0.0
+                    return False
             return True
 
         if order_type in {'follow', 'stay'}:
@@ -382,7 +395,10 @@ class AISystem:
         npc['stay_until'] = 0
         npc.pop('_pending_stay', None)  # type: ignore[misc]
         if npc.get('location') != target_room:
-            self.move_npc(npc['id'], target_room)
+            if not self.move_npc(npc['id'], target_room):
+                npc['path'] = []
+                npc['target_location'] = None
+                npc['move_acc'] = 0.0
         return True
 
     def _apply_mandatory_schedule(self, npc: NPCData) -> bool:
@@ -394,7 +410,10 @@ class AISystem:
             npc['stay_until'] = 0
             npc.pop('_pending_stay', None)  # type: ignore[misc]
             if npc.get('location') != target:
-                self.move_npc(npc['id'], target)
+                if not self.move_npc(npc['id'], target):
+                    npc['path'] = []
+                    npc['target_location'] = None
+                    npc['move_acc'] = 0.0
             return True
 
         rooms = {
@@ -409,7 +428,10 @@ class AISystem:
             npc['stay_until'] = 0
             npc.pop('_pending_stay', None)  # type: ignore[misc]
             if npc.get('location') != chosen:
-                self.move_npc(npc['id'], chosen)
+                if not self.move_npc(npc['id'], chosen):
+                    npc['path'] = []
+                    npc['target_location'] = None
+                    npc['move_acc'] = 0.0
             return True
 
         if npc.get('path') and npc.get('target_location') in rooms:
@@ -426,6 +448,22 @@ class AISystem:
             return True
         if self.move_npc(npc['id'], chosen):
             npc['_pending_stay'] = stay_minutes
+            return True
+        fallback_rooms = sorted(
+            (rid for rid in room_ids if rid != chosen),
+            key=lambda rid: rooms[rid],
+            reverse=True,
+        )
+        for fallback in fallback_rooms:
+            if fallback == current_loc:
+                npc['stay_until'] = self.game.time + stay_minutes
+                return True
+            if self.move_npc(npc['id'], fallback):
+                npc['_pending_stay'] = stay_minutes
+                return True
+        npc['path'] = []
+        npc['target_location'] = None
+        npc['move_acc'] = 0.0
         return True
 
     def _act_schedule(self, npc: NPCData, sys: AISystem) -> bool:
@@ -565,16 +603,23 @@ class AISystem:
         if npc.get('target_location') and not npc.get('path'):
             npc['target_location'] = None
 
-        idx = int(npc.get('waypoint_index', 0)) % len(waypoints)
-        npc['waypoint_index'] = idx
-        target = waypoints[idx]
-
-        if npc['location'] == target:
-            idx = (idx + 1) % len(waypoints)
-            npc['waypoint_index'] = idx
-            target = waypoints[idx]
-
-        return sys.move_npc(npc['id'], target)
+        n_wp = len(waypoints)
+        idx = int(npc.get('waypoint_index', 0)) % n_wp
+        for offset in range(n_wp):
+            cand_idx = (idx + offset) % n_wp
+            target = waypoints[cand_idx]
+            if npc['location'] == target:
+                next_idx = (cand_idx + 1) % n_wp
+                next_target = waypoints[next_idx]
+                if next_target != target and sys.move_npc(npc['id'], next_target):
+                    npc['waypoint_index'] = next_idx
+                    return True
+                continue
+            if sys.move_npc(npc['id'], target):
+                npc['waypoint_index'] = cand_idx
+                return True
+        npc['waypoint_index'] = (idx + 1) % n_wp
+        return False
 
     def _act_investigate_noise(self, npc: NPCData, sys: AISystem) -> bool:
         target = npc.get('memory', {}).get('last_noise_loc')
@@ -596,7 +641,8 @@ class AISystem:
 
     def move_npc(self, npc_id: str, target_room_id: str, instant: bool = False) -> bool:
         npc = self._find_npc(npc_id)
-        if not npc or target_room_id not in self.game.rooms: return False
+        if not npc or target_room_id not in self.game.rooms:
+            return False
 
         if instant:
             npc['location'] = target_room_id
@@ -875,9 +921,11 @@ class AISystem:
 
     def _get_exit_direction(self, source_id: str, target_id: str) -> str | None:
         room = self.game.rooms.get(source_id)
-        if not room: return None
+        if not room:
+            return None
         for direction, dest in room.get('exits', {}).items():
-            if dest == target_id: return Texts.direction_name(direction, long_form=True)
+            if dest == target_id:
+                return Texts.direction_name(direction, long_form=True)
         return None
 
     def _find_npc(self, identifier: str) -> NPCData | None:

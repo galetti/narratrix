@@ -36,6 +36,10 @@ _DIR_OFFSETS: dict[str, tuple[int, int]] = {
     "south": (0, 1),
     "east": (1, 0),
     "west": (-1, 0),
+    "northeast": (1, -1),
+    "northwest": (-1, -1),
+    "southeast": (1, 1),
+    "southwest": (-1, 1),
     "up": (1, -1),
     "down": (-1, 1),
 }
@@ -110,6 +114,7 @@ def run_viewer() -> None:
     
     if not config:
         print("[ERROR] Konnte Config nicht laden. Abbruch.")
+        pygame.quit()
         return
 
     print("Starte Simulation...")

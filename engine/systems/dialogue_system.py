@@ -15,6 +15,7 @@ from engine.systems.llm_grounding import (
     MAX_REPLY_CHARS,
     build_prompts,
     build_topic_router_prompts,
+    build_world_context,
     entry_text,
     preserves_core_facts,
     sanitize_reply,
@@ -38,22 +39,25 @@ class DialogueSystem:
         self.game: GameState = game
         self._conversation_history: list[dict[str, str]] = []
         self.last_route_info: dict[str, Any] | None = None
+        self._session_seq: int = 0
 
     def record_route(
         self, path: str, *, topic: str | None = None, npc_id: str | None = None
     ) -> None:
         """Store lightweight routing telemetry for headless playtest/eval runners."""
-        self.last_route_info = {
-            "path": path,
-            "topic": topic,
-            "npc_id": npc_id,
-            "llm_used": False,
-            "llm_fallback_used": False,
-        }
+        with self.game.lock:
+            self.last_route_info = {
+                "path": path,
+                "topic": topic,
+                "npc_id": npc_id,
+                "llm_used": False,
+                "llm_fallback_used": False,
+            }
 
     def start_dialogue(self, npc: NPCData) -> None:
         """Startet einen Dialog mit einem NPC."""
         with self.game.lock:
+            self._session_seq += 1
             self.game.dialogue_active = True
             self.game.dialogue_partner = npc
             self._conversation_history.clear()
@@ -65,28 +69,36 @@ class DialogueSystem:
             greeting = self._select_greeting(dialogue_db)
 
             self.game.log('event', Texts.DIALOGUE_HEADER.format(npc=npc[ATTR_NAME].upper()))
+            expected_seq = self._session_seq
 
         self.print_dialogue(npc, greeting)
         with self.game.lock:
-            if self.game.dialogue_partner is not npc:
+            if (
+                not self.game.dialogue_active
+                or self.game.dialogue_partner is not npc
+                or self._session_seq != expected_seq
+            ):
                 return
             self.show_topics(npc)
 
     def end_dialogue(self, reason: str | None = None) -> None:
         """Beendet den aktuellen Dialog."""
-        suffix = f" ({reason})" if reason else ""
-        self.game.log('event', Texts.DIALOGUE_ENDED.format(suffix=suffix))
-        self.game.dialogue_active = False
-        self.game.dialogue_partner = None
-        self.game.disambiguation = None
-        self._conversation_history.clear()
-        self.game.events.update()
-        self.game.trees.update()
+        with self.game.lock:
+            self._session_seq += 1
+            suffix = f" ({reason})" if reason else ""
+            self.game.log('event', Texts.DIALOGUE_ENDED.format(suffix=suffix))
+            self.game.dialogue_active = False
+            self.game.dialogue_partner = None
+            self.game.disambiguation = None
+            self._conversation_history.clear()
+            self.game.events.update()
+            self.game.trees.update()
 
     def refresh_topics(self) -> None:
         """Zeigt die Themen für den aktuellen NPC erneut an."""
         npc = self.game.dialogue_partner
-        if not npc: return
+        if not npc:
+            return
         
         self.show_topics(npc)
 
@@ -304,7 +316,8 @@ class DialogueSystem:
         return True
 
     def _check_condition(self, condition: ConditionSpec | None) -> bool:
-        if not condition: return True
+        if not condition:
+            return True
         return self.game.events.evaluate_condition(condition)
 
     def _entry_has_untriggered_effects(self, entry: DialogueEntry) -> bool:
@@ -353,7 +366,9 @@ class DialogueSystem:
     def _parse_routed_topic(raw: str | None, valid_ids: set[str]) -> str | None:
         if not raw:
             return None
-        cleaned = _CONTROL_TOKEN_RE.sub("", raw).strip().strip("`").strip()
+        cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.IGNORECASE | re.DOTALL)
+        cleaned = re.sub(r"<think>.*$", "", cleaned, flags=re.IGNORECASE | re.DOTALL)
+        cleaned = _CONTROL_TOKEN_RE.sub("", cleaned).strip().strip("`").strip()
         if cleaned.startswith("{") and cleaned.endswith("}"):
             try:
                 parsed = json.loads(cleaned)
@@ -424,6 +439,19 @@ class DialogueSystem:
             sys_prompt, user_msg = build_topic_router_prompts(
                 self.game, npc, user_text, candidates
             )
+            valid_router_ids = set(candidate_entries) | {"NONE"}
+            resolved_providers = LLMBridge.resolve_providers(
+                api_url=llm_url,
+                model=llm_model,
+                **llm_kwargs,
+            )
+            if len(resolved_providers) > 1:
+                llm_kwargs["response_filter"] = (
+                    lambda raw_choice: raw_choice
+                    if DialogueSystem._parse_routed_topic(raw_choice, valid_router_ids)
+                    is not None
+                    else None
+                )
 
         try:
             raw = LLMBridge.call(
@@ -436,12 +464,15 @@ class DialogueSystem:
                 **llm_kwargs,
             )
         except TypeError:
+            fallback_kwargs = {
+                k: v for k, v in llm_kwargs.items() if k != "response_filter"
+            }
             raw = LLMBridge.call(
                 sys_prompt,
                 user_msg,
                 api_url=llm_url,
                 model=llm_model,
-                **llm_kwargs,
+                **fallback_kwargs,
             )
 
         matched_id = self._parse_routed_topic(raw, set(candidate_entries))
@@ -491,9 +522,18 @@ class DialogueSystem:
         npc_name: str,
         core_text: str,
         is_auto_reply: bool,
+        allowed_context: str = "",
     ) -> str | None:
         cleaned = sanitize_reply(raw, npc_name=npc_name)
-        if cleaned and (is_auto_reply or preserves_core_facts(core_text, cleaned)):
+        if not cleaned:
+            return None
+        if is_auto_reply:
+            return (
+                cleaned
+                if (not allowed_context or preserves_core_facts("", cleaned, allowed_context=allowed_context))
+                else None
+            )
+        if preserves_core_facts(core_text, cleaned, allowed_context=allowed_context):
             return cleaned
         return None
 
@@ -504,6 +544,10 @@ class DialogueSystem:
         prompt_context: str | None = None,
     ) -> None:
         with self.game.lock:
+            expected_seq = self._session_seq
+            was_active_with_npc = (
+                self.game.dialogue_active and self.game.dialogue_partner is npc
+            )
             is_auto_reply = response_entry == "LLM_AUTO_REPLY"
             raw_core: Any = "" if is_auto_reply else entry_text(response_entry)
             core_text: Any = (
@@ -538,7 +582,12 @@ class DialogueSystem:
                 else []
             )
             has_response_filter = False
+            grounding_context = ""
             if use_llm:
+                known_facts = self._known_facts_for_npc(npc)
+                grounding_context = build_world_context(
+                    self.game, npc, known_facts=known_facts
+                )
                 resolved_providers = LLMBridge.resolve_providers(
                     api_url=llm_url,
                     model=llm_model,
@@ -546,6 +595,7 @@ class DialogueSystem:
                 )
                 if len(resolved_providers) > 1:
                     core_snapshot = final_text
+                    ctx_snapshot = grounding_context
                     has_response_filter = True
                     llm_kwargs["response_filter"] = (
                         lambda raw_reply: self._validate_llm_reply(
@@ -553,9 +603,9 @@ class DialogueSystem:
                             npc_name=npc_name,
                             core_text=core_snapshot,
                             is_auto_reply=is_auto_reply,
+                            allowed_context=ctx_snapshot,
                         )
                     )
-                known_facts = self._known_facts_for_npc(npc)
                 sys_prompt, user_msg = build_prompts(
                     self.game,
                     npc,
@@ -585,12 +635,19 @@ class DialogueSystem:
                     npc_name=npc_name,
                     core_text=final_text,
                     is_auto_reply=is_auto_reply,
+                    allowed_context=grounding_context,
                 )
                 if validated:
                     final_text = validated
                     llm_accepted = True
 
         with self.game.lock:
+            if self._session_seq != expected_seq or self.game.game_over:
+                return
+            if was_active_with_npc and (
+                not self.game.dialogue_active or self.game.dialogue_partner is not npc
+            ):
+                return
             if use_llm:
                 if self.last_route_info is None:
                     self.last_route_info = {

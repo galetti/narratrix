@@ -16,6 +16,7 @@ from engine.constants import (
     FILTER_INVENTORY,
     FILTER_RECURSIVE,
     FILTER_ROOM,
+    LOC_INVENTORY,
     LOC_VOID,
     MATTER_LIQUID,
     STATE_BROKEN,
@@ -64,7 +65,7 @@ class MechanicsHandler:
                 return game.log("error", reach_error(game, target))
             if target.get("type") not in {TYPE_CONTAINER, TYPE_SURFACE} or target.get("linked_exit"):
                 return game.log("error", Texts.PUT_CANNOT_PLACE.format(target=target[ATTR_NAME]))
-            if target.get("type") == TYPE_CONTAINER and not target.get("is_open", False):
+            if target.get("type") == TYPE_CONTAINER and not CommonHandler.is_open_container(target):
                 return game.log("error", Texts.PUT_CONTAINER_CLOSED.format(target=target[ATTR_NAME]))
             if item.get(ATTR_MATTER) == MATTER_LIQUID and target.get("type") != TYPE_CONTAINER:
                 return game.log(
@@ -171,11 +172,21 @@ class MechanicsHandler:
             if not is_directly_reachable(game, portal):
                 return game.log("error", reach_error(game, portal))
 
-            conn = game.connections.get_portal_connection(game.location, portal)
+            conn = None
+            if portal.get("linked_exit"):
+                for candidate in game.connections.get_connections_from(game.location):
+                    if candidate.kind == "exit" and portal in candidate.doors:
+                        conn = candidate
+                        break
+            if conn is None:
+                conn = game.connections.get_portal_connection(game.location, portal)
             if conn is None:
                 return game.log("error", Texts.PASS_CANNOT.format(target=portal[ATTR_NAME]))
             if not conn.can_pass_items:
-                if portal.get("pass_items") is True and not portal.get("is_open", True):
+                if (
+                    portal.get("pass_items") is True
+                    or (portal.get("linked_exit") and portal.get("pass_items") is not False)
+                ) and not conn.passable:
                     return game.log("error", Texts.PASS_CLOSED.format(target=portal[ATTR_NAME]))
                 return game.log("error", Texts.PASS_CANNOT.format(target=portal[ATTR_NAME]))
 
@@ -189,9 +200,11 @@ class MechanicsHandler:
                 )
 
             was_lit = not game.is_room_dark(game.location)
-            old_scales = CommonHandler.get_scale_ancestors(game, item.get("location"))
+            old_loc = item.get("location")
+            old_scales = CommonHandler.get_scale_ancestors(game, old_loc)
             item["location"] = conn.target_room
             item["level"] = 0
+            game.invalidate_container_weight(old_loc)
             target_room = game.rooms.get(conn.target_room, {})
             game.log(
                 "success",
@@ -228,6 +241,8 @@ class MechanicsHandler:
                 if was_dark and not game.is_room_dark(game.location):
                     from engine.handlers.exploration import ExplorationHandler
                     ExplorationHandler.look(game, [])
+                return
+            if result.code == "blocked":
                 return
             if result.code == "not_reachable":
                 return game.log("error", result.message)
@@ -566,7 +581,12 @@ class MechanicsHandler:
                 return game.log("error", Texts.OPEN_NOT_CONTAINER)
             if not is_directly_reachable(game, target):
                 return game.log("error", reach_error(game, target))
-            if target.get("is_open"):
+            is_container_open = (
+                CommonHandler.is_open_container(target)
+                if target.get("type") == TYPE_CONTAINER and not is_door
+                else bool(target.get("is_open", False))
+            )
+            if is_container_open:
                 return game.log(
                     "info",
                     Texts.OPEN_ALREADY_OPEN.format(target=target[ATTR_NAME]),
@@ -636,7 +656,12 @@ class MechanicsHandler:
                 return game.log("error", Texts.CLOSE_NOT_CONTAINER)
             if not is_directly_reachable(game, target):
                 return game.log("error", reach_error(game, target))
-            if not target.get("is_open"):
+            is_open_now = (
+                CommonHandler.is_open_container(target)
+                if target.get("type") == TYPE_CONTAINER and not target.get("linked_exit")
+                else bool(target.get("is_open", False))
+            )
+            if not is_open_now:
                 return game.log(
                     "info",
                     Texts.CLOSE_ALREADY_CLOSED.format(target=target[ATTR_NAME]),
@@ -1130,7 +1155,11 @@ class MechanicsHandler:
         game.record_player_tamper(target)
         MechanicsHandler._mark_broken(target)
         room_id = CommonHandler.get_entity_room_id(game, target)
-        level = int(target.get("level", game.elevation))
+        level = (
+            game.elevation
+            if target.get("location") == LOC_INVENTORY
+            else int(target.get("level", game.elevation))
+        )
         target_id = target.get(ATTR_ID)
 
         if (

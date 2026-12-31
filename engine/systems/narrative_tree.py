@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections import deque
 import copy
+from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from engine.schema import (
@@ -11,6 +11,7 @@ from engine.schema import (
     NarrativeTreeData,
     NarrativeTreeStateData,
 )
+from engine.strings import Texts
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -131,14 +132,14 @@ class NarrativeTreeManager:
             history.append(node_id)
         state["history"] = history
 
-        on_enter = node_def.get("on_enter")
-        if isinstance(on_enter, dict):
-            self.game.events.emit_narrative_payload(on_enter)
-
         if node_def.get("terminal") and state.get("status") == "active":
             state["status"] = "completed"
             if "outcome" in node_def:
                 state["outcome"] = node_def["outcome"]
+
+        on_enter = node_def.get("on_enter")
+        if isinstance(on_enter, dict):
+            self.game.events.emit_narrative_payload(on_enter)
 
     def _cancel_exclusive_peers(self, tree_id: str) -> None:
         definition = self.definitions[tree_id]
@@ -154,7 +155,7 @@ class NarrativeTreeManager:
     def start_tree(self, tree_id: str) -> bool:
         definition = self.definitions.get(tree_id)
         if not definition:
-            raise ValueError(f"Ereignisbaum '{tree_id}' ist nicht definiert.")
+            raise ValueError(Texts.ERR_TREE_UNDEFINED.format(tree_id=tree_id))
         state = self.states.setdefault(tree_id, self._default_state())
         if state.get("status") != "inactive":
             return False
@@ -179,9 +180,11 @@ class NarrativeTreeManager:
     def jump_to_node(self, tree_id: str, node_id: str) -> bool:
         definition = self.definitions.get(tree_id)
         if not definition:
-            raise ValueError(f"Ereignisbaum '{tree_id}' ist nicht definiert.")
+            raise ValueError(Texts.ERR_TREE_UNDEFINED.format(tree_id=tree_id))
         if node_id not in definition.get("nodes", {}):
-            raise ValueError(f"Ereignisbaum '{tree_id}': Knoten '{node_id}' fehlt.")
+            raise ValueError(
+                Texts.ERR_TREE_NODE_MISSING.format(tree_id=tree_id, node_id=node_id)
+            )
         state = self.states.setdefault(tree_id, self._default_state())
         if state.get("status") in {"completed", "cancelled"}:
             return False
@@ -262,42 +265,52 @@ class NarrativeTreeManager:
 
     def validate_serialized(self, raw: Any) -> dict[str, NarrativeTreeStateData]:
         if not isinstance(raw, dict):
-            raise ValueError("'trees' im Spielstand muss ein Dict sein.")
+            raise ValueError(Texts.ERR_SAVE_FIELD_INVALID.format(field="trees"))
         validated: dict[str, NarrativeTreeStateData] = {
             tid: self._default_state() for tid in self.definitions
         }
         for tid, entry in raw.items():
             if not isinstance(tid, str) or not isinstance(entry, dict):
-                raise ValueError(f"Ungültiger Baum-Spielstand für '{tid}'.")
+                raise ValueError(Texts.ERR_TREE_SAVE_ENTRY_INVALID.format(tree_id=tid))
             status = entry.get("status", "inactive")
             if status not in self.VALID_STATUSES:
-                raise ValueError(f"Ereignisbaum '{tid}': Ungültiger Status '{status}'.")
+                raise ValueError(
+                    Texts.ERR_TREE_SAVE_STATUS_INVALID.format(tree_id=tid, status=status)
+                )
             active_node = entry.get("active_node")
             if active_node is not None and not isinstance(active_node, str):
-                raise ValueError(f"Ereignisbaum '{tid}': Ungültiger active_node.")
+                raise ValueError(
+                    Texts.ERR_TREE_SAVE_ACTIVE_NODE_INVALID.format(tree_id=tid)
+                )
             if (
                 tid in self.definitions
                 and active_node is not None
                 and active_node not in self.definitions[tid].get("nodes", {})
             ):
                 raise ValueError(
-                    f"Ereignisbaum '{tid}': Gespeicherter Knoten '{active_node}' fehlt."
+                    Texts.ERR_TREE_SAVE_NODE_MISSING.format(
+                        tree_id=tid, node_id=active_node
+                    )
                 )
             history = entry.get("history", [])
             choices = entry.get("choices", [])
             if not isinstance(history, list) or not isinstance(choices, list):
-                raise ValueError(f"Ereignisbaum '{tid}': history/choices ungültig.")
+                raise ValueError(Texts.ERR_TREE_SAVE_HISTORY_INVALID.format(tree_id=tid))
             entered_at = entry.get("entered_at", 0)
             if (
                 not isinstance(entered_at, int)
                 or isinstance(entered_at, bool)
                 or entered_at < 0
             ):
-                raise ValueError(f"Ereignisbaum '{tid}': Ungültiges entered_at.")
+                raise ValueError(
+                    Texts.ERR_TREE_SAVE_ENTERED_AT_INVALID.format(tree_id=tid)
+                )
             if tid in self.definitions:
                 valid_nodes = self.definitions[tid].get("nodes", {})
                 if any(not isinstance(item, str) or item not in valid_nodes for item in history):
-                    raise ValueError(f"Ereignisbaum '{tid}': Unbekannter Knoten in history.")
+                    raise ValueError(
+                        Texts.ERR_TREE_SAVE_HISTORY_NODE_UNKNOWN.format(tree_id=tid)
+                    )
             validated[tid] = {
                 "status": str(status),
                 "active_node": active_node,

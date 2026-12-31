@@ -139,6 +139,17 @@ class TestWorldInspector(unittest.TestCase):
             with self.assertRaises(HTTPError) as ctx:
                 urlopen(f"{base_url}/../../etc/passwd")
             self.assertIn(ctx.exception.code, (403, 404))
+
+            for bad_ep in (
+                "/api/inspect?chapter=os",
+                "/api/inspect?chapter=%2Fetc%2Fpasswd",
+                "/api/watch?chapter=data%2Fconfig.json",
+            ):
+                with self.assertRaises(HTTPError) as bad_ctx:
+                    urlopen(f"{base_url}{bad_ep}")
+                self.assertEqual(bad_ctx.exception.code, 400)
+                err_payload = json.loads(bad_ctx.exception.read().decode("utf-8"))
+                self.assertFalse(err_payload["ok"])
         finally:
             server.shutdown()
             server.server_close()

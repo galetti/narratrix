@@ -4,6 +4,7 @@ import copy
 from typing import TYPE_CHECKING, Any
 
 from engine.schema import ClockDefinitionData, ClockStateData
+from engine.strings import Texts
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -19,6 +20,7 @@ class ClockManager:
         self.definitions: dict[str, ClockDefinitionData] = {}
         self.states: dict[str, ClockStateData] = {}
         self._depth: int = 0
+        self._reset_gen: dict[str, int] = {}
 
     def load_definitions(
         self,
@@ -27,6 +29,7 @@ class ClockManager:
     ) -> None:
         self.definitions = copy.deepcopy(definitions or {})
         self.states = {}
+        self._reset_gen = {}
         for clock_id, clock_def in self.definitions.items():
             max_val = max(1, int(clock_def.get("max", 4)))
             init_val = max(0, min(max_val, int(clock_def.get("initial", 0))))
@@ -65,6 +68,20 @@ class ClockManager:
         state = self.states.get(clock_id)
         return copy.deepcopy(state) if state is not None else None
 
+    def _complete_clock(
+        self, clock_id: str, clock_def: ClockDefinitionData, state: ClockStateData
+    ) -> None:
+        max_val = max(1, int(clock_def.get("max", 4)))
+        if int(state.get("current", 0)) < max_val or state.get("completed", False):
+            return
+        state["completed"] = True
+        comp_msg = clock_def.get("complete_message")
+        if isinstance(comp_msg, str) and comp_msg:
+            self.game.log("alarm", self.game.render_text(comp_msg))
+        on_complete = clock_def.get("on_complete")
+        if on_complete:
+            self.game.effects.process(on_complete)
+
     def _run_thresholds_and_completion(
         self, clock_id: str, old_val: int, new_val: int
     ) -> None:
@@ -76,44 +93,55 @@ class ClockManager:
         if self._depth >= self.MAX_RECURSION_DEPTH:
             return
         self._depth += 1
+        start_gen = self._reset_gen.get(clock_id, 0)
         try:
-            thresholds = list(clock_def.get("on_threshold", []))
-            thresholds.sort(key=lambda entry: int(entry.get("at", 0)))
-            fired = list(state.get("fired_thresholds", []))
-
-            for entry in thresholds:
+            grouped: dict[int, list[dict[str, Any]]] = {}
+            for entry in clock_def.get("on_threshold", []):
                 at_val = int(entry.get("at", 0))
-                if at_val > new_val:
-                    continue
-                once = bool(entry.get("once", True))
-                already_fired = at_val in fired
-                should_fire = (
-                    not already_fired
-                    if once
-                    else (old_val < at_val <= new_val)
-                )
-                if not should_fire:
-                    continue
-                if at_val not in fired:
-                    fired.append(at_val)
-                    state["fired_thresholds"] = fired
-                msg = entry.get("message")
-                if isinstance(msg, str) and msg:
-                    log_type = str(entry.get("log_type", "event"))
-                    self.game.log(log_type, self.game.render_text(msg))
-                effects = entry.get("effects", entry.get("effect"))
-                if effects:
-                    self.game.effects.process(effects)
+                grouped.setdefault(at_val, []).append(entry)
 
-            max_val = max(1, int(clock_def.get("max", 4)))
-            if new_val >= max_val and not state.get("completed", False):
-                state["completed"] = True
-                comp_msg = clock_def.get("complete_message")
-                if isinstance(comp_msg, str) and comp_msg:
-                    self.game.log("alarm", self.game.render_text(comp_msg))
-                on_complete = clock_def.get("on_complete")
-                if on_complete:
-                    self.game.effects.process(on_complete)
+            for at_val in sorted(grouped):
+                if (
+                    self.game.game_over
+                    or self.game.pending_chapter_load
+                    or self._reset_gen.get(clock_id, 0) != start_gen
+                ):
+                    break
+                if not (old_val < at_val <= new_val):
+                    continue
+                fired_list = state.setdefault("fired_thresholds", [])
+                already_fired = at_val in fired_list
+                to_run = [
+                    entry
+                    for entry in grouped[at_val]
+                    if (not already_fired) or (not bool(entry.get("once", True)))
+                ]
+                if not to_run:
+                    continue
+                if at_val not in fired_list:
+                    fired_list.append(at_val)
+
+                for entry in to_run:
+                    if (
+                        self.game.game_over
+                        or self.game.pending_chapter_load
+                        or self._reset_gen.get(clock_id, 0) != start_gen
+                    ):
+                        break
+                    msg = entry.get("message")
+                    if isinstance(msg, str) and msg:
+                        log_type = str(entry.get("log_type", "event"))
+                        self.game.log(log_type, self.game.render_text(msg))
+                    effects = entry.get("effects", entry.get("effect"))
+                    if effects:
+                        self.game.effects.process(effects)
+
+            if (
+                not self.game.game_over
+                and not self.game.pending_chapter_load
+                and self._reset_gen.get(clock_id, 0) == start_gen
+            ):
+                self._complete_clock(clock_id, clock_def, state)
         finally:
             self._depth -= 1
 
@@ -158,13 +186,14 @@ class ClockManager:
         if new_val < max_val:
             state["completed"] = False
         if reset_thresholds:
+            self._reset_gen[clock_id] = self._reset_gen.get(clock_id, 0) + 1
             state["fired_thresholds"] = [
                 t for t in state.get("fired_thresholds", []) if t <= new_val and new_val > 0
             ]
         if new_val > old_val:
             self._run_thresholds_and_completion(clock_id, old_val, new_val)
         elif new_val >= max_val and not state.get("completed", False):
-            self._run_thresholds_and_completion(clock_id, old_val - 1, new_val)
+            self._complete_clock(clock_id, clock_def, state)
         return True
 
     def set_active(self, clock_id: str, active: bool) -> bool:
@@ -184,6 +213,8 @@ class ClockManager:
         if minutes <= 0:
             return
         for clock_id, clock_def in self.definitions.items():
+            if self.game.game_over or self.game.pending_chapter_load:
+                break
             interval = clock_def.get("tick_on_time")
             if not interval or int(interval) < 1:
                 continue
@@ -201,6 +232,8 @@ class ClockManager:
     def on_noise(self, origin_id: str, volume: float) -> None:
         vol = max(0.0, float(volume))
         for clock_id, clock_def in self.definitions.items():
+            if self.game.game_over or self.game.pending_chapter_load:
+                break
             step = clock_def.get("tick_on_noise")
             if not step or int(step) < 1:
                 continue
@@ -219,6 +252,8 @@ class ClockManager:
 
     def on_witness(self, npc_id: str, action: str, *, is_owner: bool) -> None:
         for clock_id, clock_def in self.definitions.items():
+            if self.game.game_over or self.game.pending_chapter_load:
+                break
             step = clock_def.get("tick_on_witness")
             if not step or int(step) < 1:
                 continue
@@ -272,7 +307,7 @@ class ClockManager:
 
     def validate_serialized(self, raw: Any) -> dict[str, ClockStateData]:
         if not isinstance(raw, dict):
-            raise ValueError("'clocks' im Spielstand ungültig.")
+            raise ValueError(Texts.ERR_SAVE_FIELD_INVALID.format(field="clocks"))
         validated: dict[str, ClockStateData] = {}
         for clock_id, clock_def in self.definitions.items():
             max_val = max(1, int(clock_def.get("max", 4)))
@@ -288,13 +323,21 @@ class ClockManager:
                 }
                 continue
             if not isinstance(entry, dict):
-                raise ValueError(f"Clock '{clock_id}' im Spielstand ungültig.")
+                raise ValueError(
+                    Texts.ERR_CLOCK_SAVE_ENTRY_INVALID.format(clock_id=clock_id)
+                )
             cur_val = int(entry.get("current", init_val))
             if cur_val < 0 or cur_val > max_val:
-                raise ValueError(f"Clock '{clock_id}': Wert {cur_val} außerhalb [0, {max_val}].")
+                raise ValueError(
+                    Texts.ERR_CLOCK_SAVE_VALUE_RANGE.format(
+                        clock_id=clock_id, value=cur_val, max_value=max_val
+                    )
+                )
             fired_raw = entry.get("fired_thresholds", [])
             if not isinstance(fired_raw, list):
-                raise ValueError(f"Clock '{clock_id}': fired_thresholds ungültig.")
+                raise ValueError(
+                    Texts.ERR_CLOCK_SAVE_THRESHOLDS_INVALID.format(clock_id=clock_id)
+                )
             validated[clock_id] = {
                 "current": cur_val,
                 "active": bool(entry.get("active", clock_def.get("active", True))),
@@ -306,6 +349,7 @@ class ClockManager:
 
     def load_save_data(self, states: dict[str, ClockStateData]) -> None:
         self.states = copy.deepcopy(states)
+        self._reset_gen = {}
 
     def export_transfer_clocks(self) -> dict[str, ClockStateData]:
         exported: dict[str, ClockStateData] = {}

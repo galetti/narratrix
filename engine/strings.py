@@ -570,3 +570,121 @@ class Texts:
     AFFORDANCE_LABEL_CANCEL: str = "Abbrechen"
     AFFORDANCE_PREFIX_OPEN: str = "Öffne {name}"
     AFFORDANCE_PREFIX_PEEK: str = "Spähe: {name}"
+
+    # --- Runtime Diagnostics, Save/Load & Effect Errors ---
+    ERR_NPC_STATE_MISSING: str = "NPC '{npc_id}': Zustand '{state}' fehlt."
+    ERR_CLONE_FAILED: str = "GameState konnte nicht geklont werden."
+    ERR_ROOM_NOT_FOUND: str = "ERROR: Raum '{room_id}' nicht gefunden."
+    ERR_SAVE_NOT_DICT: str = "Spielstand muss ein JSON-Objekt sein."
+    ERR_SAVE_META_INVALID: str = "Metadaten im Spielstand fehlen oder sind ungültig."
+    ERR_SAVE_SCHEMA_UNSUPPORTED: str = (
+        "Saveformat {found} wird nicht unterstützt (erwartet: {expected})."
+    )
+    ERR_SAVE_CHAPTER_MISMATCH: str = (
+        "Spielstand gehört zu '{saved}', nicht zu '{current}'."
+    )
+    ERR_SAVE_FIELD_INVALID: str = "'{field}' im Spielstand ungültig."
+    ERR_SAVE_TAMPER_ENTRY_INVALID: str = "Eintrag in 'tamper_tracker' ungültig."
+    ERR_SAVE_ROOM_MISSING: str = "Gespeicherter Raum '{room_id}' fehlt."
+    ERR_SAVE_HIDDEN_MISSING: str = "Versteck-Objekt '{obj_id}' fehlt."
+    ERR_SAVE_NPC_ENTRY_INVALID: str = "NPC-Eintrag im Spielstand ungültig."
+    ERR_SAVE_OBJECT_ENTRY_INVALID: str = "Objekt-Eintrag im Spielstand ungültig."
+    LOG_LOAD_FAILED: str = "Laden fehlgeschlagen: %s"
+    LOG_SAVE_FILE_ERROR: str = "Fehler beim Speichern von '%s': %s"
+    LOG_LOAD_CRITICAL_ERROR: str = "Kritischer Fehler beim Laden von '%s': %s"
+    LOG_CONFIG_READ_ERROR: str = "Konnte %s nicht lesen: %s"
+    LOG_CLIPBOARD_WRITE_FAILED: str = "Zwischenablage konnte nicht beschrieben werden."
+    LOG_ASSET_LOAD_ERROR: str = "Fehler beim Laden von '%s': %s"
+    LOG_LLM_URL_INVALID: str = "Ungültige LLM-URL verworfen."
+    LOG_LLM_URL_DISALLOWED: str = "Nicht erlaubte LLM-URL verworfen (%s)."
+    LOG_LLM_PORT_INVALID: str = "Ungültiger Port in LLM-URL verworfen (%s)."
+    LOG_LLM_API_KEY_ENV_IGNORED: str = "Nicht erlaubter api_key_env-Name ignoriert: %s"
+    LOG_LLM_TIMEOUT: str = "LLM Timeout (%s) - Server antwortet zu langsam."
+    LOG_LLM_ERROR: str = "LLM Fehler (%s): %s"
+    LOG_LOADER_MODULE_FAILED: str = "StoryLoader: Modul '%s' konnte nicht geladen werden: %s"
+    LOG_LOADER_COMMON_MISSING: str = "StoryLoader: Common-Layer '%s' nicht verfügbar: %s"
+    LOG_LOADER_CHAPTER_INVALID: str = "StoryLoader: Kapitel '%s' ist ungültig: %s"
+    ERR_LOADER_ENTRY_NOT_DICT: str = "Listen-Eintrag im {layer}-Layer muss ein Dict sein."
+    ERR_LOADER_DUPLICATE_ID: str = "Doppelte ID '{entry_id}' im {layer}-Layer."
+    ERR_LOADER_DUPLICATE_REL: str = "Doppelte Beziehung ({source}, {target}) im {layer}-Layer."
+    ERR_LOADER_LINK_UNRESOLVED: str = (
+        "Layer-Link '{room_id}:{direction}' kann Tag '{tag}' nicht auflösen."
+    )
+    ERR_BRIDGE_CHAPTER_LOAD_FAILED: str = "Kapitel '{chapter}' konnte nicht geladen werden."
+    ERR_CRAFT_RESULT_MISSING: str = "Rezept-Ergebnis '{result_id}' fehlt trotz Validierung."
+    ERR_EFFECT_NOT_DICT: str = "Effekt muss ein Dict sein."
+    ERR_EFFECT_UNKNOWN_TYPE: str = "Unbekannter Effekttyp '{effect_type}'."
+    ERR_EFFECT_NPC_OR_ROOM_INVALID: str = (
+        "{effect_type}: NPC '{npc_id}' oder Raum '{room_id}' ungültig."
+    )
+    ERR_EFFECT_ROOM_INVALID: str = "{effect_type}: Raum '{room_id}' ungültig."
+    ERR_EFFECT_NPC_STATE_MISSING: str = "NPC '{npc_id}' für Zustandswechsel fehlt."
+    ERR_EFFECT_NEED_FACT: str = "{effect_type} benötigt 'fact'."
+    ERR_EFFECT_ROOM_MISSING: str = "Raum '{room_id}' für {effect_type} fehlt."
+    ERR_EFFECT_NEED_UPDATES_DICT: str = "{effect_type} benötigt ein 'updates'-Dict."
+    ERR_EFFECT_NEED_NONEMPTY_VALUE: str = "{effect_type} benötigt nicht-leeres 'value'."
+    ERR_EFFECT_NEED_BOOL_VALUE: str = "{effect_type} benötigt 'value' als Boolean."
+    ERR_EFFECT_OBJ_MISSING: str = "Objekt '{obj_id}' für {effect_type} fehlt."
+    ERR_EFFECT_SET_LIGHT_BOOL: str = "set_light benötigt 'value' oder 'lit' als Boolean."
+    ERR_EFFECT_SET_LIGHT_FUEL: str = "set_light benötigt numerisches 'fuel' >= 0."
+    ERR_EFFECT_ITEM_MISSING: str = "Item '{item_id}' nicht gefunden."
+    ERR_EFFECT_SPAWN_LOCATION_INVALID: str = (
+        "{effect_type}: Ungültiger Zielort '{location}'."
+    )
+    ERR_EFFECT_TARGET_MISSING: str = "Objekt/NPC '{target_id}' für Update fehlt."
+    ERR_EFFECT_DAMAGE_STABILITY_NUM: str = (
+        "damage_stability benötigt einen numerischen Wert 'value'."
+    )
+    ERR_EFFECT_SET_GRAVITY_NUM: str = "set_gravity benötigt einen numerischen Wert >= 0."
+    ERR_EFFECT_EVENT_MISSING: str = "Event '{event_id}' nicht gefunden."
+    ERR_EFFECT_MESSAGE_NEED_TEXT: str = "message benötigt Text."
+    ERR_EFFECT_QUEST_UPDATE_NEED_STAGE: str = "quest_update benötigt 'stage'."
+    ERR_EFFECT_TREE_JUMP_NEED_ARGS: str = "tree_jump benötigt 'tree' und 'node'."
+    ERR_EFFECT_LOAD_CHAPTER_NEED_TARGET: str = "load_chapter benötigt ein Ziel."
+    ERR_EFFECT_MODIFY_REL_ACTORS: str = "modify_rel benötigt gültige Akteurs-IDs."
+    ERR_EFFECT_MODIFY_REL_SAME_ACTOR: str = (
+        "modify_rel: 'source' und 'target' dürfen nicht identisch sein."
+    )
+    ERR_EFFECT_CLOCK_MISSING: str = "{effect_type}: Clock '{clock_id}' fehlt."
+    ERR_EFFECT_CLOCK_NEED_INT: str = "{effect_type} benötigt ganzzahliges '{field}'."
+    ERR_TREE_UNDEFINED: str = "Ereignisbaum '{tree_id}' ist nicht definiert."
+    ERR_TREE_NODE_MISSING: str = "Ereignisbaum '{tree_id}': Knoten '{node_id}' fehlt."
+    ERR_TREE_SAVE_ENTRY_INVALID: str = "Ungültiger Baum-Spielstand für '{tree_id}'."
+    ERR_TREE_SAVE_STATUS_INVALID: str = (
+        "Ereignisbaum '{tree_id}': Ungültiger Status '{status}'."
+    )
+    ERR_TREE_SAVE_ACTIVE_NODE_INVALID: str = (
+        "Ereignisbaum '{tree_id}': Ungültiger active_node."
+    )
+    ERR_TREE_SAVE_NODE_MISSING: str = (
+        "Ereignisbaum '{tree_id}': Gespeicherter Knoten '{node_id}' fehlt."
+    )
+    ERR_TREE_SAVE_HISTORY_INVALID: str = (
+        "Ereignisbaum '{tree_id}': history/choices ungültig."
+    )
+    ERR_TREE_SAVE_ENTERED_AT_INVALID: str = (
+        "Ereignisbaum '{tree_id}': Ungültiges entered_at."
+    )
+    ERR_TREE_SAVE_HISTORY_NODE_UNKNOWN: str = (
+        "Ereignisbaum '{tree_id}': Unbekannter Knoten in history."
+    )
+    ERR_QUEST_UNDEFINED: str = "Quest '{quest_id}' ist nicht definiert."
+    ERR_QUEST_START_STAGE_MISSING: str = (
+        "Quest '{quest_id}': Start-Stage {stage} fehlt."
+    )
+    ERR_QUEST_STAGE_MISSING: str = "Quest '{quest_id}': Stage {stage} fehlt."
+    ERR_QUEST_OUTCOME_UNDEFINED: str = (
+        "Quest '{quest_id}': Outcome '{outcome}' ist nicht definiert."
+    )
+    ERR_QUEST_COMPLETION_STAGE_MISSING: str = (
+        "Quest '{quest_id}': completion_stage {stage} fehlt in stages."
+    )
+    ERR_CLOCK_SAVE_ENTRY_INVALID: str = "Clock '{clock_id}' im Spielstand ungültig."
+    ERR_CLOCK_SAVE_VALUE_RANGE: str = (
+        "Clock '{clock_id}': Wert {value} außerhalb [0, {max_value}]."
+    )
+    ERR_CLOCK_SAVE_THRESHOLDS_INVALID: str = (
+        "Clock '{clock_id}': fired_thresholds ungültig."
+    )
+    ERR_REL_SAVE_ENTRY_INVALID: str = "Beziehungseintrag im Spielstand ungültig."
+    ERR_REL_SAVE_ACTORS_INVALID: str = "Ungültige Akteurs-IDs im Beziehungs-Spielstand."

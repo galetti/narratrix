@@ -1258,6 +1258,169 @@ class NPCOrderSystemTests(unittest.TestCase):
         g.ai._warn_imminent_approach(guard)
         self.assertFalse(any("Gartenfenster" in e["text"] for e in g.logs))
 
+    def test_wave1_concealed_name_resolution_npc_ambiguity_and_ai_recovery(self) -> None:
+        from engine.action_dispatcher import ActionDispatcher
+        from engine.handlers.orders import OrderHandler
+        from engine.parser.rule_based import RuleBasedParser
+        from engine.resolver import AmbiguityError, Resolver
+        from engine.schema import validate_game_config
+        from engine.story_loader import StoryLoader
+
+        cfg = validate_game_config(
+            {
+                "meta": {"title": "Wave1 AI", "start_room": "hall", "module": "w1_ai"},
+                "rooms": {
+                    "hall": {
+                        "id": "hall",
+                        "name": "Halle",
+                        "desc": "Halle.",
+                        "exits": {"north": "locked_vault", "east": "study"},
+                    },
+                    "locked_vault": {
+                        "id": "locked_vault",
+                        "name": "Tresor",
+                        "desc": "Tresor.",
+                        "exits": {"south": "hall"},
+                    },
+                    "study": {
+                        "id": "study",
+                        "name": "Büro",
+                        "desc": "Büro.",
+                        "exits": {"west": "hall"},
+                    },
+                },
+                "objects": {
+                    "vault_door": {
+                        "id": "vault_door",
+                        "name": "Tresortür",
+                        "desc": "Verschlossen.",
+                        "location": "hall",
+                        "linked_exit": "north",
+                        "type": "fixture",
+                        "is_open": False,
+                        "is_locked": True,
+                    }
+                },
+                "npcs": [
+                    {
+                        "id": "roy",
+                        "name": "Roy",
+                        "desc": "Matrose.",
+                        "location": "hall",
+                        "behavior_id": "idle",
+                        "orders": {"enabled": True, "allowed": ["follow", "stay", "goto"]},
+                        "overrides": [
+                            {
+                                "id": "mask_roy",
+                                "condition": {"type": "knowledge", "value": "roy_masked"},
+                                "target": "hall",
+                                "priority": 50,
+                                "concealed_name": "Eine dunkle Gestalt",
+                            }
+                        ],
+                        "dialogue": {"default": {"greeting": "Wer da?"}},
+                    },
+                    {
+                        "id": "bob_dead",
+                        "name": "Bob",
+                        "desc": "Bewusstlos.",
+                        "location": "hall",
+                        "alive": False,
+                        "behavior_id": "idle",
+                    },
+                    {
+                        "id": "bob_live",
+                        "name": "Bob",
+                        "desc": "Wach.",
+                        "location": "hall",
+                        "behavior_id": "idle",
+                        "dialogue": {"default": {"greeting": "Hallo!"}},
+                    },
+                    {
+                        "id": "guard_patrol",
+                        "name": "Wache",
+                        "desc": "Patrouille.",
+                        "location": "hall",
+                        "behavior_id": "guard",
+                        "has_greeted": True,
+                        "waypoints": ["hall", "locked_vault", "study"],
+                    },
+                ],
+                "vocabulary": StoryLoader._get_default_vocabulary(),
+            }
+        )
+        g = GameState(cfg, silent=False)
+        p = RuleBasedParser(g)
+
+        # 1. Concealed NPC matches concealed_name and refuses raw ATTR_NAME
+        g.add_knowledge("roy_masked")
+        p.parse("schaue Eine dunkle Gestalt")
+        self.assertTrue(any("Matrose" in e["text"] for e in g.logs))
+        g.logs.clear()
+        from engine.strings import Texts
+
+        p.parse("schaue Roy")
+        self.assertTrue(
+            any(Texts.RESOLVE_UNKNOWN.format(query="roy") in e["text"] for e in g.logs)
+        )
+        self.assertIsNotNone(OrderHandler._find_npc_globally(g, "Eine dunkle Gestalt"))
+        self.assertIsNone(OrderHandler._find_npc_globally(g, "Roy"))
+        p.parse("rede mit Eine dunkle Gestalt")
+        self.assertTrue(g.dialogue_active)
+        self.assertEqual(g.dialogue_partner["id"], "roy")  # type: ignore[index]
+        g.dialogue_system.end_dialogue()
+
+        # 2. find_mentioned_npc prefers active over dead NPC and raises AmbiguityError on two active NPCs
+        picked_bob = Resolver.find_mentioned_npc(g, ["Bob"])
+        self.assertIsNotNone(picked_bob)
+        assert picked_bob is not None
+        self.assertEqual(picked_bob["id"], "bob_live")
+        g.npcs[1]["alive"] = True
+        with self.assertRaises(AmbiguityError):
+            Resolver.find_mentioned_npc(g, ["Bob"])
+
+        # Darkness hides local non-remote NPCs in talk
+        g.rooms["hall"]["dark"] = True
+        g.logs.clear()
+        ActionDispatcher.dispatch(g, "talk", ["Eine", "dunkle", "Gestalt"])
+        self.assertFalse(g.dialogue_active)
+        g.rooms["hall"]["dark"] = False
+
+        # 3. Patrol skips unreachable locked_vault and reaches study
+        guard = next(n for n in g.npcs if n["id"] == "guard_patrol")
+        g.tick(1)
+        self.assertEqual(guard.get("target_location"), "study")
+        g.tick(1)
+        self.assertEqual(guard["location"], "study")
+
+        # 4. Blocked move order clears instead of turning into stay mid-route
+        roy = next(n for n in g.npcs if n["id"] == "roy")
+        roy["active_order"] = {"type": "move", "target": "locked_vault"}
+        roy["path"] = []
+        g.tick(1)
+        self.assertIsNone(roy.get("active_order"))
+
+        # 5. Unreachable override clears stale path; process_all_npcs halts on game_over
+        roy["path"] = ["study"]
+        roy["target_location"] = "study"
+        roy["overrides"] = [
+            {
+                "id": "go_locked",
+                "condition": {"type": "knowledge", "value": "roy_masked"},
+                "target": "locked_vault",
+                "priority": 90,
+            }
+        ]
+        g.ai._apply_active_override(roy)
+        self.assertEqual(roy["path"], [])
+        self.assertIsNone(roy["target_location"])
+
+        g.game_over = True
+        guard["location"] = "hall"
+        guard["path"] = ["study"]
+        g.ai.process_all_npcs(1)
+        self.assertEqual(guard["location"], "hall")
+
 
 if __name__ == "__main__":
     unittest.main()

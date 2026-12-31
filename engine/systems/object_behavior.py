@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from utils import rng
 from engine.access import is_connecting_door, is_connecting_portal
 from engine.constants import ATTR_NAME, LOC_VOID, STATE_BROKEN, TYPE_CONTAINER
 from engine.handlers.common import CommonHandler
 from engine.schema import ObjectBehaviorData, ObjectData
 from engine.strings import Texts
+from utils import rng
 
 if TYPE_CHECKING:
     from engine.game_state import GameState

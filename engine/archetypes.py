@@ -154,7 +154,7 @@ def merge_archetype_registries(*sources: Any) -> dict[str, dict[str, dict[str, A
         if not isinstance(src, dict):
             raise _cfg_error("'archetypes' muss ein Dict sein.")
 
-        has_category_keys = any(k in {"objects", "rooms", "npcs"} for k in src)
+        has_category_keys = any(k in {"objects", "rooms", "npcs", "shared"} for k in src)
         if has_category_keys:
             for key, bucket in src.items():
                 if key not in {"objects", "rooms", "npcs", "shared"}:
@@ -319,5 +319,16 @@ def expand_config_archetypes(config: dict[str, Any]) -> dict[str, Any]:
             )
             for idx, npc in enumerate(kept_npcs)
         ]
+
+    # Validate all declared archetypes (even if currently unreferenced)
+    for cat in ("rooms", "objects", "npcs", "shared"):
+        for proto_name in registry.get(cat, {}):
+            _resolve_prototype(
+                proto_name,
+                cat,
+                registry,
+                (),
+                f"Archetyp '{cat}.{proto_name}'",
+            )
 
     return config

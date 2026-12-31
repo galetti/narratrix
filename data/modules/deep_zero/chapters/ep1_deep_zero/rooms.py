@@ -33,6 +33,7 @@ ROOMS: dict[str, RoomData] = {
             "south": "room_inner_labs",
         },
         "acoustics": {
+            "room_outer_docking": 0.5,
             "room_inner_greenhouse": 0.8,
             "room_inner_labs": 0.4,
         },
@@ -49,6 +50,9 @@ ROOMS: dict[str, RoomData] = {
         "exits": {
             "north": "room_inner_corridor_north",
         },
+        "acoustics": {
+            "room_inner_corridor_north": 0.4,
+        },
     },
     # 4. Gewächshaus
     "room_inner_greenhouse": {
@@ -64,6 +68,7 @@ ROOMS: dict[str, RoomData] = {
             "east": "room_outer_waste",
         },
         "acoustics": {
+            "room_inner_corridor_north": 0.8,
             "room_outer_waste": {"transmission": 0.7, "direction_text": "hinter dem Schott"},
         },
     },
@@ -80,6 +85,8 @@ ROOMS: dict[str, RoomData] = {
             "west": "room_inner_greenhouse",
         },
         "climb_targets": {},
-        "acoustics": {},
+        "acoustics": {
+            "room_inner_greenhouse": {"transmission": 0.7, "direction_text": "hinter dem Schott"},
+        },
     },
 }

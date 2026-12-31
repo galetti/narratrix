@@ -26,7 +26,7 @@ if __name__ == "__main__":
     if "--web" in sys.argv[1:]:
         from tools.web_bridge import main as web_bridge_main
 
-        forwarded = [arg for arg in sys.argv[1:] if arg != "--web"]
+        forwarded = [arg for arg in sys.argv[1:] if arg not in ("--web", "--no-venv")]
         raise SystemExit(web_bridge_main(forwarded))
 
 import pygame

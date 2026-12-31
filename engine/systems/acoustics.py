@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import heapq
-from typing import TYPE_CHECKING, Iterable
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from engine.access import _root_entity_and_location
 from engine.constants import (
@@ -94,7 +95,8 @@ class AcousticsSystem:
             target_neighbor_id,
             forbidden={listener_room_id},
         )
-        return remote * effective
+        audible = remote * effective
+        return audible if audible >= 0.01 else 0.0
 
     def _edge_transmission(self, from_room_id: str, to_room_id: str) -> float:
         for neighbor, transmission, _ in self._neighbors(from_room_id):
@@ -178,7 +180,7 @@ class AcousticsSystem:
                     found[target_id] = (tx, conn.direction, False)
                 else:
                     cur_tx, cur_dir, cur_bare = found[target_id]
-                    if cur_bare or tx > cur_tx:
+                    if tx > cur_tx:
                         found[target_id] = (tx, conn.direction or cur_dir, False)
             elif conn.kind == "acoustic":
                 dir_text = conn.direction_text

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING, Any
 
 from engine.schema import ActiveQuestInfo, QuestDefinitionData, QuestStateData
@@ -27,7 +28,7 @@ class QuestManager:
         }
 
     def load_definitions(self, quests_data: dict[str, QuestDefinitionData]) -> None:
-        self.definitions = quests_data
+        self.definitions = copy.deepcopy(quests_data)
         self.states = {
             quest_id: self._default_state() for quest_id in self.definitions
         }
@@ -35,7 +36,7 @@ class QuestManager:
     def _definition(self, quest_id: str) -> QuestDefinitionData:
         definition = self.definitions.get(quest_id)
         if not definition:
-            raise ValueError(f"Quest '{quest_id}' ist nicht definiert.")
+            raise ValueError(Texts.ERR_QUEST_UNDEFINED.format(quest_id=quest_id))
         return definition
 
     def _exclusive_peers(self, quest_id: str) -> set[str]:
@@ -62,13 +63,19 @@ class QuestManager:
         stages = definition["stages"]
         start_stage = int(definition.get("start_stage", min(stages)))
         if start_stage not in stages:
-            raise ValueError(f"Quest '{quest_id}': Start-Stage {start_stage} fehlt.")
+            raise ValueError(
+                Texts.ERR_QUEST_START_STAGE_MISSING.format(
+                    quest_id=quest_id, stage=start_stage
+                )
+            )
 
         state.update(
-            status="active",
-            stage=start_stage,
-            outcome=None,
-            history=[start_stage],
+            {
+                "status": "active",
+                "stage": start_stage,
+                "outcome": None,
+                "history": [start_stage],
+            }
         )
         title = definition.get("title", quest_id)
         self.game.log("success", Texts.QUEST_NEW.format(title=title))
@@ -106,7 +113,9 @@ class QuestManager:
 
         stage_num = int(stage)
         if stage_num not in definition["stages"]:
-            raise ValueError(f"Quest '{quest_id}': Stage {stage_num} fehlt.")
+            raise ValueError(
+                Texts.ERR_QUEST_STAGE_MISSING.format(quest_id=quest_id, stage=stage_num)
+            )
         if state.get("stage") == stage_num:
             return False
         if not force and not self.can_transition(quest_id, stage_num):
@@ -134,7 +143,9 @@ class QuestManager:
         outcomes = definition.get("outcomes")
         if outcomes is not None and outcome not in outcomes:
             raise ValueError(
-                f"Quest '{quest_id}': Outcome '{outcome}' ist nicht definiert."
+                Texts.ERR_QUEST_OUTCOME_UNDEFINED.format(
+                    quest_id=quest_id, outcome=outcome
+                )
             )
         return outcome
 
@@ -150,7 +161,9 @@ class QuestManager:
             comp_stage = int(definition["completion_stage"])
             if comp_stage not in definition.get("stages", {}):
                 raise ValueError(
-                    f"Quest '{quest_id}': completion_stage {comp_stage} fehlt in stages."
+                    Texts.ERR_QUEST_COMPLETION_STAGE_MISSING.format(
+                        quest_id=quest_id, stage=comp_stage
+                    )
                 )
             state["stage"] = comp_stage
             history = list(state.get("history", []))

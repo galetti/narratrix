@@ -311,6 +311,72 @@ class ClockSystemTests(unittest.TestCase):
             roy_susp_before + 15,
         )
 
+    def test_wave1_clock_reentrancy_same_at_no_retroactive_and_game_over_halt(self) -> None:
+        cfg = _minimal_clock_config()
+        cfg["clocks"]["reentrant_clock"] = {
+            "title": "Reentrancy",
+            "max": 4,
+            "initial": 2,
+            "active": True,
+            "tick_on_time": 1,
+            "on_threshold": [
+                {"at": 1, "message": "Alt 1", "once": True},
+                {"at": 2, "message": "Alt 2", "once": True},
+                {
+                    "at": 3,
+                    "message": "Schub A",
+                    "once": True,
+                    "effects": [
+                        {
+                            "type": "clock_set",
+                            "clock": "reentrant_clock",
+                            "value": 1,
+                            "reset_thresholds": True,
+                        }
+                    ],
+                },
+                {"at": 3, "message": "Schub B", "once": True},
+                {"at": 4, "message": "Ende", "once": True},
+            ],
+        }
+        cfg["clocks"]["same_at_clock"] = {
+            "title": "Same At",
+            "max": 3,
+            "initial": 0,
+            "active": True,
+            "on_threshold": [
+                {"at": 2, "message": "Erste Nachricht", "once": True},
+                {"at": 2, "message": "Zweite Nachricht", "once": True},
+            ],
+        }
+        game = GameState(validate_game_config(cfg), silent=False)
+
+        # 1. initial=2 ticking 2->3 does NOT fire at=1 or at=2, and reset_thresholds inside at=3 is preserved
+        game.logs.clear()
+        game.clocks.tick("reentrant_clock", 1)
+        texts = "\n".join(e["text"] for e in game.logs)
+        self.assertNotIn("Alt 1", texts)
+        self.assertNotIn("Alt 2", texts)
+        self.assertIn("Schub A", texts)
+        self.assertNotIn("Schub B", texts)  # Aborted cleanly after reset_thresholds
+        st_r = game.clocks.get_state("reentrant_clock")
+        assert st_r is not None
+        self.assertEqual(st_r["current"], 1)
+        self.assertEqual(st_r["fired_thresholds"], [])
+
+        # 2. Two thresholds at the same 'at' both fire on crossing
+        game.logs.clear()
+        game.clocks.tick("same_at_clock", 2)
+        same_texts = "\n".join(e["text"] for e in game.logs)
+        self.assertIn("Erste Nachricht", same_texts)
+        self.assertIn("Zweite Nachricht", same_texts)
+
+        # 3. on_time_elapsed halts when game_over is set
+        game.game_over = True
+        before_val = game.clocks.get_state("reentrant_clock")["current"]  # type: ignore[index]
+        game.clocks.on_time_elapsed(5)
+        self.assertEqual(game.clocks.get_state("reentrant_clock")["current"], before_val)  # type: ignore[index]
+
 
 if __name__ == "__main__":
     unittest.main()

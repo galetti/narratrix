@@ -45,16 +45,47 @@ class Resolver:
     Includes Performance-Optimizations (Lazy Loading).
     """
 
+    _IGNORE_WORDS: frozenset[str] = frozenset({
+        "in", "im", "ins", "an", "am", "ans", "auf", "aufs",
+        "unter", "unters", "unterm", "hinter", "hinters", "hinterm",
+        "neben", "über", "ueber", "vor", "vorm", "durch",
+        "mit", "bei", "zu", "zum", "zur", "nach", "von", "vom",
+        "den", "die", "das", "dem", "der", "einen", "eine", "ein",
+    })
+
     @staticmethod
     def clean_args(args: list[str]) -> list[str]:
-        ignore = [
-            "in", "im", "ins", "an", "am", "ans", "auf", "aufs",
-            "unter", "unters", "unterm", "hinter", "hinters", "hinterm",
-            "neben", "über", "ueber", "vor", "vorm", "durch",
-            "mit", "bei", "zu", "zum", "zur", "nach", "von", "vom",
-            "den", "die", "das", "dem", "der", "einen", "eine", "ein",
-        ]
-        return [w for w in args if w.lower() not in ignore]
+        return [w for w in args if w.lower() not in Resolver._IGNORE_WORDS]
+
+    @staticmethod
+    def get_entity_display_name(game: GameState, entity: dict[str, Any]) -> str:
+        """Return visible entity name (honoring active NPC concealed_name overrides)."""
+        if entity in game.npcs and hasattr(game, "ai"):
+            return game.ai.get_display_name(entity)  # type: ignore[arg-type]
+        return str(entity[ATTR_NAME])
+
+    @staticmethod
+    def _is_npc_concealed(game: GameState, entity: dict[str, Any]) -> bool:
+        return (
+            entity in game.npcs
+            and hasattr(game, "ai")
+            and game.ai.get_display_name(entity) != str(entity[ATTR_NAME])  # type: ignore[arg-type]
+        )
+
+    @staticmethod
+    def _candidate_terms(game: GameState, cand: dict[str, Any]) -> tuple[str, list[str]]:
+        if Resolver._is_npc_concealed(game, cand):
+            disp = Resolver.get_entity_display_name(game, cand)
+            disp_norm = Resolver.normalize_term(disp)
+            clean_disp = Resolver.normalize_term(
+                " ".join(Resolver.clean_args(disp.split()))
+            )
+            aliases = [clean_disp] if clean_disp and clean_disp != disp_norm else []
+            return disp_norm, aliases
+        return (
+            Resolver.normalize_term(cand[ATTR_NAME]),
+            [Resolver.normalize_term(a) for a in cand.get(ATTR_ALIASES, [])],
+        )
 
     @staticmethod
     def normalize_term(text: str) -> str:
@@ -177,8 +208,7 @@ class Resolver:
         
         # 1a. Exakter Match oder Substring Match (Lokal)
         for cand in candidates:
-            cand_name = Resolver.normalize_term(cand[ATTR_NAME])
-            cand_aliases = [Resolver.normalize_term(a) for a in cand.get(ATTR_ALIASES, [])]
+            cand_name, cand_aliases = Resolver._candidate_terms(game, cand)
             
             # Priorität: Exakter Match (mit oder ohne Stoppwörter wie 'an'/'der')
             if (
@@ -187,24 +217,27 @@ class Resolver:
                 or search_query == cand_name
                 or search_query in cand_aliases
             ):
-                if cand not in exact_matches: exact_matches.append(cand)
+                if cand not in exact_matches:
+                    exact_matches.append(cand)
             # Sekundär: Substring Match (erst ab 3 Zeichen, damit Partikeln wie 'um' nicht falsch matchen)
             elif len(search_query) >= 3 and (
                 search_query in cand_name or any(search_query in a for a in cand_aliases)
             ):
-                if cand not in substring_matches: substring_matches.append(cand)
+                if cand not in substring_matches:
+                    substring_matches.append(cand)
         
         matches = exact_matches or substring_matches
         if matches:
-            if len(matches) == 1: return matches[0]
+            if len(matches) == 1:
+                return matches[0]
             raise AmbiguityError(matches, search_words)
 
         # 2. Langsamer Pfad: Autokorrektur & lokale Begriffe zuerst, dann globale Suche
         local_terms: set[str] = set()
         for cand in candidates:
-            local_terms.add(Resolver.normalize_term(cand[ATTR_NAME]))
-            for a in cand.get(ATTR_ALIASES, []):
-                local_terms.add(Resolver.normalize_term(a))
+            cand_name, cand_aliases = Resolver._candidate_terms(game, cand)
+            local_terms.add(cand_name)
+            local_terms.update(cand_aliases)
 
         known_terms: set[str] = set(local_terms)
         for obj in game.objects.values():
@@ -212,9 +245,9 @@ class Resolver:
             for a in obj.get(ATTR_ALIASES, []):
                 known_terms.add(Resolver.normalize_term(a))
         for npc in game.npcs:
-            known_terms.add(Resolver.normalize_term(npc[ATTR_NAME]))
-            for a in npc.get(ATTR_ALIASES, []):
-                known_terms.add(Resolver.normalize_term(a))
+            npc_name, npc_aliases = Resolver._candidate_terms(game, npc)  # type: ignore[arg-type]
+            known_terms.add(npc_name)
+            known_terms.update(npc_aliases)
 
         corrected_query: str | None = None
         fuzzy_matches = difflib.get_close_matches(
@@ -226,8 +259,7 @@ class Resolver:
             fuzzy_exact: list[dict[str, Any]] = []
             fuzzy_sub: list[dict[str, Any]] = []
             for cand in candidates:
-                cand_name = Resolver.normalize_term(cand[ATTR_NAME])
-                cand_aliases = [Resolver.normalize_term(a) for a in cand.get(ATTR_ALIASES, [])]
+                cand_name, cand_aliases = Resolver._candidate_terms(game, cand)
                 if corrected_query == cand_name or corrected_query in cand_aliases:
                     if cand not in fuzzy_exact:
                         fuzzy_exact.append(cand)
@@ -265,40 +297,85 @@ class Resolver:
 
 
     @staticmethod
-    def find_mentioned_npc(game: GameState, words: list[str]) -> NPCData | None:
-        """Spezifische NPC Suche für Dialoge."""
+    def find_mentioned_npc(
+        game: GameState,
+        words: list[str],
+        *,
+        respect_darkness: bool = False,
+    ) -> NPCData | None:
+        """Spezifische NPC Suche für Dialoge (respektiert concealed_name, Aktivität & Ambiguität)."""
         cleaned = Resolver.clean_args(words) or words
+        raw_query = Resolver.normalize_term(" ".join(words))
         query = Resolver.normalize_term(" ".join(cleaned))
-        if not query:
+        if not query and not raw_query:
             return None
-        local_npcs = [n for n in game.npcs if n["location"] == game.location]
+
+        is_dark = respect_darkness and game.is_room_dark(game.location)
+        local_npcs = (
+            []
+            if is_dark
+            else [n for n in game.npcs if n["location"] == game.location]
+        )
         remote_npcs = [
-            n for n in game.npcs if n.get("remote_comms", False) and n not in local_npcs
+            n
+            for n in game.npcs
+            if n.get("remote_comms", False) and n not in local_npcs
         ]
         searchable_npcs = local_npcs + remote_npcs
 
-        # 1. Exakter Name/Alias zuerst, dann Substring
-        for npc in searchable_npcs:
-            n_name = Resolver.normalize_term(npc[ATTR_NAME])
-            n_aliases = [Resolver.normalize_term(a) for a in npc.get(ATTR_ALIASES, [])]
-            if query == n_name or query in n_aliases:
-                return npc
+        def _is_active(npc: NPCData) -> bool:
+            return (
+                npc.get("alive", True) is not False
+                and not bool(npc.get("incapacitated", False))
+            )
 
+        def _pick_or_raise(matched: list[NPCData]) -> NPCData | None:
+            if not matched:
+                return None
+            if len(matched) == 1:
+                return matched[0]
+            active_matches = [n for n in matched if _is_active(n)]
+            if len(active_matches) == 1:
+                return active_matches[0]
+            raise AmbiguityError(
+                active_matches if len(active_matches) > 1 else matched,  # type: ignore[arg-type]
+                words,
+            )
+
+        exact_matches: list[NPCData] = []
+        sub_matches: list[NPCData] = []
         for npc in searchable_npcs:
-            n_name = Resolver.normalize_term(npc[ATTR_NAME])
-            n_aliases = [Resolver.normalize_term(a) for a in npc.get(ATTR_ALIASES, [])]
-            if query in n_name or any(query in alias for alias in n_aliases):
-                return npc
+            n_name, n_aliases = Resolver._candidate_terms(game, npc)  # type: ignore[arg-type]
+            if (
+                raw_query == n_name
+                or raw_query in n_aliases
+                or query == n_name
+                or query in n_aliases
+            ):
+                if npc not in exact_matches:
+                    exact_matches.append(npc)
+            elif len(query) >= 2 and (
+                query in n_name or any(query in alias for alias in n_aliases)
+            ):
+                if npc not in sub_matches:
+                    sub_matches.append(npc)
+
+        picked = _pick_or_raise(exact_matches or sub_matches)
+        if picked is not None:
+            return picked
 
         # 2. Fuzzy Suche
-        npc_map: dict[str, NPCData] = {}
+        npc_map: dict[str, list[NPCData]] = {}
         for npc in searchable_npcs:
-            npc_map[Resolver.normalize_term(npc[ATTR_NAME])] = npc
-            for a in npc.get(ATTR_ALIASES, []):
-                npc_map[Resolver.normalize_term(a)] = npc
-            
+            n_name, n_aliases = Resolver._candidate_terms(game, npc)  # type: ignore[arg-type]
+            for term in [n_name, *n_aliases]:
+                if term:
+                    npc_map.setdefault(term, [])
+                    if npc not in npc_map[term]:
+                        npc_map[term].append(npc)
+
         matches = difflib.get_close_matches(query, list(npc_map.keys()), n=1, cutoff=0.7)
         if matches:
-            return npc_map[matches[0]]
-            
+            return _pick_or_raise(npc_map[matches[0]])
+
         return None
