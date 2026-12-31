@@ -2,7 +2,8 @@
 
 ## Aktuell offen
 
-*(Derzeit keine offenen Code- oder Content-Aufgaben.)*
+- **Vollständiger End-to-End-Playtest (`narratrix-playtester`):** Durchläufe über alle 3 Module / 9 Kapitel (`deep_zero` EP0–EP3, `maupiti` EP1/EP1b/EP2/EP3 inkl. `ep1 -> ep1b`-Transfer, `test_lab` Sandbox) mit `--parser spacy` & `--parser rule` sowie Live-LLM-Freeform-Smoke (`tools.playtest_runner --llm`).
+- **Abschluss-Audit & verbleibender Engine-Review-Backlog (`docs/reports/engine_review_2026_12_31.md`):** Wave-3-Low-Findings (`16` Punkte), `mypy engine`-Typing-Backlog (`296` Fehler, überwiegend `TypedDict`-Invarianz / `ATTR_*`-Literal-Keys), `ruff` `E501` (`338` Zeilenlängen in `engine/`) sowie ein erneuter vollständiger Abschluss-Audit nach dem Playtest.
 
 ## Backlog
 
@@ -15,6 +16,8 @@
 ---
 
 ## Abgeschlossene Meilensteine (vollständige Details in der Git-Historie)
+
+- **Engine-Review & Härtung (Waves 0–2, S1-M1 & S1-M2, Commit `11a1436`):** 8-Schritte-Auditbericht (`docs/reports/engine_review_2026_12_31.md`) erstellt; `18` High- und `37` Medium-Findings behoben, Laufzeit-Strings in `engine/strings.py` zentralisiert (inkl. AST-Test), `ruff`/`mypy` installiert und `ruff check engine --ignore E501` auf `0` Fehler gebracht. Verifiziert mit `311/311` Unit-Tests, `9/9` Kapiteln (`tools.validator --all`) und `61/61` LLM-Eval-Dry-Run-Fällen.
 
 - **Live-LLM-Audit auf Zielmodell `gemma4:12b`:** `LLMBridge` um `reasoning_effort="none"` (inkl. automatischem 400/422-Fallback & Caching) erweitert, sodass Thinking-Modelle das Router-Token-Budget nicht mehr in `message.reasoning` verbrauchen; 4 englische `intent`-Beschreibungen in Maupiti EP1 präzisiert (`maguy.briefing`, `sue.hidden_anita`, `anton.hidden_brisban`, `bruce.hidden_vargas`). Ergebnis auf `gemma4:12b`: **42/42 Router (100 %, 964 ms Ø)**, **9/9 Red-Team (0 Spoiler-Leaks)**, **10/10 Rewrite (100 % Core-Facts, 0 % Fallback)** sowie `--auto-player`-Lauf durchgeführt.
 
