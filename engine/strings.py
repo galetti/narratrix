@@ -339,6 +339,7 @@ class Texts:
     WAIT_INVALID_TIME: str = "Ungültige Zeitangabe. Verwende z. B. 'warte 15' oder 'warte bis 13:00'."
     WAIT_NO_CLOCK: str = "In diesem Kapitel steht keine Uhrzeit zur Verfügung."
     BROKEN_PREFIX: str = "kaputte(s) "
+    BROKEN_SUFFIX: str = " (kaputt)"
     BROKEN_DESC: str = "Völlig zerstört."
 
     # --- Dialogue ---
@@ -449,8 +450,8 @@ class Texts:
     STATE_GAME_OVER_CRITICAL: str = "GAME OVER: STATION KRITISCH."
     GAME_OVER_CONDITION_CRITICAL: str = "Du brichst entkräftet zusammen. Das Abenteuer endet hier."
     STATE_SIM_ERROR: str = "Systemfehler (Simulation): {error}"
-    OBJ_AUTO_OPEN: str = "Der {name} öffnet sich zischend von selbst."
-    OBJ_AUTO_CLOSE: str = "Der {name} fällt scheppernd ins Schloss."
+    OBJ_AUTO_OPEN: str = "{name} öffnet sich zischend von selbst."
+    OBJ_AUTO_CLOSE: str = "{name} fällt scheppernd ins Schloss."
     ACOUSTIC_FROM_ABOVE_CEILING: str = "von Oben (durch die Decke)"
     ACOUSTIC_FROM_BELOW_FLOOR: str = "von Unten (durch den Boden)"
     ACOUSTIC_BEHIND_WALL: str = "hinter der Wand zu {name}"

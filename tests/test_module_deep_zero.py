@@ -795,6 +795,18 @@ class DeepZeroModuleTests(unittest.TestCase):
         self.assertIn("axiom_paid_hint", game.knowledge)
         self.assertEqual(game.objects["test_credits"]["count"], 15)
 
+    def test_ep0_arrival_cantina_table_and_take_coffee(self) -> None:
+        ep0_cfg = StoryLoader.load_chapter("data.modules.deep_zero.chapters.ep0_arrival.config")
+        self.assertIsNotNone(ep0_cfg)
+        assert ep0_cfg is not None
+        game = GameState(ep0_cfg, silent=True)
+        self.assertEqual(game.objects["cantina_table"]["name"], "Kantinentisch")
+
+        game.location = "cantina_mess"
+        parser = SpacyParser(game)
+        parser.parse("nimm kaffee")
+        self.assertEqual(game.objects["coffee_mug"]["location"], "inventory")
+        self.assertNotEqual(game.objects["coffee_machine"]["location"], "inventory")
 
 
 if __name__ == "__main__":

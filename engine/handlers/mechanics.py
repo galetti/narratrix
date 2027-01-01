@@ -868,7 +868,11 @@ class MechanicsHandler:
             game.record_player_tamper(target)
             target["state"] = STATE_NORMAL
             game.prune_restored_tamper(target)
-            target["name"] = target["name"].removeprefix(Texts.BROKEN_PREFIX)
+            target["name"] = (
+                target["name"]
+                .removesuffix(Texts.BROKEN_SUFFIX)
+                .removeprefix(Texts.BROKEN_PREFIX)
+            )
             if "_orig_desc" in target:
                 target["desc"] = target.pop("_orig_desc")
             game.log("success", Texts.FIX_SUCCESS.format(target=target[ATTR_NAME]))
@@ -1238,7 +1242,7 @@ class MechanicsHandler:
         target["state"] = STATE_BROKEN
         if target.get("lit"):
             target["lit"] = False
-        if not target["name"].startswith(Texts.BROKEN_PREFIX):
-            target["name"] = f"{Texts.BROKEN_PREFIX}{target['name']}"
+        if not target["name"].endswith(Texts.BROKEN_SUFFIX):
+            target["name"] = f"{target['name']}{Texts.BROKEN_SUFFIX}"
         target["desc"] = Texts.BROKEN_DESC
 

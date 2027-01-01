@@ -230,6 +230,8 @@ class ExplorationHandler:
                     or (not obj.get('type') and obj.get(ATTR_WEIGHT, float('inf')) < float('inf'))
                 ):
                     label = CommonHandler.format_with_elevation(game, obj)
+                    if obj.get('is_resource') and obj.get('count', 1) > 1:
+                        label = f"{obj['count']}x {label}"
                     if game.is_object_emitting_light(obj):
                         label += Texts.LIGHT_TAG_LIT
                     visible_objs.append(label)

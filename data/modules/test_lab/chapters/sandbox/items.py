@@ -157,7 +157,7 @@ ITEMS: dict[str, ObjectData] = {
     },
     "faulty_hatch": {
         ATTR_ID: "faulty_hatch",
-        ATTR_NAME: "defekte Wartungsluke",
+        ATTR_NAME: "Defekte Wartungsluke",
         ATTR_DESC: "Eine pneumatische Bodenluke mit Wackelkontakt, die sich unregelmäßig öffnet und schließt.",
         ATTR_ALIASES: ["wartungsluke", "luke", "hatch"],
         "location": "central_hub",
@@ -292,7 +292,7 @@ ITEMS: dict[str, ObjectData] = {
     },
     "resonance_core": {
         ATTR_ID: "resonance_core",
-        ATTR_NAME: "kaputte(s) Resonanz-Kern",
+        ATTR_NAME: "Resonanz-Kern (kaputt)",
         ATTR_DESC: "Ein kristalliner Quantenkern. Eine Halterung ist locker und muss erst mit einem Werkzeug repariert werden.",
         ATTR_ALIASES: ["kern", "resonanzkern", "resonanz-kern", "quantenkern"],
         "location": LOC_VOID,

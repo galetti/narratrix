@@ -21,7 +21,7 @@ QUESTS: dict[str, QuestDefinitionData] = {
         "title": "Abgekartetes Spiel",
         "desc": "Im abhörsicheren Besprechungstrakt planen zwei Gestalten etwas Finsteres. Finde einen Weg, ihr Gespräch zu belauschen.",
         "stages": {
-            0: "Verschaffe dir Zugang zum Vorraum des Besprechungstrakts und finde einen Weg, die Schallschutztür offen zu halten.",
+            0: "Du bist im Vorraum des Besprechungstrakts. Finde einen Weg, die Schallschutztür offen zu halten, damit du das Gespräch belauschen kannst.",
             1: "Die Schallschutztür ist verkeilt! Nutze ein akustisches Verstärkerglas an der verschlossenen Vorraum-Tür, um das Gespräch zu belauschen.",
             2: "Du hast die Sabotagepläne aufgedeckt und weißt nun über den geplanten Anschlag auf den Reaktor Bescheid!",
         },

@@ -189,6 +189,8 @@ class SpacyParser:
         engine_cmd: str | None = None
 
         for token in doc:
+            if token.is_punct:
+                continue
             if token.pos_ in {"VERB", "AUX"} or token.dep_ == "ROOT":
                 lemma = self._safe_lemma(token)
                 raw_text = token.text.lower()
@@ -200,6 +202,8 @@ class SpacyParser:
 
         if not main_verb_token:
             for token in doc:
+                if token.is_punct:
+                    continue
                 lemma = self._safe_lemma(token)
                 raw_text = token.text.lower()
                 matched = self._match_vocab_verb(lemma) or self._match_vocab_verb(raw_text)

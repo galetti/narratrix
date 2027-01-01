@@ -270,7 +270,7 @@ class EffectProcessor:
                     else self.game.location
                 )
                 self.game.record_item_found(obj, source_location=src_loc)
-            if location == LOC_INVENTORY:
+            if location == LOC_INVENTORY and prev_loc != LOC_INVENTORY:
                 self.game.log("success", Texts.EFFECT_ITEM_RECEIVED.format(name=obj["name"]))
             return
 

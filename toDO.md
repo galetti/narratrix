@@ -2,8 +2,7 @@
 
 ## Aktuell offen
 
-- **Vollständiger End-to-End-Playtest (`narratrix-playtester`):** Durchläufe über alle 3 Module / 9 Kapitel (`deep_zero` EP0–EP3, `maupiti` EP1/EP1b/EP2/EP3 inkl. `ep1 -> ep1b`-Transfer, `test_lab` Sandbox) mit `--parser spacy` & `--parser rule` sowie Live-LLM-Freeform-Smoke (`tools.playtest_runner --llm`).
-- **Abschluss-Audit & verbleibender Engine-Review-Backlog (`docs/reports/engine_review_2026_12_31.md`):** Wave-3-Low-Findings (`16` Punkte), `mypy engine`-Typing-Backlog (`296` Fehler, überwiegend `TypedDict`-Invarianz / `ATTR_*`-Literal-Keys), `ruff` `E501` (`338` Zeilenlängen in `engine/`) sowie ein erneuter vollständiger Abschluss-Audit nach dem Playtest.
+- **Abschluss-Audit & verbleibender Engine-Review-Backlog (`docs/reports/engine_review_2026_12_31.md`):** Wave-3-Low-Findings (`16` Punkte), `mypy engine`-Typing-Backlog (`296` Fehler, überwiegend `TypedDict`-Invarianz / `ATTR_*`-Literal-Keys), `ruff` `E501` (`338` Zeilenlängen in `engine/`) sowie ein erneuter vollständiger Abschluss-Audit.
 
 ## Backlog
 
@@ -16,6 +15,14 @@
 ---
 
 ## Abgeschlossene Meilensteine (vollständige Details in der Git-Historie)
+
+- **Playtest-Polish & Parser-UX-Fixes:** Tippfehler `Kantinentisch` und Alias-Konflikt `nimm kaffee` in `deep_zero/ep0_arrival` behoben; wiederholte `receive_item`-Logs für bereits gehaltene Items unterdrückt; `OBJ_AUTO_OPEN`/`OBJ_AUTO_CLOSE` ohne hartcodiertes `"Der "` und `BROKEN_SUFFIX` (`" (kaputt)"`, abwärtskompatibel zu `BROKEN_PREFIX`) eingeführt; `Defekte Wartungsluke`, `Resonanz-Kern (kaputt)` und `investigate_sabotage` Stage 0 in `test_lab/sandbox` korrigiert; `schaue` zeigt Stack-Zahlen (`3x `) für Ressourcen; `SpacyParser` ignoriert Satzzeichen-Tokens (`token.is_punct`) in den Verb-Suchschleifen.
+
+- **Vollständiger End-to-End-Playtest (alle 3 Module / 9 Kapitel + Live-LLM-Smoke):**
+  - `deep_zero`: `ep0_arrival` erkundet; `ep1_deep_zero -> ep2_habitat_sector -> ep3_reactor_core` vollständig unter `SpacyParser` durchgespielt (`39` Züge, `game_over: true`, `reactor_overdrive: completed`, `stuck: false`).
+  - `maupiti`: `ep1_disappearance` (`spacy` & `rule`), `ep1b_bamboo_heist`, `ep2_night` und `ep3_finale` fehlerfrei ohne Softlocks angespielt (`stuck: false`).
+  - `test_lab`: `sandbox` mit Greifzange, Zugangskarte, Schloss, Akustik-Stethoskop, Gravitationskonsole/Zero-G, Zerstörung (`Versuchskiste` → `Prüfmarke`), Spähen, Crafting (`Werkbank` + `Metallschrott`) und Axiom-Dialog getestet (`49` Züge, `stuck: false`).
+  - Live-LLM-Smoke (`gemma4:e4b`, `freeform`): Greeting (`fb=False`), `llm_router` auf `welcome` (inkl. Quest-Fortschritt `0 -> 1`) und sauberes Timeout-Fallback ohne Abstürze verifiziert.
 
 - **Engine-Review & Härtung (Waves 0–2, S1-M1 & S1-M2, Commit `11a1436`):** 8-Schritte-Auditbericht (`docs/reports/engine_review_2026_12_31.md`) erstellt; `18` High- und `37` Medium-Findings behoben, Laufzeit-Strings in `engine/strings.py` zentralisiert (inkl. AST-Test), `ruff`/`mypy` installiert und `ruff check engine --ignore E501` auf `0` Fehler gebracht. Verifiziert mit `311/311` Unit-Tests, `9/9` Kapiteln (`tools.validator --all`) und `61/61` LLM-Eval-Dry-Run-Fällen.
 

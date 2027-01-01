@@ -2690,6 +2690,83 @@ class InventoryTableTests(unittest.TestCase):
         ):
             run_viewer()
 
+    def test_playtest_polish_regressions(self) -> None:
+        from engine.handlers.exploration import ExplorationHandler
+        from engine.handlers.mechanics import MechanicsHandler
+        from engine.parser.spacy_parser import SpacyParser
+
+        cfg = copy.deepcopy(self.ep0)
+        cfg["objects"].update(
+            {
+                "scrap_stack": {
+                    "id": "scrap_stack",
+                    "name": "Metallschrott",
+                    "desc": "Ein Haufen Schrott.",
+                    "location": "central_hub",
+                    "type": "item",
+                    "is_resource": True,
+                    "count": 3,
+                    "aliases": ["schrott"],
+                },
+                "test_crate": {
+                    "id": "test_crate",
+                    "name": "Versuchskiste",
+                    "desc": "Eine Kiste.",
+                    "location": "central_hub",
+                    "type": "item",
+                    "aliases": ["kiste"],
+                },
+                "repair_tool": {
+                    "id": "repair_tool",
+                    "name": "Werkzeug",
+                    "desc": "Ein Schraubenschlüssel.",
+                    "location": "inventory",
+                    "type": "item",
+                    "is_tool": True,
+                    "aliases": ["werkzeug"],
+                },
+            }
+        )
+        g = GameState(validate_game_config(cfg), silent=False)
+
+        # 1. SpacyParser ignores punctuation tokens for verb matching on freeform questions
+        sp = SpacyParser(g)
+        if sp.available:
+            g.logs.clear()
+            sp.parse("Können Sie mir erzählen was mit Marie passiert ist?")
+            self.assertFalse(any(Texts.HELP_TEXT in entry["text"] for entry in g.logs))
+            self.assertTrue(any(entry["type"] == "error" for entry in g.logs))
+
+            g.logs.clear()
+            sp.parse("?")
+            self.assertTrue(any(Texts.HELP_TEXT in entry["text"] for entry in g.logs))
+
+        # 2. ExplorationHandler.look shows resource stack count ("3x Metallschrott")
+        g.logs.clear()
+        ExplorationHandler.look(g, [])
+        self.assertTrue(any("3x Metallschrott" in entry["text"] for entry in g.logs))
+
+        # 3. receive_item does not re-log EFFECT_ITEM_RECEIVED when already in inventory
+        g.logs.clear()
+        g.effects.process({"type": "receive_item", "item": "test_crate"})
+        received_logs_first = [
+            e for e in g.logs if Texts.EFFECT_ITEM_RECEIVED.format(name="Versuchskiste") in e["text"]
+        ]
+        self.assertEqual(len(received_logs_first), 1)
+        g.logs.clear()
+        g.effects.process({"type": "receive_item", "item": "test_crate"})
+        received_logs_second = [
+            e for e in g.logs if Texts.EFFECT_ITEM_RECEIVED.format(name="Versuchskiste") in e["text"]
+        ]
+        self.assertEqual(len(received_logs_second), 0)
+
+        # 4. _mark_broken appends BROKEN_SUFFIX and fix restores original name
+        crate = g.objects["test_crate"]
+        MechanicsHandler._mark_broken(crate)
+        self.assertEqual(crate["name"], f"Versuchskiste{Texts.BROKEN_SUFFIX}")
+        MechanicsHandler.fix(g, ["kiste", "mit", "werkzeug"])
+        self.assertEqual(crate["name"], "Versuchskiste")
+
 
 if __name__ == "__main__":
     unittest.main()
