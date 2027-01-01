@@ -538,6 +538,8 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
                             "data": session.get_payload(since_log_index=since_idx),
                         }
                     )
+                elif msg_type == "cancel":
+                    session.cancel_pending()
                 elif msg_type in {"command", "settings", "save", "load", "restart"}:
                     try:
                         action_queue.put_nowait((msg_type, msg))
@@ -692,6 +694,9 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
                 cmd_text = str(body.get("input", ""))
                 echo = bool(body.get("echo", True))
                 self._send_json(HTTPStatus.OK, session.execute_command(cmd_text, echo=echo))
+                return
+            if action == "cancel":
+                self._send_json(HTTPStatus.OK, session.cancel_pending())
                 return
             if action == "settings":
                 self._send_json(

@@ -907,3 +907,113 @@ select {
   color: var(--text-dim);
   font-size: 0.81rem;
 }
+
+/* --- Web UX Phase 2 --- */
+.recovery-bar,
+.composer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.7rem;
+  border-top: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.recovery-bar {
+  border-left: 3px solid var(--loading);
+}
+
+.composer-bar {
+  border-left: 3px solid var(--accent);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
+}
+
+.composer-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.composer-template {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.86rem;
+}
+
+.composer-slot {
+  padding: 0.14rem 0.5rem;
+  border-radius: 4px;
+  border: 1px dashed var(--border);
+  color: var(--text-dim);
+  background: transparent;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.composer-slot-filled {
+  border-style: solid;
+  border-color: var(--accent-dim);
+  color: var(--text);
+}
+
+.composer-slot-active {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(0, 255, 136, 0.08);
+}
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.composer-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+}
+
+.composer-starters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.btn-danger {
+  border-color: var(--alert);
+  color: var(--alert);
+}
+
+.btn-danger:hover {
+  background: rgba(255, 60, 60, 0.15);
+}
+
+.inline-entity {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline dotted rgba(170, 185, 210, 0.55);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.inline-entity:hover,
+.inline-entity:focus {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+  outline: none;
+}

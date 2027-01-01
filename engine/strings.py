@@ -607,6 +607,9 @@ class Texts:
         "save",
         "load",
     )
+    RECOVERY_LABEL_HELP: str = "Hilfe"
+    RECOVERY_CMD_HELP: str = "hilfe"
+    RECOVERY_PREFIX_TRY: str = "Meintest du: {cmd}?"
 
     # --- Runtime Diagnostics, Save/Load & Effect Errors ---
     ERR_NPC_STATE_MISSING: str = "NPC '{npc_id}': Zustand '{state}' fehlt."

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import difflib
 import json
 import logging
 import os
@@ -85,6 +86,8 @@ class NarratrixSession:
         self.theme_palette: dict[str, Any] = theme.theme_to_web_palette("default")
         self.busy: bool = False
         self.version: int = 0
+        self._last_command: str = ""
+        self._cancelled_seq: int = 0
         self.created_at: float = time.monotonic()
         self.last_activity: float = self.created_at
         self._cmd_lock: threading.Lock = threading.Lock()
@@ -202,6 +205,7 @@ class NarratrixSession:
         )
         with self._cmd_lock:
             self.busy = True
+            self._last_command = cleaned
             try:
                 if echo:
                     self.game.log("user", f"> {cleaned}")
@@ -357,6 +361,84 @@ class NarratrixSession:
             return None
         return f"/api/sessions/{quote(self.session_id, safe='')}/assets/{quote(img_id, safe='')}"
 
+    def cancel_pending(self) -> dict[str, Any]:
+        """Invalidate any in-flight LLM dialogue reply and clear busy state."""
+        with self.game.lock:
+            self.game.dialogue_system._session_seq += 1
+        self._cancelled_seq += 1
+        self.busy = False
+        self._broadcast(
+            {
+                "type": "busy",
+                "session_id": self.session_id,
+                "busy": False,
+                "cancelled": True,
+            }
+        )
+        return {
+            "cancelled": True,
+            "busy": False,
+            "session_id": self.session_id,
+        }
+
+    def _build_recovery_hints(
+        self, snap_dict: dict[str, Any]
+    ) -> list[dict[str, str]]:
+        if snap_dict.get("game_over"):
+            return []
+        logs = snap_dict.get("logs", []) or []
+        last_user_idx = -1
+        for idx, entry in enumerate(logs):
+            if isinstance(entry, dict) and entry.get("type") == "user":
+                last_user_idx = idx
+        turn_logs = logs[last_user_idx + 1 :] if last_user_idx >= 0 else logs
+        has_error = any(
+            isinstance(entry, dict) and entry.get("type") == "error"
+            for entry in turn_logs
+        )
+        if not has_error:
+            return []
+
+        hints: list[dict[str, str]] = []
+        seen_cmds: set[str] = set()
+
+        def _add_hint(label: str, command: str) -> None:
+            cleaned_cmd = command.strip()
+            if not cleaned_cmd:
+                return
+            key = cleaned_cmd.lower()
+            if key in seen_cmds or len(hints) >= 4:
+                return
+            seen_cmds.add(key)
+            hints.append({"label": label, "command": cleaned_cmd})
+
+        parts = self._last_command.strip().split()
+        if parts:
+            first_word = parts[0].lower()
+            rest = " ".join(parts[1:])
+            matches = difflib.get_close_matches(
+                first_word,
+                list(Texts.AUTOCOMPLETE_CORE_VERBS),
+                n=2,
+                cutoff=0.6,
+            )
+            for match in matches:
+                if match.lower() != first_word:
+                    rebuilt = f"{match} {rest}".strip()
+                    _add_hint(Texts.RECOVERY_PREFIX_TRY.format(cmd=rebuilt), rebuilt)
+
+        if snap_dict.get("dialogue_active"):
+            _add_hint(Texts.AFFORDANCE_LABEL_NOTES, Texts.AFFORDANCE_CMD_NOTES)
+            _add_hint(
+                Texts.AFFORDANCE_LABEL_END_DIALOGUE,
+                Texts.AFFORDANCE_CMD_END_DIALOGUE,
+            )
+        else:
+            _add_hint(Texts.AFFORDANCE_LABEL_LOOK, Texts.AFFORDANCE_CMD_LOOK)
+            _add_hint(Texts.RECOVERY_LABEL_HELP, Texts.RECOVERY_CMD_HELP)
+
+        return hints
+
     def _build_notebook_payload(self) -> dict[str, Any]:
         with self.game.lock:
             notes_map = self.game.config.get("knowledge_notes", {})
@@ -491,6 +573,7 @@ class NarratrixSession:
             "log_offset": log_offset,
             "notebook": self._build_notebook_payload(),
             "autocomplete": self._build_autocomplete_payload(snap_dict),
+            "recovery_hints": self._build_recovery_hints(snap_dict),
         }
 
     def subscribe(self, listener_id: str, callback: ListenerCallback) -> None:

@@ -704,6 +704,87 @@ class WebBridgeTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=3)
 
+    def test_phase2_recovery_hints_cancel_and_static_hooks(self) -> None:
+        import urllib.request
+
+        server, host_port, thread = self._start_test_server()
+        base = f"http://{host_port}"
+        try:
+            st_create, payload = self._http_json(
+                f"{base}/api/sessions",
+                method="POST",
+                body={"module": "deep_zero"},
+            )
+            self.assertEqual(st_create, 201)
+            sid = payload["session_id"]
+            sess = server.manager.get_session(sid)
+            assert sess is not None
+
+            # Unrecognized verb triggers contextual recovery hints.
+            st_typo, typo_res = self._http_json(
+                f"{base}/api/sessions/{sid}/command",
+                method="POST",
+                body={"input": "xyzqwert"},
+            )
+            self.assertEqual(st_typo, 200)
+            hints = typo_res["recovery_hints"]
+            self.assertGreater(len(hints), 0)
+            self.assertIn("schaue", [h["command"] for h in hints])
+            self.assertIn("hilfe", [h["command"] for h in hints])
+
+            # Close verb typo in _build_recovery_hints produces fuzzy suggestion.
+            sess._last_command = "schaeu"
+            fuzzy_hints = sess._build_recovery_hints(
+                {
+                    "game_over": False,
+                    "dialogue_active": False,
+                    "logs": [
+                        {"type": "user", "text": "> schaeu"},
+                        {"type": "error", "text": "Unbekanntes Verb."},
+                    ],
+                }
+            )
+            self.assertIn("schaue", [h["command"] for h in fuzzy_hints])
+
+            # Valid command clears recovery hints.
+            st_ok, ok_res = self._http_json(
+                f"{base}/api/sessions/{sid}/command",
+                method="POST",
+                body={"input": "schaue"},
+            )
+            self.assertEqual(st_ok, 200)
+            self.assertEqual(ok_res["recovery_hints"], [])
+
+            # Cancel endpoint invalidates pending dialogue seq and clears busy flag.
+            seq_before = sess.game.dialogue_system._session_seq
+            sess.busy = True
+            st_cancel, cancel_res = self._http_json(
+                f"{base}/api/sessions/{sid}/cancel",
+                method="POST",
+                body={},
+            )
+            self.assertEqual(st_cancel, 200)
+            self.assertTrue(cancel_res["cancelled"])
+            self.assertFalse(cancel_res["busy"])
+            self.assertFalse(sess.busy)
+            self.assertGreater(sess.game.dialogue_system._session_seq, seq_before)
+
+            # Static assets serve Phase 2 hooks cleanly.
+            for path, markers in (
+                ("/static/index.html", ("recoveryBar", "composerBar", "cancelBusyBtn")),
+                ("/static/app.js", ("inline-entity", "fillComposerSlot", "renderRecoveryHints", "cancelPendingRequest")),
+                ("/static/style.css", (".recovery-bar", ".composer-bar", ".inline-entity", ".btn-danger")),
+            ):
+                with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = resp.read().decode("utf-8")
+                    for marker in markers:
+                        self.assertIn(marker, body, f"Missing {marker!r} in {path}")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main()

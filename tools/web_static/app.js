@@ -38,6 +38,20 @@
   };
   const AFFORDANCE_COLLAPSE_LIMIT = 12;
   const AUTOCOMPLETE_PREPS = new Set(["mit", "an", "auf", "in", "durch", "von", "zu"]);
+  const COMPOSER_TEMPLATES = {
+    explore: [
+      { id: "use_with", label: "benutze … mit …", verb: "benutze", prep: "mit", slotCount: 2 },
+      { id: "show_to", label: "zeige … an …", verb: "zeige", prep: "an", slotCount: 2 },
+      { id: "give_to", label: "gib … an …", verb: "gib", prep: "an", slotCount: 2 },
+      { id: "put_on", label: "lege … auf …", verb: "lege", prep: "auf", slotCount: 2 },
+      { id: "listen_with", label: "lausche an … mit …", verb: "lausche an", prep: "mit", slotCount: 2 },
+    ],
+    dialogue: [
+      { id: "dlg_show", label: "zeige …", verb: "zeige", prep: null, slotCount: 1 },
+      { id: "dlg_give", label: "gib …", verb: "gib", prep: null, slotCount: 1 },
+    ],
+  };
+  const DIR_VALUES = new Set(Object.keys(DIR_TO_DE).map(function (k) { return DIR_TO_DE[k].toLowerCase(); }));
 
   const state = {
     sessionId: null,
@@ -53,6 +67,8 @@
     fontScale: 1,
     toastTimer: null,
     affordancesExpanded: false,
+    composerMenuOpen: false,
+    composer: null,
     tabCycle: null,
   };
 
@@ -95,11 +111,14 @@
     questToggleBtn: document.getElementById("questToggleBtn"),
     copyLogBtn: document.getElementById("copyLogBtn"),
     storyLog: document.getElementById("storyLog"),
+    recoveryBar: document.getElementById("recoveryBar"),
+    composerBar: document.getElementById("composerBar"),
     affordancesBar: document.getElementById("affordancesBar"),
     commandForm: document.getElementById("commandForm"),
     inputModePill: document.getElementById("inputModePill"),
     commandInput: document.getElementById("commandInput"),
     busyBadge: document.getElementById("busyBadge"),
+    cancelBusyBtn: document.getElementById("cancelBusyBtn"),
     sendBtn: document.getElementById("sendBtn"),
     inventoryDrawer: document.getElementById("inventoryDrawer"),
     closeInventoryBtn: document.getElementById("closeInventoryBtn"),
@@ -159,7 +178,89 @@
     }
   }
 
-  function renderRichText(rawText, container) {
+  function escapeRegex(str) {
+    return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function appendEntityAwareText(text, target, entityMatcher) {
+    if (!text) return;
+    if (!entityMatcher || !entityMatcher.regex) {
+      target.appendChild(document.createTextNode(text));
+      return;
+    }
+    const re = new RegExp(entityMatcher.regex.source, "gi");
+    let lastIndex = 0;
+    let match = re.exec(text);
+    while (match !== null) {
+      if (match.index > lastIndex) {
+        target.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+      }
+      const matchedText = match[0];
+      const canonical = entityMatcher.canonicalByLower[matchedText.toLowerCase()] || matchedText;
+      const isNpc = entityMatcher.npcSet.has(canonical.toLowerCase());
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "inline-entity";
+      btn.textContent = matchedText;
+      btn.title = state.composer
+        ? "In aktiven Slot übernehmen"
+        : (isNpc ? "Sprechen mit " : "Untersuchen: ") + canonical + " (Rechtsklick: einfügen)";
+      btn.addEventListener("click", function () {
+        if (state.composer) {
+          fillComposerSlot(canonical);
+        } else {
+          sendCommand((isNpc ? "rede mit " : "schaue ") + canonical);
+        }
+      });
+      btn.addEventListener("contextmenu", function (ev) {
+        ev.preventDefault();
+        insertSnippet(canonical);
+      });
+      target.appendChild(btn);
+      lastIndex = match.index + matchedText.length;
+      if (matchedText.length === 0) {
+        re.lastIndex += 1;
+      }
+      match = re.exec(text);
+    }
+    if (lastIndex < text.length) {
+      target.appendChild(document.createTextNode(text.slice(lastIndex)));
+    }
+  }
+
+  function buildEntityMatcher(payload) {
+    const snap = (payload && payload.snapshot) || {};
+    const ac = (payload && payload.autocomplete) || {};
+    const entities = Array.isArray(ac.entities) ? ac.entities : [];
+    const npcs = Array.isArray(snap.present_npcs) ? snap.present_npcs : [];
+    const npcSet = new Set(npcs.map(function (n) { return String(n || "").trim().toLowerCase(); }));
+
+    const seen = new Set();
+    const canonicalByLower = {};
+    const names = [];
+    entities.forEach(function (raw) {
+      const clean = String(raw || "").trim();
+      const low = clean.toLowerCase();
+      if (clean.length < 3 || DIR_VALUES.has(low) || seen.has(low)) return;
+      seen.add(low);
+      canonicalByLower[low] = clean;
+      names.push(clean);
+    });
+    if (names.length === 0) {
+      return null;
+    }
+    names.sort(function (a, b) { return b.length - a.length; });
+    const pattern = "(?<![\\p{L}\\p{N}_])(" + names.map(escapeRegex).join("|") + ")(?![\\p{L}\\p{N}_])";
+    let regex = null;
+    try {
+      regex = new RegExp(pattern, "giu");
+    } catch (_err) {
+      return null;
+    }
+    return { regex: regex, canonicalByLower: canonicalByLower, npcSet: npcSet };
+  }
+
+  function renderRichText(rawText, container, entityMatcher) {
     const tokenRegex = /(<\/?[a-zA-Z0-9_]+>)/g;
     const parts = String(rawText || "").split(tokenRegex);
     const stack = [];
@@ -187,10 +288,10 @@
       if (activeTag) {
         const span = document.createElement("span");
         span.className = "rt-" + activeTag;
-        span.textContent = part;
+        appendEntityAwareText(part, span, entityMatcher);
         container.appendChild(span);
       } else {
-        container.appendChild(document.createTextNode(part));
+        appendEntityAwareText(part, container, entityMatcher);
       }
     }
   }
@@ -226,8 +327,10 @@
   }
 
   function setBusy(isBusy) {
-    el.busyBadge.hidden = !isBusy;
-    el.sendBtn.disabled = Boolean(isBusy);
+    const busy = Boolean(isBusy);
+    el.busyBadge.hidden = !busy;
+    el.cancelBusyBtn.hidden = !busy;
+    el.sendBtn.disabled = busy;
   }
 
   function setConnectionStatus(mode, label) {
@@ -589,6 +692,8 @@
     const logs = Array.isArray(snap.logs) ? snap.logs : [];
     const nearBottom =
       el.storyLog.scrollHeight - el.storyLog.scrollTop - el.storyLog.clientHeight < 60;
+    const entityMatcher = buildEntityMatcher(payload);
+    const linkifyKinds = new Set(["story", "info", "event", "location"]);
 
     const frag = document.createDocumentFragment();
     let currentTurn = null;
@@ -601,7 +706,11 @@
       }
       const p = document.createElement("p");
       p.className = "log-entry log-entry-" + kind;
-      renderRichText((entry && entry.text) || "", p);
+      renderRichText(
+        (entry && entry.text) || "",
+        p,
+        linkifyKinds.has(kind) ? entityMatcher : null
+      );
       currentTurn.appendChild(p);
     });
     el.storyLog.replaceChildren(frag);
@@ -643,10 +752,218 @@
     }
   }
 
+  function buildComposerCommand(composer) {
+    if (!composer) return "";
+    if (composer.slotCount === 1) {
+      return composer.slots[0] ? (composer.verb + " " + composer.slots[0]).trim() : "";
+    }
+    if (!composer.slots[0] || !composer.slots[1]) return "";
+    return (composer.verb + " " + composer.slots[0] + " " + composer.prep + " " + composer.slots[1]).trim();
+  }
+
+  function startComposer(template) {
+    state.composerMenuOpen = false;
+    state.composer = {
+      templateId: template.id,
+      verb: template.verb,
+      prep: template.prep,
+      slotCount: template.slotCount,
+      slots: new Array(template.slotCount).fill(null),
+      activeSlot: 0,
+    };
+    renderComposer(state.payload);
+  }
+
+  function closeComposer() {
+    state.composer = null;
+    state.composerMenuOpen = false;
+    renderComposer(state.payload);
+  }
+
+  function fillComposerSlot(entityName) {
+    if (!state.composer) return;
+    const clean = String(entityName || "").trim();
+    if (!clean) return;
+    const idx = state.composer.activeSlot;
+    state.composer.slots[idx] = clean;
+    const nextEmpty = state.composer.slots.indexOf(null);
+    if (nextEmpty === -1) {
+      const cmd = buildComposerCommand(state.composer);
+      state.composer = null;
+      renderComposer(state.payload);
+      if (cmd) {
+        sendCommand(cmd);
+      }
+      return;
+    }
+    state.composer.activeSlot = nextEmpty;
+    renderComposer(state.payload);
+  }
+
+  function renderRecoveryHints(payload) {
+    const hints = Array.isArray(payload.recovery_hints) ? payload.recovery_hints : [];
+    if (hints.length === 0) {
+      el.recoveryBar.hidden = true;
+      el.recoveryBar.replaceChildren();
+      return;
+    }
+    el.recoveryBar.hidden = false;
+    const frag = document.createDocumentFragment();
+    hints.forEach(function (hint) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip-btn chip-action";
+      btn.textContent = hint.label || hint.command || "";
+      btn.addEventListener("click", function () {
+        sendCommand(hint.command);
+      });
+      frag.appendChild(btn);
+    });
+    el.recoveryBar.replaceChildren(frag);
+  }
+
+  function renderComposer(payload) {
+    el.composerBar.replaceChildren();
+    if (!payload) {
+      el.composerBar.hidden = true;
+      return;
+    }
+    const snap = payload.snapshot || {};
+    const mode = String((snap.affordances && snap.affordances.mode) || "explore").toLowerCase();
+
+    if (!state.composer && !state.composerMenuOpen) {
+      el.composerBar.hidden = true;
+      return;
+    }
+
+    el.composerBar.hidden = false;
+    if (!state.composer && state.composerMenuOpen) {
+      const templates = mode === "dialogue" ? COMPOSER_TEMPLATES.dialogue : COMPOSER_TEMPLATES.explore;
+      const row = document.createElement("div");
+      row.className = "composer-starters";
+      templates.forEach(function (tpl) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip-btn chip-action";
+        btn.textContent = tpl.label;
+        btn.addEventListener("click", function () {
+          startComposer(tpl);
+        });
+        row.appendChild(btn);
+      });
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "btn btn-compact";
+      cancelBtn.textContent = "✕";
+      cancelBtn.setAttribute("aria-label", "Kombinieren schließen");
+      cancelBtn.addEventListener("click", closeComposer);
+      row.appendChild(cancelBtn);
+      el.composerBar.appendChild(row);
+      return;
+    }
+
+    const composer = state.composer;
+    const header = document.createElement("div");
+    header.className = "composer-header";
+
+    const tplRow = document.createElement("div");
+    tplRow.className = "composer-template";
+    const verbSpan = document.createElement("span");
+    verbSpan.textContent = composer.verb;
+    tplRow.appendChild(verbSpan);
+
+    for (let i = 0; i < composer.slotCount; i += 1) {
+      if (i === 1 && composer.prep) {
+        const prepSpan = document.createElement("span");
+        prepSpan.textContent = composer.prep;
+        tplRow.appendChild(prepSpan);
+      }
+      const slotBtn = document.createElement("button");
+      slotBtn.type = "button";
+      const val = composer.slots[i];
+      slotBtn.className =
+        "composer-slot" +
+        (val ? " composer-slot-filled" : "") +
+        (i === composer.activeSlot ? " composer-slot-active" : "");
+      slotBtn.textContent = val || ("[" + (i + 1) + "]");
+      slotBtn.addEventListener("click", function () {
+        composer.activeSlot = i;
+        renderComposer(state.payload);
+      });
+      tplRow.appendChild(slotBtn);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "composer-actions";
+    const readyCmd = buildComposerCommand(composer);
+    const runBtn = document.createElement("button");
+    runBtn.type = "button";
+    runBtn.className = "btn btn-compact btn-accent";
+    runBtn.textContent = "Ausführen";
+    runBtn.disabled = !readyCmd;
+    runBtn.addEventListener("click", function () {
+      if (!readyCmd) return;
+      state.composer = null;
+      renderComposer(state.payload);
+      sendCommand(readyCmd);
+    });
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "btn btn-compact";
+    closeBtn.textContent = "✕";
+    closeBtn.setAttribute("aria-label", "Kombinieren abbrechen");
+    closeBtn.addEventListener("click", closeComposer);
+    actions.appendChild(runBtn);
+    actions.appendChild(closeBtn);
+
+    header.appendChild(tplRow);
+    header.appendChild(actions);
+    el.composerBar.appendChild(header);
+
+    const candRow = document.createElement("div");
+    candRow.className = "composer-candidates";
+    const seen = new Set();
+    const candidates = [];
+    const invRows = (snap.inventory_table && Array.isArray(snap.inventory_table.rows))
+      ? snap.inventory_table.rows
+      : [];
+    invRows.forEach(function (r) {
+      const name = String(r.raw_name || r.name || r.item || "").trim();
+      const key = name.toLowerCase();
+      if (name && !seen.has(key)) {
+        seen.add(key);
+        candidates.push(name);
+      }
+    });
+    const acEntities = (payload.autocomplete && Array.isArray(payload.autocomplete.entities))
+      ? payload.autocomplete.entities
+      : [];
+    acEntities.forEach(function (raw) {
+      const name = String(raw || "").trim();
+      const key = name.toLowerCase();
+      if (name && !DIR_VALUES.has(key) && !seen.has(key)) {
+        seen.add(key);
+        candidates.push(name);
+      }
+    });
+    candidates.forEach(function (name) {
+      const cBtn = document.createElement("button");
+      cBtn.type = "button";
+      cBtn.className = "chip-btn chip-object";
+      cBtn.textContent = name;
+      cBtn.addEventListener("click", function () {
+        fillComposerSlot(name);
+      });
+      candRow.appendChild(cBtn);
+    });
+    el.composerBar.appendChild(candRow);
+  }
+
   function renderAffordances(payload) {
     const snap = payload.snapshot || {};
     const aff = snap.affordances || {};
     const chips = Array.isArray(aff.chips) ? aff.chips : [];
+    const mode = String(aff.mode || "explore").toLowerCase();
     if (!aff.enabled || chips.length === 0) {
       el.affordancesBar.hidden = true;
       el.affordancesBar.replaceChildren();
@@ -667,7 +984,11 @@
       btn.textContent = chip.label || chip.command || "";
       btn.title = (chip.hint || chip.command || "") + " (Rechtsklick: ins Eingabefeld)";
       btn.addEventListener("click", function () {
-        sendCommand(chip.command);
+        if (state.composer && ["object", "npc", "portal"].includes(String(chip.kind || ""))) {
+          fillComposerSlot(chip.insert_text || chip.label || chip.command);
+        } else {
+          sendCommand(chip.command);
+        }
       });
       btn.addEventListener("contextmenu", function (ev) {
         ev.preventDefault();
@@ -687,6 +1008,20 @@
         renderAffordances(state.payload);
       });
       frag.appendChild(moreBtn);
+    }
+    if (mode === "explore" || mode === "dialogue") {
+      const composeBtn = document.createElement("button");
+      composeBtn.type = "button";
+      composeBtn.className = "chip-btn chip-overflow";
+      composeBtn.textContent = "Kombinieren …";
+      composeBtn.addEventListener("click", function () {
+        state.composerMenuOpen = !state.composerMenuOpen;
+        if (!state.composerMenuOpen) {
+          state.composer = null;
+        }
+        renderComposer(state.payload);
+      });
+      frag.appendChild(composeBtn);
     }
     el.affordancesBar.replaceChildren(frag);
   }
@@ -777,7 +1112,10 @@
         tr.appendChild(td);
       });
       tr.addEventListener("click", function () {
-        if (rawName) {
+        if (!rawName) return;
+        if (state.composer) {
+          fillComposerSlot(rawName);
+        } else {
           sendCommand("schaue " + rawName);
         }
       });
@@ -799,6 +1137,8 @@
     renderMedia(payload);
     renderLogs(payload);
     renderInputMode(payload);
+    renderRecoveryHints(payload);
+    renderComposer(payload);
     renderAffordances(payload);
     renderInventory(payload);
     renderNotebook(payload);
@@ -837,6 +1177,9 @@
           applyPayload(msg.data);
         } else if (msg.type === "busy") {
           setBusy(Boolean(msg.busy));
+          if (msg.cancelled) {
+            showToast("Anfrage abgebrochen");
+          }
         } else if (msg.type === "error" && msg.message) {
           setBusy(false);
           showToast(msg.message);
@@ -907,6 +1250,25 @@
     } finally {
       setBusy(false);
     }
+  }
+
+  function cancelPendingRequest() {
+    if (!state.sessionId) return;
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: "cancel" }));
+      setBusy(false);
+      showToast("Anfrage abgebrochen");
+      return;
+    }
+    apiJson("/api/sessions/" + encodeURIComponent(state.sessionId) + "/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    }).catch(function () {
+      // Ignore cancel errors.
+    });
+    setBusy(false);
+    showToast("Anfrage abgebrochen");
   }
 
   function sendCommand(rawCmd) {
@@ -1118,6 +1480,10 @@
     }
   });
 
+  el.cancelBusyBtn.addEventListener("click", function () {
+    cancelPendingRequest();
+  });
+
   el.commandForm.addEventListener("submit", function (ev) {
     ev.preventDefault();
     const cmd = el.commandInput.value.trim();
@@ -1237,7 +1603,11 @@
       ev.preventDefault();
       el.commandInput.focus();
     } else if (ev.key === "Escape") {
-      if (!el.inventoryDrawer.hidden) {
+      if (!el.cancelBusyBtn.hidden) {
+        cancelPendingRequest();
+      } else if (state.composer || state.composerMenuOpen) {
+        closeComposer();
+      } else if (!el.inventoryDrawer.hidden) {
         el.inventoryDrawer.hidden = true;
         el.inventoryBtn.setAttribute("aria-expanded", "false");
       } else if (!el.notesDrawer.hidden) {
