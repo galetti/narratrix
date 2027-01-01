@@ -357,15 +357,19 @@ select {
   inset: 0;
   display: flex;
   align-items: flex-end;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 0.35rem;
   padding: 0.35rem 0.6rem;
   pointer-events: none;
 }
 
+.npc-overlay.dialogue-active {
+  background: rgba(0, 0, 0, 0.28);
+}
+
 .npc-portrait {
-  max-height: 88%;
-  max-width: 48%;
+  max-height: 92%;
+  max-width: 72%;
   object-fit: contain;
   image-rendering: pixelated;
   image-rendering: crisp-edges;

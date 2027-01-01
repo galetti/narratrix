@@ -450,11 +450,8 @@
     const portraitUrls = [];
     if (snap.dialogue_active && media.dialogue_img_url) {
       portraitUrls.push(media.dialogue_img_url);
-    } else if (Array.isArray(media.present_npc_img_urls)) {
-      media.present_npc_img_urls.forEach(function (u) {
-        if (u) portraitUrls.push(u);
-      });
     }
+    el.npcOverlay.classList.toggle("dialogue-active", portraitUrls.length > 0 && Boolean(roomUrl));
     portraitUrls.forEach(function (url) {
       const img = document.createElement("img");
       img.className = "npc-portrait";
