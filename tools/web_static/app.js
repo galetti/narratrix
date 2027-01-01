@@ -1350,7 +1350,7 @@
       if (defMod) {
         el.moduleSelect.value = defMod;
       }
-      await createSession(defMod);
+      await createSession(null);
     } catch (err) {
       setConnectionStatus("offline", "Offline");
       showToast("Server nicht erreichbar: " + err.message);

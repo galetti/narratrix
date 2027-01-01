@@ -819,6 +819,38 @@ class WebBridgeTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=3)
 
+    def test_cli_module_override_is_respected_by_api_modules_and_default_session(self) -> None:
+        from tools.web_bridge import build_server
+
+        server = build_server(
+            host="127.0.0.1",
+            port=0,
+            module_id="maupiti",
+            parser_mode="rule",
+            llm_enabled=False,
+        )
+        host, port = server.server_address[:2]
+        base = f"http://{host}:{port}"
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            st_mod, mod_info = self._http_json(f"{base}/api/modules", method="GET")
+            self.assertEqual(st_mod, 200)
+            self.assertEqual(mod_info["default_target"], "maupiti")
+            self.assertEqual(mod_info["default_module"], "maupiti")
+
+            st_create, session_payload = self._http_json(
+                f"{base}/api/sessions",
+                method="POST",
+                body={},
+            )
+            self.assertEqual(st_create, 201)
+            self.assertEqual(session_payload["module_id"], "maupiti")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main()

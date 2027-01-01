@@ -596,7 +596,21 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
             )
             return
         if path == "/api/modules":
-            self._send_json(HTTPStatus.OK, self.server.manager.list_modules())
+            mod_payload = self.server.manager.list_modules()
+            target = self.server.default_target
+            mod_payload["default_target"] = target
+            mod_ids = {
+                str(m.get("id"))
+                for m in mod_payload.get("modules", [])
+                if isinstance(m, dict)
+            }
+            if target in mod_ids:
+                mod_payload["default_module"] = target
+            else:
+                inferred = StoryLoader._infer_module_meta(target)
+                if inferred and inferred.get("id"):
+                    mod_payload["default_module"] = str(inferred["id"])
+            self._send_json(HTTPStatus.OK, mod_payload)
             return
         if path == "/api/saves":
             self._send_json(HTTPStatus.OK, {"saves": self.server.manager.list_saves()})
