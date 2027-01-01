@@ -28,4 +28,4 @@ Prüfe das Raumnetz eines Moduls/Kapitels auf geometrische, richtungsbezogene un
    - Prüfe `acoustics`-Verbindungen auf gültige Ziel-Raum-IDs und plausible Dämpfungswerte.
 
 5. **Validieren & Testen**
-   - Führe `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all` und `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests` aus.
+   - Führe `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all` und `/home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests` aus.

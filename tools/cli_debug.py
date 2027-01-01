@@ -410,7 +410,7 @@ def _json_ready_state(state: dict[str, Any]) -> dict[str, Any]:
 
 
 class TerminalDebugSession:
-    """Headless Narratrix debug and playtesting session without Pygame."""
+    """Headless Narratrix debug and playtesting session."""
 
     def __init__(
         self,

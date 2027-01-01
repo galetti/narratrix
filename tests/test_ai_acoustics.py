@@ -45,7 +45,7 @@ from engine.systems.llm_grounding import (
     sanitize_reply,
 )
 import engine.theme as theme
-from engine.ui import AssetLoader, RichTextRenderer, copy_to_clipboard, load_system_config
+from engine.ui import AssetLoader, copy_to_clipboard, load_system_config
 
 EP0: str = "data.modules.test_lab.chapters.sandbox.config"
 EP0_ARRIVAL: str = "data.modules.deep_zero.chapters.ep0_arrival.config"

@@ -19,7 +19,7 @@ Run a read-only, 8-step evaluation of Narratrix and optionally persist a dedupli
 
 1. **Run Automated Baseline Gates (Step 1)**
    - Tests:
-     `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover -v tests`
+     `/home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover -v tests`
    - Module integrity:
      `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all`
    - LLM eval dry-run:

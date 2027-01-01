@@ -46,7 +46,7 @@ from engine.systems.llm_grounding import (
     sanitize_reply,
 )
 import engine.theme as theme
-from engine.ui import AssetLoader, RichTextRenderer, copy_to_clipboard, load_system_config
+from engine.ui import AssetLoader, copy_to_clipboard, load_system_config
 
 EP0: str = "data.modules.test_lab.chapters.sandbox.config"
 EP0_ARRIVAL: str = "data.modules.deep_zero.chapters.ep0_arrival.config"
@@ -597,9 +597,15 @@ class EngineCoreTests(unittest.TestCase):
                                 issues.append(
                                     f"{rel}:{node.lineno} {node.name}({arg.arg}) missing type"
                                 )
+                    elif isinstance(node, ast.Import):
+                        for alias in node.names:
+                            if alias.name == "pygame" or alias.name.startswith("pygame."):
+                                issues.append(f"{rel}:{node.lineno} forbidden pygame import")
                     elif isinstance(node, ast.ImportFrom):
                         if any(alias.name == "*" for alias in node.names):
                             issues.append(f"{rel}:{node.lineno} wildcard import")
+                        if node.module and (node.module == "pygame" or node.module.startswith("pygame.")):
+                            issues.append(f"{rel}:{node.lineno} forbidden pygame import")
                         if rel.parts[0] == "engine" and node.module == "typing":
                             for alias in node.names:
                                 if alias.name in py311_typing:
@@ -1298,14 +1304,6 @@ class EffectAndHardeningTests(unittest.TestCase):
         amb2 = next(ev for ev in game2.events.events if ev["id"] == "evt_global_ambience")
         self.assertTrue(amb2["triggered"])
         self.assertTrue(any(e["text"] == "Abschiedsnachricht" for e in game2.logs))
-
-    def test_sim_viewer_bfs_layout_separates_deep_zero_rooms(self) -> None:
-        from tools.sim_viewer import compute_room_layout
-
-        cfg = copy.deepcopy(self.ep1)
-        layout = compute_room_layout(cfg["rooms"])
-        self.assertEqual(set(layout.keys()), set(cfg["rooms"].keys()))
-        self.assertEqual(len(set(layout.values())), len(cfg["rooms"]))
 
     def test_validator_rejects_broken_room_desc_placeholder(self) -> None:
         import tools.validator as validator_mod
@@ -2706,7 +2704,6 @@ class InventoryTableTests(unittest.TestCase):
 
     def test_wave2_parser_pending_escape_orders_cli_debug_and_tools(self) -> None:
         from tools.cli_debug import compute_state_diff, main as cli_debug_main
-        from tools.sim_viewer import _DIR_OFFSETS, run_viewer
 
         cfg = copy.deepcopy(self.ep0)
         cfg["npcs"].append(
@@ -2752,14 +2749,6 @@ class InventoryTableTests(unittest.TestCase):
         )
         self.assertEqual(diffs["elevation"], {"from": 0, "to": 1})
         self.assertEqual(diffs["stability"], {"from": 100.0, "to": 80.0})
-
-        # 5. sim_viewer supports diagonal directions and handles missing chapter
-        for d in ("northeast", "northwest", "southeast", "southwest"):
-            self.assertIn(d, _DIR_OFFSETS)
-        with patch("tools.sim_viewer.StoryLoader.load_chapter", return_value=None), patch(
-            "sys.argv", ["sim_viewer", "nonexistent_mod"]
-        ):
-            run_viewer()
 
     def test_playtest_polish_regressions(self) -> None:
         from engine.handlers.exploration import ExplorationHandler

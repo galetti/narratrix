@@ -63,7 +63,7 @@ MODULE_CONFIG: dict[str, Any] = {
         "llm_share_hidden_inventory": True,   # Set False to hide carried secrets unless visible_when_carried=True
         "inventory_combinable_hint": "discovered",  # "discovered" (default, blueprint/combinable_hint only), "all", or "off"
         "inventory_show_weight": "auto",      # "auto" (default: shown when chapter has scales or item was weighed), True, or False
-        "show_affordances": True,             # Clickable parser chips in GameSnapshot["affordances"] & Pygame GUI (F3 toggles at runtime)
+        "show_affordances": True,             # Clickable parser chips in GameSnapshot["affordances"] & Web UI
         "ambient_silence_text": "...",        # Optional custom silence text for `lausche` / HUD ambient sensor
         "map_header": "SEKTIONEN",            # Optional custom minimap header label
     },
@@ -834,7 +834,7 @@ For prose-heavy NPC dialogues and multi-stage `narrative_trees`, authors can opt
    - `python -m tools.world_inspector` — Launch the local Live-World & Graph Inspector (`http://127.0.0.1:8780/`) with live file-change reload across `ConnectionSystem` room channels (exits, portals, sight, acoustics, light), `narrative_trees`, `quests`, NPC `schedule`/future timelines, `relationships`, and `clocks` (or use `--export-json <path>` headless).
    - `python -m tools.playtest_runner` — Blind headless playtester (supports episode transitions via `load_chapter`, `--llm`/`--no-llm`, `--transcript out.jsonl` telemetry, and autonomous `--auto-player --max-turns 80`).
    - `python -m tools.eval_llm_dialogue` — Standalone LLM benchmark (`--suite all|router|redteam|rewrite`, `--dry-run`) measuring freeform router accuracy, anti-spoiler guardrails, and rewrite latency/fallback rates.
-   - `python -m tools.sim_viewer` — Inspect simulation state.
+   - `python -m tools.world_inspector` — Inspect simulation state.
    - `python -m tools.web_bridge` (or `python main_gui.py --web`) — Launch the headless JSON/WebSocket bridge (`engine/bridge.py`) with its lightweight browser client (`tools/web_static/`), automatically surfacing module themes, scene/portrait assets, SVG minimap, tabular inventory, and clickable parser affordances.
    - In-game debug command `oracle` (aliases: `orakel`, `hack`) — Displays current time, stability, active quests, pending timed events, NPC states/locations, and sabotage warnings.
    - Disambiguation cancel words can be customized via `vocabulary.system_commands.cancel` (default: `["stop"]`).

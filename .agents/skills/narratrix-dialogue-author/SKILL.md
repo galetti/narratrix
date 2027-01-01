@@ -58,5 +58,5 @@ Mache Gespräche in Narratrix-Modulen mehrdimensional, indem du `npcs.py` (und g
 5. **Validierung, LLM-Router-Check & Stichproben-Test**
    - Führe `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all` aus.
    - Prüfe `intent`-Qualität bei Freeform-/Hybrid-Dialogen mit `tools.eval_llm_dialogue --dry-run` (oder Live-Benchmark gemäß `narratrix-llm-eval`).
-   - Führe `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests` aus.
+   - Führe `/home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests` aus.
    - Prüfe stichprobenartig über `DialogueHandler.step`, dass die neuen `keywords` auslösen und keine ungewollten Substring-Kollisionen auftreten.

@@ -388,24 +388,6 @@ class ConnectionSystemTests(unittest.TestCase):
         layout = build_minimap_layout(snap["minimap_data"])
         self.assertIn(("south", "cellar"), layout["nodes"]["courtyard"]["visited_sight_edges"])
 
-        # Headless GUI draw with dashed sightline edges
-        import pygame
-        from main_gui import GameGUI
-
-        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}), patch(
-            "main_gui.PARSER_MODE", "RULE"
-        ):
-            pygame.init()
-            try:
-                gui = GameGUI(show_start_menu=False)
-                gui.game = game
-                self.assertIsNone(gui.menu_state)
-                gui.draw()
-                self.assertIn("courtyard", gui._minimap_node_rects)
-                self.assertIn("cellar", gui._minimap_node_rects)
-            finally:
-                pygame.quit()
-
     def test_schema_validation_rejects_invalid_portal_fields(self) -> None:
         bad_target = copy.deepcopy(_make_connections_config())
         bad_target["objects"]["cellar_window"]["connects_to"] = "missing_room"

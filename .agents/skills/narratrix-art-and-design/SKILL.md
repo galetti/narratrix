@@ -29,4 +29,4 @@ Kümmere dich um fehlende Grafiken, NPC-Porträts, Asset-Zuordnungen und ein sti
 
 4. **Integration & Verifikation**
    - Trage neue `img`-Dateinamen konsistent in `rooms.py` / `npcs.py` ein.
-   - Prüfe im Zweifel per Headless-GUI-Test (`SDL_VIDEODRIVER=dummy` + `AssetLoader`), dass alle referenzierten Assets ohne Fehler geladen und gerendert werden können.
+   - Prüfe im Zweifel über `AssetLoader` und `tests/test_gui.py` / `tests/test_web_bridge.py`, dass alle referenzierten Assets ohne Fehler aufgelöst werden können.

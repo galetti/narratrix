@@ -2,7 +2,8 @@
 name: narratrix-llm-and-gui
 description: >-
   Use when working on Narratrix 6.0 LLM grounding, dialogue system, LLM bridge,
-  Pygame GUI, theming, clipboard handling, worker threads, or headless GUI tests.
+  Web frontend (engine/bridge.py, tools/web_bridge.py, tools/web_static/), theming,
+  clipboard handling, or headless UI tests.
 ---
 
 # Narratrix 6.0 LLM Grounding & GUI Architecture
@@ -36,9 +37,9 @@ Apply these rules when modifying `engine/llm_bridge.py`, `engine/systems/llm_gro
 
 ## 2. GUI-Architektur, Web-Bridge, Theming & Cross-Platform
 
-- **Modulares Theming & Web-Palette:** Modul- und kapitalspezifische Farbpaletten und UI-Designs werden zentral als pure Daten in `engine/theme.py` (`resolve_theme()`, `theme_to_web_palette()`, Presets wie `lab`, `deep_zero`, `habitat` sowie dynamische Hex/RGB-Werte) gepflegt und sowohl in `main_gui.py` als auch in der Web-Bridge verwendet.
-- **Tabellarisches Inventar & Klick-Affordanzen:** `InventoryHandler.inventory()` liefert strukturierte `GameSnapshot["inventory_table"]`-Daten (in Pygame Classic/Cinematic, Web-UI und Terminal-Log sauber ausgerichtet). `GameSnapshot["affordances"]` (`F3`-Toggle / `settings.show_affordances`) erzeugt klickbare Chips/Hotspots für Ausgänge, Objekte, Türen, NPCs und Dialogoptionen – Linksklick sendet stets reguläre deutsche Parser-Befehle (`ActionDispatcher`), Rechtsklick fügt ins Eingabefeld ein.
-- **Headless-JSON-/WebSocket-Bridge & Web-Frontend:** `engine/bridge.py` (`NarratrixSession`, `SessionManager`) und der 100 % Stdlib-HTTP-/RFC-6455-Server `tools/web_bridge.py` (`python main_gui.py --web`) treiben das Offline-Web-Frontend (`tools/web_static/`: Classic/Cinematic, SVG-Minimap, Raumbild/Porträt-Compositing, Kontrast-/Sepia-Modi) ohne neue Pip-Abhängigkeiten.
+- **Modulares Theming & Web-Palette:** Modul- und kapitalspezifische Farbpaletten und UI-Designs werden zentral als pure Daten in `engine/theme.py` (`resolve_theme()`, `theme_to_web_palette()`, neutrale Presets wie `cyan`, `amber`, `emerald`, `crimson` sowie dynamische Hex/RGB-Werte) gepflegt und in der Web-Bridge verwendet.
+- **Tabellarisches Inventar & Klick-Affordanzen:** `InventoryHandler.inventory()` liefert strukturierte `GameSnapshot["inventory_table"]`-Daten (in Web-UI und Terminal-Log sauber ausgerichtet). `GameSnapshot["affordances"]` (`settings.show_affordances`) erzeugt klickbare Chips/Hotspots für Ausgänge, Objekte, Türen, NPCs und Dialogoptionen – Linksklick sendet stets reguläre deutsche Parser-Befehle (`ActionDispatcher`), Rechtsklick fügt ins Eingabefeld ein.
+- **Headless-JSON-/WebSocket-Bridge & Web-Frontend (Standard-GUI):** `engine/bridge.py` (`NarratrixSession`, `SessionManager`) und der 100 % Stdlib-HTTP-/RFC-6455-Server `tools/web_bridge.py` (`python main_gui.py` / `python -m tools.web_bridge`) treiben das Offline-Web-Frontend (`tools/web_static/`: Classic/Cinematic, SVG-Minimap, Raumbild/Porträt-Compositing, Kontrast-/Sepia-Modi) ohne zusätzliche GUI-Abhängigkeiten.
 - **Web-Bridge-Sicherheit & Nebenläufigkeit:** `tools/web_bridge.py` prüft `Origin` (CSWSH-Schutz) auf WebSocket-Upgrades und mutierenden `POST`/`DELETE`-Routen, validiert `chapter`/`module` gegen `StoryLoader.discover_modules()` (kein beliebiger Python-Import), nutzt fragmentierungs- und `timeout`-sicheres WS-Framing sowie eine begrenzte `queue.Queue(maxsize=32)` + einzelnen Worker pro Verbindung; `NarratrixSession._broadcast()` läuft immer außerhalb von `_cmd_lock`.
 - **Adaptive Ambiance & Sensorik:** Das obere Ambiance-Deck passt seine Höhe dynamisch an (keine starren Platzhalter bei fehlenden Grafiken) und bündelt relevante sensorische Raum- und Statusinformationen (Akustik-Radar `🔊 AKUSTIK`, Exits, NPC-Präsenz, Quest-Ziele).
 - **Sensor-HUD & Log-Synchronität:** Anwesende NPCs (`present_npcs`) müssen in Echtzeit synchron an das HUD und Log übermittelt werden.
@@ -48,12 +49,10 @@ Apply these rules when modifying `engine/llm_bridge.py`, `engine/systems/llm_gro
 - **Thread-sichere GUI-Worker:** Hintergrund-Threads (Befehls-Worker, Ollama-Probes) müssen mit `(session_id, request_id)`-Tokens gegen Kapitelwechsel und Menü-Abbruch abgesichert werden.
 - **Charakterbilder mit transparentem Hintergrund:** NPC-Porträts immer als PNG mit transparentem Hintergrund (Alpha-Kanal / freigestellt) erstellen, damit sie beim Dialog-Compositing sauber über Raumbildern liegen.
 - **Immersive Standard-Konfiguration:** Debug- und Spoiler-Anzeigen (`show_knowledge_notifications`, `show_quest_hud`) werden über `data/config.json` (`system`) gesteuert und bleiben standardmäßig deaktiviert (`false`).
-- **Pixel-Clipping im Header:** Textspalten und Buttons neben dynamischen Panels (Minimap, Raumbild) strikt per `set_clip` und pixelgenauer Kürzung auf `text_right_limit` begrenzen, um Überlappungen zu verhindern.
-- **Split-Pane-Hit-Testing & Panel-Verankerung (Cinematic Mode):** Maus-Hit-Tests für Log-Zeilen (`_get_row_index_at_y`) müssen sowohl X als auch Y gegen `self._log_pane_rect` prüfen, damit Klicks in die Medienspalte keine Log-Auswahl auslösen. Eingabezeilen-Overlays (z. B. Lade-Spinner) orientieren sich an `self._last_input_rect` statt starr an der Gesamtbreite `w`.
-- **Pixel-Art-Skalierung:** Raum- und Porträt-Grafiken in `main_gui.py` per Nearest-Neighbor (`pygame.transform.scale`) statt `pygame.transform.smoothscale` skalieren, um den Pixel-Art-Stil scharf zu halten.
-- **Auto-`.venv`-Bootstrap-Reihenfolge:** Der `if __name__ == "__main__":`-Aufruf von `launch.ensure_venv_and_reexec()` in `main_gui.py` muss zwingend **vor** `import pygame` stehen, damit der Start mit Basis-Python ohne vorab aktivierte Conda-Umgebung funktioniert und `from main_gui import ...` in Tests seiteneffektfrei bleibt.
+- **Pixel-Art-Skalierung:** Raum- und Porträt-Grafiken im Web-Frontend per `image-rendering: pixelated` scharf skalieren.
+- **Auto-`.venv`-Bootstrap-Reihenfolge:** Der `if __name__ == "__main__":`-Aufruf von `launch.ensure_venv_and_reexec()` in `main_gui.py` sorgt dafür, dass der Start mit Basis-Python funktioniert und `from main_gui import ...` in Tests seiteneffektfrei bleibt.
 
-## 3. Headless-GUI-Tests
+## 3. Headless-UI- & Web-Bridge-Tests
 
-- GUI-Komponenten, Renderer und Interaktionsmechaniken (z. B. Textselektion) müssen in Unittests headless mittels isoliertem `patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"})` und sauberem `pygame.quit()`-Teardown testbar sein.
-- GUI-Tests müssen `copy_to_clipboard` mocken (kein Überschreiben der Host-Zwischenablage) und laufende Worker-Queues (`result_queue`) abwarten.
+- Das Projekt ist strikt **Pygame-frei** (geprüft über den AST-Hygiene-Test in `tests/test_engine_core.py`).
+- UI-Helper (`tests/test_gui.py`) und die Web-Bridge (`tests/test_web_bridge.py`) müssen ohne `SDL_VIDEODRIVER` und ohne Überschreiben der Host-Zwischenablage (`copy_to_clipboard` mocken) headless ausführbar sein.

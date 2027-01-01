@@ -1,7 +1,8 @@
 # Narratrix Engine 6.0
 
-Narratrix ist eine modulare, datengetriebene Textadventure-Engine für Python und
-Pygame. Kapitel enthalten ausschließlich Welt- und Storydaten; die Logik liegt
+Narratrix ist eine modulare, datengetriebene Textadventure-Engine für Python mit
+einem integrierten Browser-/Web-Frontend (`tools/web_bridge.py` + `tools/web_static/`).
+Kapitel enthalten ausschließlich Welt- und Storydaten; die Logik liegt
 in wiederverwendbaren Handlern und Systemen. Sämtliche Kapitel werden beim Laden
 gegen denselben Datenvertrag validiert.
 
@@ -25,7 +26,7 @@ OpenAI-kompatiblen LLM konfiguriert.
 
 ### Terminal-Debug-Modus (Headless)
 
-Zum schnellen Testen und Durchspielen beliebiger Module ohne Pygame-Fenster existiert
+Zum schnellen Testen und Durchspielen beliebiger Module im Terminal existiert
 `tools/cli_debug.py` (alternativ `python main_gui.py --cli`):
 
 ```bash
@@ -45,13 +46,15 @@ Read-only-Inspektionsbefehle wie `:state`, `:room`, `:npcs`, `:topics`, `:quests
 
 ### Web-Frontend & Headless JSON-/WebSocket-Bridge
 
-Über `tools/web_bridge.py` (oder `python main_gui.py --web`) lässt sich Narratrix 6.0
+Über `main_gui.py` (Standard-Start) oder `tools/web_bridge.py` lässt sich Narratrix 6.0
 ohne zusätzliche Drittanbieter-Abhängigkeiten als lokaler HTTP- + RFC-6455-WebSocket-Server
 im Browser spielen:
 
 ```bash
+python main_gui.py
+python main_gui.py --module test_lab
 python -m tools.web_bridge --module maupiti --open
-python main_gui.py --web --deep-zero --port 8765
+python main_gui.py --deep-zero --port 8765
 ```
 
 Das Web-Frontend (`tools/web_static/`) übernimmt automatisch Modul-Themes, Raumbilder
@@ -219,7 +222,7 @@ Rezepte eines geladenen JSON-Kapitels. Solche JSON-Dateien können direkt mit
 Simulation anzeigen:
 
 ```bash
-python -m tools.sim_viewer
+python -m tools.world_inspector
 ```
 
 ## Tests

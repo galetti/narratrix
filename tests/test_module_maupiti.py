@@ -45,7 +45,7 @@ from engine.systems.llm_grounding import (
     sanitize_reply,
 )
 import engine.theme as theme
-from engine.ui import AssetLoader, RichTextRenderer, copy_to_clipboard, load_system_config
+from engine.ui import AssetLoader, copy_to_clipboard, load_system_config
 
 EP0: str = "data.modules.test_lab.chapters.sandbox.config"
 EP0_ARRIVAL: str = "data.modules.deep_zero.chapters.ep0_arrival.config"
@@ -380,7 +380,7 @@ class MaupitiModuleTests(unittest.TestCase):
 
     def test_maupiti_ep1_time_window_schedules_and_chris_cabin_asset(self) -> None:
         import os
-        import pygame
+        import struct
 
         # 1. chris_cabin Raum-Asset pruefen
         game = GameState(self.maupiti_ep1, silent=True)
@@ -395,8 +395,10 @@ class MaupitiModuleTests(unittest.TestCase):
             "maupiti_chris_cabin.png",
         )
         self.assertTrue(os.path.isfile(asset_path))
-        surf = pygame.image.load(asset_path)
-        self.assertEqual(surf.get_size(), (256, 192))
+        with open(asset_path, "rb") as fh:
+            header = fh.read(24)
+        self.assertEqual(header[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", header[16:24]), (256, 192))
 
         def _npc_loc(g: GameState, npc_id: str) -> str | None:
             return next(n["location"] for n in g.npcs if n["id"] == npc_id)

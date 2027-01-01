@@ -35,7 +35,7 @@ Auf den bereinigten `npcs.py` / `rooms.py` / `items.py` / `events.py` nacheinand
    - `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.world_inspector --module <id> --export-json <pfad>` (Raumkanäle, Trees, Quests & NPC-Timelines)
 9. **Automatische Gates ausführen:**
    - `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all`
-   - `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests`
+   - `/home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests`
 
 ### Phase 4: Konsolidierter QS-Bericht
 Fasse für den Nutzer kompakt zusammen:

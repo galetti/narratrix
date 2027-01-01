@@ -9,7 +9,7 @@ Deine Aufgabe ist es, die modulare Engine, den Parser, das Event-/Acoustic-Syste
 - **Zielumgebung:** Python 3.10
   - Auto-`.venv` beim Spielstart: `python main_gui.py` / `python launch.py` erstellt bei Bedarf `.venv/` und synchronisiert `requirements.txt` über den SHA-256-Stamp `.venv/.requirements.sha256` (Opt-out via `--no-venv` oder `NARRATRIX_NO_VENV=1`, z. B. für Conda/CI).
   - Linux (Conda): `/home/thorsten/miniconda3/envs/narratrix/bin/python`
-  - Windows (Conda): `C:\Users\User\anaconda3\envs\narratrix\python.exe` (Standard-System-`python` enthält kein `pygame`/`requests`)
+  - Windows (Conda): `C:\Users\User\anaconda3\envs\narratrix\python.exe` (Standard-System-`python` enthält kein `requests`/`spacy`)
 - Verwende immer `from __future__ import annotations` in allen Modulen.
 - Importiere Features, die erst ab Python 3.11 in der Standardbibliothek sind (z. B. `NotRequired`, `Self`), aus `typing_extensions` oder implementiere kompatible Fallbacks.
 - Alle öffentlichen Methoden und Handler-Funktionen müssen vollständig typsicher annotiert sein (geprüft durch Code-Hygiene-Tests).
@@ -31,13 +31,13 @@ Deine Aufgabe ist es, die modulare Engine, den Parser, das Event-/Acoustic-Syste
   - `tests/test_quests_trees.py`: Quests, verzweigte `narrative_trees`, Quest-Graph- und Kapitelgraph-Validierung.
   - `tests/test_relationships.py`, `tests/test_clocks.py`, `tests/test_archetypes.py`, `tests/test_passive_effects.py`: First-Class-Beziehungen (`relationships`), Plot-Clocks (`clocks`), Prototypen/Vererbung (`extends`/`archetypes`) und passive Traits/Statuseffekte (`passive_effects`).
   - `tests/test_text_templates.py`, `tests/test_narrative_dsl.py`: Deklarative Inline-Templates (`@if`/`{expr}`/`<>`/`snippets`) sowie optionale Dialog- & Narrative-Tree-DSL (`engine/narrative_dsl.py`, `.ndsl`).
-  - `tests/test_gui.py`, `tests/test_web_bridge.py`: Headless Pygame-GUI, Minimap, Cinematic/Classic-Layout, tabellarisches Inventar, klickbare Affordanzen, Themes, `AssetLoader`, `RichTextRenderer`, Clipboard sowie Stdlib-HTTP/WebSocket-Bridge (`engine/bridge.py`, `tools/web_bridge.py`).
+  - `tests/test_gui.py`, `tests/test_web_bridge.py`: Headless UI-Helper (Minimap, Themes, `AssetLoader`, Clipboard, `main_gui`-Launcher) sowie Stdlib-HTTP/WebSocket-Bridge (`engine/bridge.py`, `tools/web_bridge.py`).
   - `tests/test_world_inspector.py`, `tests/test_llm_eval_and_playtest.py`: Live-Welt- & Graph-Inspektor (`tools/world_inspector.py`) sowie blinder Playtest-Runner, `--auto-player` und LLM-Eval-Harness.
   - `tests/test_module_deep_zero.py` / `tests/test_module_maupiti.py`: Modul-spezifische End-to-End- und Regressions-Tests mit `setUpClass`-Config-Cache.
   - `tests/test_cli_debug.py`: Headless Terminal-Debug-Runner (`tools/cli_debug.py`), Batch-/JSONL-Modi und Cheat-Gating.
   - `tests/test_launch.py`: Auto-`.venv`-Bootstrapper (`launch.py`), Plattform-Pfade, SHA-256-Sync, Loop-Guard und Opt-out-Flags.
 - **Verifikation & Entwickler-Werkzeuge:**
-  - Linux Tests: `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests`
+  - Linux Tests: `/home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests`
   - Windows Tests: `& "C:\Users\User\anaconda3\envs\narratrix\python.exe" -m unittest discover tests`
   - Modul-/Schema-/Quest-Graph-Validator: `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all`
   - Lint & Typprüfung (Baseline `ruff --ignore E501` = 0 Fehler; `mypy`-Backlog `296` `TypedDict`-Invarianzfehler):
@@ -47,7 +47,7 @@ Deine Aufgabe ist es, die modulare Engine, den Parser, das Event-/Acoustic-Syste
   - Terminal-Debug-Modus (Whitebox-Playtesting/Diff/Cheats): `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.cli_debug --module <id> --commands "..." --diff` (`--cheats` optional für State-Manipulation)
   - LLM-Dialog- & Router-Benchmark (`--dry-run` oder Live gegen Modell): `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.eval_llm_dialogue --dry-run`
   - Live-Welt- & Graph-Inspektor: `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.world_inspector --module <id>` (oder `--export-json <pfad>`)
-  - Headless Web-Frontend (`tools/web_bridge.py`): `/home/thorsten/miniconda3/envs/narratrix/bin/python main_gui.py --web`
+  - Web-Frontend (`tools/web_bridge.py`, Standard-GUI): `/home/thorsten/miniconda3/envs/narratrix/bin/python main_gui.py` (oder `python -m tools.web_bridge --open`)
 - **Authoring-Guide-Pflege:** Bei jeder Erweiterung oder Änderung von Schema-Feldern (`engine/schema.py`), Conditions, Effects, Objekt-/NPC-Mechaniken oder Modul-Konventionen muss `docs/module_authoring_guide.md` im selben Zug aktualisiert werden.
 
 ## Spezialisierte Projekt-Skills (`.agents/skills/`)
@@ -56,7 +56,7 @@ Detailregeln und Checklisten sind nach Domäne in Skills ausgelagert und werden 
 - `narratrix-story-partner` (`.agents/skills/narration-helper/SKILL.md`): Deutsche Textadventure-Narration (Du-Form/Präsens), Pacing, Worldbuilding-Soundingboard.
 - `narratrix-module-authoring` (`.agents/skills/narratrix-module-authoring/SKILL.md`): Datenvertrag, Objekt-Konsistenz, Quests/State-Trees, Raumnetz, Episoden-Transfer, Modul-Tests.
 - `narratrix-engine-mechanics` (`.agents/skills/narratrix-engine-mechanics/SKILL.md`): Core-Engine, Parser/Resolver, Behälter-Physik, Zero-G/Waagen, Zerstörung, Akustik, KI-Orders, atomare Persistenz.
-- `narratrix-llm-and-gui` (`.agents/skills/narratrix-llm-and-gui/SKILL.md`): LLM-Grounding/Guardrails, lock-freie Dialoge, Pygame-GUI, Theming, Clipboard, Worker-Threads, Headless-GUI-Tests.
+- `narratrix-llm-and-gui` (`.agents/skills/narratrix-llm-and-gui/SKILL.md`): LLM-Grounding/Guardrails, lock-freie Dialoge, Web-Frontend (`engine/bridge.py`, `tools/web_bridge.py`, `tools/web_static/`), Theming, Clipboard, Headless-Tests.
 - `narratrix-code-audit` (`.agents/skills/narratrix-code-audit/SKILL.md`): Strukturierter 8-Schritte-Codebase-Audit.
 - `narratrix-object-audit` (`.agents/skills/narratrix-object-audit/SKILL.md`): Mini-Agent für Objekt-Konsistenz in Beschreibungen & fehlende Interaktionen.
 - `narratrix-map-audit` (`.agents/skills/narratrix-map-audit/SKILL.md`): Mini-Agent für Raumnetz-Symmetrie, 3D-Minimap-Kollisionen, `linked_exit` & `outdoor`.

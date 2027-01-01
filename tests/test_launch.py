@@ -36,7 +36,7 @@ class TestLaunchBootstrap(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             venv_dir = Path(tmp) / ".venv"
             reqs = Path(tmp) / "requirements.txt"
-            reqs.write_text("pygame==2.6.1\n", encoding="utf-8")
+            reqs.write_text("requests==2.32.5\n", encoding="utf-8")
 
             fake_python = launch.get_venv_python(venv_dir)
 
@@ -68,7 +68,7 @@ class TestLaunchBootstrap(unittest.TestCase):
                 self.assertEqual(mock_run.call_count, 1)
 
                 # Updating requirements triggers a sync install.
-                reqs.write_text("pygame==2.6.1\nrequests==2.32.5\n", encoding="utf-8")
+                reqs.write_text("requests==2.32.5\nspacy==3.8.11\n", encoding="utf-8")
                 launch.ensure_venv_ready(venv_dir=venv_dir, requirements_file=reqs)
                 self.assertEqual(mock_run.call_count, 2)
 

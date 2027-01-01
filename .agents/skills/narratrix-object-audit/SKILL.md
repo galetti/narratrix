@@ -33,4 +33,4 @@ Prüfe ein Zielkapitel (oder alle Kapitel eines Moduls) systematisch auf Objekt-
 
 5. **Validieren & Testen**
    - Führe `/home/thorsten/miniconda3/envs/narratrix/bin/python -m tools.validator --all` aus.
-   - Führe `SDL_VIDEODRIVER=dummy /home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests` aus und prüfe, dass alle Kapitel- und E2E-Tests bestehen.
+   - Führe `/home/thorsten/miniconda3/envs/narratrix/bin/python -m unittest discover tests` aus und prüfe, dass alle Kapitel- und E2E-Tests bestehen.

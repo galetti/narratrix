@@ -561,33 +561,6 @@ class LightingSystemTests(unittest.TestCase):
         self.assertEqual(snap_dark_img["room_img"], "cellar_dark_pic")
         game.rooms["cellar"].pop("dark_img", None)
 
-        # Headless GUI draw in classic and cinematic modes with dark room image overlay
-        import pygame
-        from main_gui import GameGUI
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy"}), patch(
-                "main_gui.PARSER_MODE", "RULE"
-            ):
-                pygame.init()
-                try:
-                    img_path = os.path.join(tmpdir, "cellar_pic.png")
-                    surf = pygame.Surface((64, 64))
-                    surf.fill((80, 120, 160))
-                    pygame.image.save(surf, img_path)
-                    game.config["asset_dir"] = tmpdir
-                    gui = GameGUI(show_start_menu=False)
-                    gui.game = game
-                    gui.assets.set_base_dir(tmpdir)
-                    self.assertIsNone(gui.menu_state)
-                    gui.draw()
-                    self.assertIsNotNone(gui._last_input_rect)
-                    gui.ui_mode_override = "cinematic"
-                    gui.draw()
-                    self.assertIsNotNone(gui._log_pane_rect)
-                finally:
-                    pygame.quit()
-
     def test_wave1_wave2_linked_exit_dark_retreat_and_transparency(self) -> None:
         cfg = _make_lighting_config()
         cfg["objects"]["cellar_door"] = {

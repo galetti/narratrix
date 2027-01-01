@@ -10,12 +10,6 @@ from typing import Any
 
 from engine.strings import Texts
 
-try:
-    import pygame
-    import pygame.scrap
-except ImportError:  # Allow headless imports without pygame installed.
-    pygame = None  # type: ignore[assignment]
-
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent.parent
@@ -66,7 +60,7 @@ def load_system_config(config_path: Path | None = None) -> dict[str, dict[str, A
 
 
 def copy_to_clipboard(text_dump: str) -> bool:
-    """Kopiert Text zuverlässig in die Zwischenablage (Windows clip.exe, macOS pbcopy, Linux Wayland/X11, Pygame)."""
+    """Kopiert Text zuverlässig in die Zwischenablage (Windows clip.exe, macOS pbcopy, Linux Wayland/X11)."""
     if not text_dump:
         return True
 
@@ -126,16 +120,6 @@ def copy_to_clipboard(text_dump: str) -> bool:
                     return True
             except (OSError, subprocess.SubprocessError):
                 continue
-
-    # 4. Pygame Scrap Fallback
-    if pygame is not None:
-        try:
-            if not pygame.scrap.get_init():
-                pygame.scrap.init()
-            pygame.scrap.put(pygame.SCRAP_TEXT, text_dump.encode("utf-8"))
-            return True
-        except pygame.error:
-            pass
 
     logger.warning(Texts.LOG_CLIPBOARD_WRITE_FAILED)
     return False
