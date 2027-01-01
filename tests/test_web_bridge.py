@@ -773,7 +773,7 @@ class WebBridgeTests(unittest.TestCase):
             for path, markers in (
                 ("/static/index.html", ("recoveryBar", "composerBar", "cancelBusyBtn")),
                 ("/static/app.js", ("inline-entity", "fillComposerSlot", "renderRecoveryHints", "cancelPendingRequest")),
-                ("/static/style.css", (".recovery-bar", ".composer-bar", ".inline-entity", ".btn-danger")),
+                ("/static/style.css", ("[hidden]", ".recovery-bar", ".composer-bar", ".inline-entity", ".btn-danger")),
             ):
                 with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
                     self.assertEqual(resp.status, 200)
