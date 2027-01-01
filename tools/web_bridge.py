@@ -207,6 +207,7 @@ class NarratrixWebServer(ThreadingHTTPServer):
         default_ui_mode: str | None = None,
         cors_origin: str | None = None,
         static_dir: Path | None = None,
+        allow_shutdown: bool | None = None,
     ) -> None:
         self.manager: SessionManager = manager
         self.default_target: str = default_target
@@ -216,6 +217,11 @@ class NarratrixWebServer(ThreadingHTTPServer):
         self.default_ui_mode: str | None = default_ui_mode
         self.cors_origin: str | None = cors_origin
         self.static_dir: Path = (static_dir or DEFAULT_STATIC_DIR).resolve()
+        self.allow_shutdown: bool = (
+            bool(allow_shutdown)
+            if allow_shutdown is not None
+            else (str(server_address[0]) in {"127.0.0.1", "localhost", "::1"})
+        )
         self.stop_event: threading.Event = threading.Event()
         super().__init__(server_address, NarratrixRequestHandler)
 
@@ -640,6 +646,17 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
         parts = [p for p in path.split("/") if p]
         body = self._read_json_body()
         if body is None:
+            return
+
+        if path == "/api/shutdown":
+            if not self.server.allow_shutdown:
+                self._send_error_json(
+                    HTTPStatus.FORBIDDEN,
+                    "Server-Shutdown ist nur im lokalen Modus erlaubt.",
+                )
+                return
+            self._send_json(HTTPStatus.OK, {"shutting_down": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
 
         if path == "/api/sessions":

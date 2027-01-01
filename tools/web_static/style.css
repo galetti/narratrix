@@ -1021,3 +1021,35 @@ select {
   text-decoration-color: var(--accent);
   outline: none;
 }
+
+.shutdown-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 7, 12, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 1rem;
+}
+
+.shutdown-card {
+  max-width: 440px;
+  width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1.4rem 1.6rem;
+  text-align: center;
+}
+
+.shutdown-card h2 {
+  margin: 0 0 0.5rem 0;
+  color: var(--accent);
+}
+
+.shutdown-card p {
+  margin: 0;
+  color: var(--text-dim);
+  line-height: 1.5;
+}

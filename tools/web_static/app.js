@@ -86,6 +86,7 @@
     readingModeBtn: document.getElementById("readingModeBtn"),
     fontDecBtn: document.getElementById("fontDecBtn"),
     fontIncBtn: document.getElementById("fontIncBtn"),
+    quitBtn: document.getElementById("quitBtn"),
     connStatus: document.getElementById("connStatus"),
     hudRoom: document.getElementById("hudRoom"),
     hudTime: document.getElementById("hudTime"),
@@ -136,6 +137,7 @@
     saveForm: document.getElementById("saveForm"),
     saveSlotInput: document.getElementById("saveSlotInput"),
     saveList: document.getElementById("saveList"),
+    shutdownOverlay: document.getElementById("shutdownOverlay"),
     toastRegion: document.getElementById("toastRegion"),
   };
 
@@ -1361,6 +1363,43 @@
 
   el.restartBtn.addEventListener("click", function () {
     sendWsOrHttp({ type: "restart" }, "/restart", {});
+  });
+
+  el.quitBtn.addEventListener("click", async function () {
+    if (!window.confirm("Narratrix wirklich beenden? Nicht gespeicherter Fortschritt geht verloren.")) {
+      return;
+    }
+    try {
+      await apiJson("/api/shutdown", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+    } catch (err) {
+      showToast("Beenden fehlgeschlagen: " + err.message);
+      return;
+    }
+    if (state.reconnectTimer) {
+      window.clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = null;
+    }
+    state.sessionId = null;
+    if (state.ws) {
+      try {
+        state.ws.close();
+      } catch (_err) {
+        // Ignore close errors during shutdown.
+      }
+      state.ws = null;
+    }
+    setBusy(false);
+    setConnectionStatus("offline", "Beendet");
+    el.shutdownOverlay.hidden = false;
+    try {
+      window.close();
+    } catch (_err) {
+      // Browser may block closing tabs not opened by script; overlay remains visible.
+    }
   });
 
   el.gameOverRestartBtn.addEventListener("click", function () {

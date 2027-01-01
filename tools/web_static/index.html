@@ -46,6 +46,9 @@
         <button type="button" id="fontDecBtn" class="btn btn-compact" title="Schrift verkleinern" aria-label="Schrift verkleinern">A-</button>
         <button type="button" id="fontIncBtn" class="btn btn-compact" title="Schrift vergrößern" aria-label="Schrift vergrößern">A+</button>
       </div>
+      <button type="button" id="quitBtn" class="btn btn-danger" title="Spiel und lokalen Server beenden">
+        Beenden
+      </button>
       <span id="connStatus" class="status-pill status-connecting" role="status" aria-live="polite">
         Verbinde …
       </span>
@@ -179,6 +182,13 @@
     <h3 class="modal-subtitle">Vorhandene Spielstände</h3>
     <ul id="saveList" class="save-list"></ul>
   </dialog>
+
+  <div id="shutdownOverlay" class="shutdown-overlay" role="alertdialog" aria-modal="true" hidden>
+    <div class="shutdown-card">
+      <h2>Narratrix beendet</h2>
+      <p>Der lokale Server wurde sauber gestoppt. Du kannst diesen Browser-Tab jetzt schließen.</p>
+    </div>
+  </div>
 
   <div id="toastRegion" class="toast" role="status" aria-live="polite" hidden></div>
 

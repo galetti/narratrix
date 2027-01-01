@@ -785,6 +785,40 @@ class WebBridgeTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=3)
 
+    def test_shutdown_endpoint_loopback_and_forbidden_guard(self) -> None:
+        import urllib.request
+
+        server, host_port, thread = self._start_test_server()
+        base = f"http://{host_port}"
+        try:
+            # Non-local / disabled shutdown returns 403.
+            server.allow_shutdown = False
+            st_forbidden, _ = self._http_json(f"{base}/api/shutdown", method="POST", body={})
+            self.assertEqual(st_forbidden, 403)
+
+            # Static UI exposes quit button and shutdown overlay.
+            for path, markers in (
+                ("/static/index.html", ("quitBtn", "shutdownOverlay")),
+                ("/static/app.js", ("quitBtn", "shutdownOverlay", "/api/shutdown")),
+            ):
+                with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = resp.read().decode("utf-8")
+                    for marker in markers:
+                        self.assertIn(marker, body, f"Missing {marker!r} in {path}")
+
+            # Loopback shutdown returns 200 and stops serve_forever thread cleanly.
+            server.allow_shutdown = True
+            st_ok, res = self._http_json(f"{base}/api/shutdown", method="POST", body={})
+            self.assertEqual(st_ok, 200)
+            self.assertTrue(res["shutting_down"])
+            thread.join(timeout=3)
+            self.assertFalse(thread.is_alive())
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main()
