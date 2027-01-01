@@ -18,6 +18,7 @@ import engine.theme as theme
 from engine.action_dispatcher import ActionDispatcher
 from engine.game_state import GameState
 from engine.handlers.system import SystemHandler
+from engine.llm_bridge import LLMBridge
 from engine.parser.rule_based import RuleBasedParser
 from engine.parser.spacy_parser import SpacyParser
 from engine.schema import GameSnapshot
@@ -246,6 +247,8 @@ class NarratrixSession:
         ui_mode: str | None = None,
         show_affordances: bool | None = None,
         show_quest_hud: bool | None = None,
+        llm_enabled: bool | None = None,
+        llm_model: str | None = None,
     ) -> dict[str, Any]:
         """Update session presentation preferences and broadcast the new snapshot."""
         with self._cmd_lock:
@@ -257,6 +260,16 @@ class NarratrixSession:
                 self.show_affordances = bool(show_affordances)
             if show_quest_hud is not None:
                 self.show_quest_hud = bool(show_quest_hud)
+            if llm_enabled is not None:
+                enabled_bool = bool(llm_enabled)
+                self.llm_enabled_override = enabled_bool
+                with self.game.lock:
+                    self.game.config["use_llm_dialogue"] = enabled_bool
+            if isinstance(llm_model, str) and llm_model.strip():
+                cleaned_model = llm_model.strip()
+                self.llm_model_override = cleaned_model
+                with self.game.lock:
+                    self.game.config["llm_model"] = cleaned_model
             self.last_activity = time.monotonic()
             self.version += 1
             payload = self.get_payload()
@@ -566,6 +579,7 @@ class NarratrixSession:
             },
             "capabilities": {
                 "llm_enabled": bool(self.game.config.get("use_llm_dialogue", False)),
+                "llm_model": str(self.game.config.get("llm_model") or ""),
                 "parser": type(self.parser).__name__,
                 "language": str(self.game.config.get("language", "de")),
             },
@@ -639,6 +653,23 @@ class SessionManager:
     def list_saves(self) -> list[dict[str, Any]]:
         """List available JSON savegames from disk."""
         return SystemHandler.list_saves()
+
+    def list_llm_models(self) -> dict[str, Any]:
+        """Query the configured LLM server for available models."""
+        sys_sec = self.sys_config.get("system", {})
+        llm_url = sys_sec.get("llm_url")
+        llm_api_key = sys_sec.get("llm_api_key")
+        default_model = str(sys_sec.get("llm_model") or "")
+        active, models = LLMBridge.list_available_models(
+            llm_url,
+            api_key=llm_api_key,
+            timeout=2.0,
+        )
+        return {
+            "active": active,
+            "models": models,
+            "default_model": default_model,
+        }
 
     def create_session(
         self,

@@ -70,6 +70,8 @@
     composerMenuOpen: false,
     composer: null,
     tabCycle: null,
+    llmModels: [],
+    llmServerActive: false,
   };
 
   const el = {
@@ -83,6 +85,8 @@
     notesBadge: document.getElementById("notesBadge"),
     layoutBtn: document.getElementById("layoutBtn"),
     affordancesBtn: document.getElementById("affordancesBtn"),
+    llmToggleBtn: document.getElementById("llmToggleBtn"),
+    llmModelSelect: document.getElementById("llmModelSelect"),
     readingModeBtn: document.getElementById("readingModeBtn"),
     fontDecBtn: document.getElementById("fontDecBtn"),
     fontIncBtn: document.getElementById("fontIncBtn"),
@@ -398,8 +402,33 @@
     el.hudExits.textContent = exits.length ? "Ausgänge: " + exits.join(", ") : "";
 
     const caps = payload.capabilities || {};
+    const llmOn = Boolean(caps.llm_enabled);
+    const llmModel = String(caps.llm_model || "");
+    el.llmToggleBtn.setAttribute("aria-pressed", String(llmOn));
+    el.llmToggleBtn.textContent = llmOn ? "LLM: An" : "LLM: Aus";
+
+    const showModelPicker = llmOn || state.llmModels.length > 0;
+    el.llmModelSelect.hidden = !showModelPicker;
+    if (showModelPicker) {
+      const options = state.llmModels.slice();
+      if (llmModel && !options.includes(llmModel)) {
+        options.unshift(llmModel);
+      }
+      el.llmModelSelect.replaceChildren();
+      options.forEach(function (m) {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        el.llmModelSelect.appendChild(opt);
+      });
+      if (llmModel) {
+        el.llmModelSelect.value = llmModel;
+      }
+    }
+
     el.parserMeta.textContent =
-      (caps.parser || "Parser") + (caps.llm_enabled ? " • LLM aktiv" : " • Lokal");
+      (caps.parser || "Parser") +
+      (llmOn ? " • LLM" + (llmModel ? " (" + llmModel + ")" : " aktiv") : " • Lokal");
     el.gameOverBanner.hidden = !snap.game_over;
   }
 
@@ -1334,6 +1363,19 @@
     }
   }
 
+  async function refreshLlmModels() {
+    try {
+      const data = await apiJson("/api/llm/models");
+      state.llmServerActive = Boolean(data.active);
+      state.llmModels = Array.isArray(data.models) ? data.models : [];
+      if (state.payload) {
+        renderHud(state.payload);
+      }
+    } catch (_err) {
+      state.llmServerActive = false;
+    }
+  }
+
   async function bootstrap() {
     loadReadingPrefs();
     try {
@@ -1351,6 +1393,7 @@
         el.moduleSelect.value = defMod;
       }
       await createSession(null);
+      refreshLlmModels();
     } catch (err) {
       setConnectionStatus("offline", "Offline");
       showToast("Server nicht erreichbar: " + err.message);
@@ -1420,6 +1463,36 @@
       "/settings",
       { show_affordances: next }
     );
+  });
+
+  el.llmToggleBtn.addEventListener("click", function () {
+    if (!state.payload) return;
+    const caps = state.payload.capabilities || {};
+    const next = !caps.llm_enabled;
+    const payloadObj = { llm_enabled: next };
+    if (next && el.llmModelSelect.value) {
+      payloadObj.llm_model = el.llmModelSelect.value;
+    }
+    sendWsOrHttp(
+      Object.assign({ type: "settings" }, payloadObj),
+      "/settings",
+      payloadObj
+    );
+    if (next) {
+      refreshLlmModels();
+    }
+    showToast(next ? "LLM-Modus aktiviert" : "LLM-Modus deaktiviert");
+  });
+
+  el.llmModelSelect.addEventListener("change", function () {
+    const chosen = el.llmModelSelect.value;
+    if (!chosen) return;
+    sendWsOrHttp(
+      { type: "settings", llm_model: chosen },
+      "/settings",
+      { llm_model: chosen }
+    );
+    showToast("LLM-Modell: " + chosen);
   });
 
   el.questToggleBtn.addEventListener("click", function () {

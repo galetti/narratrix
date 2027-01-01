@@ -851,6 +851,61 @@ class WebBridgeTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=3)
 
+    def test_llm_models_endpoint_and_live_session_toggle(self) -> None:
+        import urllib.request
+
+        server, host_port, thread = self._start_test_server()
+        base = f"http://{host_port}"
+        try:
+            with patch(
+                "engine.bridge.LLMBridge.list_available_models",
+                return_value=(True, ["gemma4:12b", "llama3.1:8b"]),
+            ):
+                st_models, models_res = self._http_json(f"{base}/api/llm/models", method="GET")
+            self.assertEqual(st_models, 200)
+            self.assertTrue(models_res["active"])
+            self.assertEqual(models_res["models"], ["gemma4:12b", "llama3.1:8b"])
+
+            st_create, created = self._http_json(
+                f"{base}/api/sessions",
+                method="POST",
+                body={"module": "maupiti", "llm_enabled": False},
+            )
+            self.assertEqual(st_create, 201)
+            sid = created["session_id"]
+            self.assertFalse(created["capabilities"]["llm_enabled"])
+
+            st_on, on_res = self._http_json(
+                f"{base}/api/sessions/{sid}/settings",
+                method="POST",
+                body={"llm_enabled": True, "llm_model": "llama3.1:8b"},
+            )
+            self.assertEqual(st_on, 200)
+            self.assertTrue(on_res["capabilities"]["llm_enabled"])
+            self.assertEqual(on_res["capabilities"]["llm_model"], "llama3.1:8b")
+
+            st_off, off_res = self._http_json(
+                f"{base}/api/sessions/{sid}/settings",
+                method="POST",
+                body={"llm_enabled": False},
+            )
+            self.assertEqual(st_off, 200)
+            self.assertFalse(off_res["capabilities"]["llm_enabled"])
+
+            for path, markers in (
+                ("/static/index.html", ("llmToggleBtn", "llmModelSelect")),
+                ("/static/app.js", ("llmToggleBtn", "llmModelSelect", "/api/llm/models")),
+            ):
+                with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = resp.read().decode("utf-8")
+                    for marker in markers:
+                        self.assertIn(marker, body, f"Missing {marker!r} in {path}")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main()

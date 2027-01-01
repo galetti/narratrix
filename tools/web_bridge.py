@@ -467,6 +467,17 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
                                 and action_msg["show_quest_hud"] is not None
                                 else None
                             ),
+                            llm_enabled=(
+                                bool(action_msg["llm_enabled"])
+                                if "llm_enabled" in action_msg
+                                and action_msg["llm_enabled"] is not None
+                                else None
+                            ),
+                            llm_model=(
+                                str(action_msg["llm_model"])
+                                if action_msg.get("llm_model") is not None
+                                else None
+                            ),
                         )
                     elif action_kind == "save":
                         slot = str(action_msg.get("slot") or "savegame")
@@ -615,6 +626,9 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/saves":
             self._send_json(HTTPStatus.OK, {"saves": self.server.manager.list_saves()})
             return
+        if path == "/api/llm/models":
+            self._send_json(HTTPStatus.OK, self.server.manager.list_llm_models())
+            return
         if path == "/api/sessions":
             self._send_json(
                 HTTPStatus.OK, {"sessions": self.server.manager.list_sessions()}
@@ -748,6 +762,17 @@ class NarratrixRequestHandler(BaseHTTPRequestHandler):
                             bool(body["show_quest_hud"])
                             if "show_quest_hud" in body
                             and body["show_quest_hud"] is not None
+                            else None
+                        ),
+                        llm_enabled=(
+                            bool(body["llm_enabled"])
+                            if "llm_enabled" in body
+                            and body["llm_enabled"] is not None
+                            else None
+                        ),
+                        llm_model=(
+                            str(body["llm_model"])
+                            if body.get("llm_model") is not None
                             else None
                         ),
                     ),
