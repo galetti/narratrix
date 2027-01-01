@@ -567,6 +567,46 @@ class Texts:
     AFFORDANCE_LABEL_CANCEL: str = "Abbrechen"
     AFFORDANCE_PREFIX_OPEN: str = "Öffne {name}"
     AFFORDANCE_PREFIX_PEEK: str = "Spähe: {name}"
+    AUTOCOMPLETE_DIR_MAP: dict[str, str] = {
+        "north": "norden",
+        "south": "süden",
+        "east": "osten",
+        "west": "westen",
+        "northeast": "nordosten",
+        "northwest": "nordwesten",
+        "southeast": "südosten",
+        "southwest": "südwesten",
+        "up": "oben",
+        "down": "unten",
+        "out": "raus",
+    }
+    AUTOCOMPLETE_CORE_VERBS: tuple[str, ...] = (
+        "schaue",
+        "gehe",
+        "nimm",
+        "lege",
+        "öffne",
+        "schließe",
+        "benutze",
+        "rede mit",
+        "zeige",
+        "gib",
+        "lies",
+        "lausche",
+        "warte",
+        "klettere",
+        "verstecke",
+        "spiele",
+        "wiege",
+        "zerstöre",
+        "inventar",
+        "notizen",
+        "journal",
+        "map",
+        "hilfe",
+        "save",
+        "load",
+    )
 
     # --- Runtime Diagnostics, Save/Load & Effect Errors ---
     ERR_NPC_STATE_MISSING: str = "NPC '{npc_id}': Zustand '{state}' fehlt."

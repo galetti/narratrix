@@ -651,6 +651,59 @@ class WebBridgeTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=3)
 
+    def test_phase1_notebook_autocomplete_and_static_hooks(self) -> None:
+        import urllib.request
+
+        server, host_port, thread = self._start_test_server()
+        base = f"http://{host_port}"
+        try:
+            st_create, payload = self._http_json(
+                f"{base}/api/sessions",
+                method="POST",
+                body={"module": "maupiti"},
+            )
+            self.assertEqual(st_create, 201)
+            sid = payload["session_id"]
+            sess = server.manager.get_session(sid)
+            assert sess is not None
+
+            # Notebook includes active quests and only learned knowledge_notes.
+            nb = payload["notebook"]
+            self.assertIn("notes", nb)
+            self.assertIn("quests", nb)
+            sess.game.config["knowledge_notes"] = {
+                "learned_clue_test": "Geheime Notiz gelernt.",
+                "hidden_clue_test": "Unbekanntes Geheimnis.",
+            }
+            sess.game.knowledge.add("learned_clue_test")
+            nb_after = sess.get_payload()["notebook"]
+            note_texts = [n["text"] for n in nb_after["notes"]]
+            self.assertIn("Geheime Notiz gelernt.", note_texts)
+            self.assertNotIn("Unbekanntes Geheimnis.", note_texts)
+
+            # Autocomplete exposes German verbs and visible entities only.
+            ac = payload["autocomplete"]
+            self.assertIn("schaue", ac["verbs"])
+            self.assertIn("rede mit", ac["verbs"])
+            self.assertIsInstance(ac["entities"], list)
+            self.assertGreater(len(ac["entities"]), 0)
+
+            # Static assets serve Phase 1 hooks cleanly.
+            for path, markers in (
+                ("/static/index.html", ("notesDrawer", "inputModePill", "notesBtn")),
+                ("/static/app.js", ("minimap-node-adjacent", "log-turn", "applyTabAutocomplete", "renderNotebook")),
+                ("/static/style.css", (".input-mode-pill", ".minimap-node-adjacent", ".log-turn", ".quest-status-active")),
+            ):
+                with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = resp.read().decode("utf-8")
+                    for marker in markers:
+                        self.assertIn(marker, body, f"Missing {marker!r} in {path}")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main()

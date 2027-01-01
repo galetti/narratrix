@@ -30,6 +30,9 @@
       <button type="button" id="inventoryBtn" class="btn" aria-expanded="false" aria-controls="inventoryDrawer">
         Inventar <span id="invBadge" class="badge">0</span>
       </button>
+      <button type="button" id="notesBtn" class="btn" aria-expanded="false" aria-controls="notesDrawer">
+        Notizen <span id="notesBadge" class="badge">0</span>
+      </button>
       <button type="button" id="layoutBtn" class="btn" title="Zwischen Classic und Cinematic umschalten">
         Layout: Classic
       </button>
@@ -110,13 +113,14 @@
       <div id="affordancesBar" class="affordances-bar" role="region" aria-label="Klickbare Aktionen" hidden></div>
 
       <form id="commandForm" class="command-form" autocomplete="off">
+        <span id="inputModePill" class="input-mode-pill" hidden></span>
         <span class="prompt-glyph" aria-hidden="true">&gt;</span>
         <label class="sr-only" for="commandInput">Befehl eingeben</label>
         <input
           id="commandInput"
           type="text"
           maxlength="1000"
-          placeholder="Befehl eingeben … (Taste / für Fokus, Pfeiltasten für Verlauf)"
+          placeholder="Befehl eingeben … (Tab: Vervollständigen, / für Fokus, ↑↓ Verlauf)"
           autofocus
         >
         <span id="busyBadge" class="busy-badge" hidden>Verarbeite …</span>
@@ -138,6 +142,23 @@
       </table>
       <p id="inventoryEmpty" class="empty-msg" hidden>Du trägst derzeit nichts bei dir.</p>
     </div>
+  </aside>
+
+  <aside id="notesDrawer" class="drawer" aria-label="Notizbuch und Aufgaben" hidden>
+    <div class="drawer-header">
+      <h2 id="notesTitle">Notizen &amp; Aufgaben</h2>
+      <button type="button" id="closeNotesBtn" class="btn btn-compact" aria-label="Notizen schließen">✕</button>
+    </div>
+    <section class="notes-section" aria-label="Aufgaben">
+      <h3 class="notes-subtitle">Aufgaben</h3>
+      <ul id="notesQuestsList" class="notes-list"></ul>
+      <p id="notesQuestsEmpty" class="empty-msg" hidden>Keine offenen oder abgeschlossenen Aufgaben.</p>
+    </section>
+    <section class="notes-section" aria-label="Spuren und Hinweise">
+      <h3 class="notes-subtitle">Spuren &amp; Hinweise</h3>
+      <ul id="notesLeadsList" class="notes-list"></ul>
+      <p id="notesLeadsEmpty" class="empty-msg" hidden>Noch keine Spuren gesammelt.</p>
+    </section>
   </aside>
 
   <dialog id="saveModal" class="modal" aria-labelledby="saveModalTitle">

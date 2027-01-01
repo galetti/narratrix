@@ -781,3 +781,129 @@ select {
   font-size: 0.84rem;
   z-index: 900;
 }
+
+/* --- Web UX Phase 1 --- */
+.input-mode-pill {
+  flex: 0 0 auto;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.input-mode-pill[data-mode="dialogue"] {
+  border-color: var(--dialogue-border);
+  color: var(--dialogue-border);
+}
+
+.input-mode-pill[data-mode="disambiguation"] {
+  border-color: var(--loading);
+  color: var(--loading);
+}
+
+.input-mode-pill[data-mode="hidden"] {
+  border-color: var(--info);
+  color: var(--info);
+}
+
+.minimap-node-adjacent {
+  cursor: pointer;
+}
+
+.minimap-node-adjacent:hover rect,
+.minimap-node-adjacent:focus rect {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+}
+
+.minimap-node-adjacent:focus {
+  outline: none;
+}
+
+.log-turn {
+  padding: 0.35rem 0;
+}
+
+.log-turn + .log-turn {
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  margin-top: 0.3rem;
+  padding-top: 0.55rem;
+}
+
+.log-entry-character {
+  border-left: 3px solid var(--dialogue-border);
+  padding: 0.25rem 0.65rem;
+  margin: 0.28rem 0;
+  background: rgba(0, 160, 255, 0.06);
+  border-radius: 0 4px 4px 0;
+}
+
+.log-entry-location {
+  font-weight: 700;
+  color: var(--accent);
+  margin-top: 0.35rem;
+}
+
+.chip-overflow {
+  border-style: dashed;
+  color: var(--text-dim);
+}
+
+.notes-section {
+  margin-top: 0.9rem;
+}
+
+.notes-subtitle {
+  margin: 0 0 0.45rem 0;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+.notes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.quest-item,
+.lead-item {
+  padding: 0.45rem 0.6rem;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.85rem;
+}
+
+.quest-status-active {
+  border-left: 3px solid var(--accent);
+}
+
+.quest-status-done {
+  border-left: 3px solid var(--text-dim);
+  color: var(--text-dim);
+}
+
+.quest-status-failed {
+  border-left: 3px solid var(--alert);
+  color: var(--alert);
+}
+
+.quest-title {
+  font-weight: 600;
+}
+
+.quest-desc {
+  margin-top: 0.2rem;
+  color: var(--text-dim);
+  font-size: 0.81rem;
+}

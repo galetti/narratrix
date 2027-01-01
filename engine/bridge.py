@@ -357,6 +357,79 @@ class NarratrixSession:
             return None
         return f"/api/sessions/{quote(self.session_id, safe='')}/assets/{quote(img_id, safe='')}"
 
+    def _build_notebook_payload(self) -> dict[str, Any]:
+        with self.game.lock:
+            notes_map = self.game.config.get("knowledge_notes", {})
+            notes: list[dict[str, str]] = []
+            if isinstance(notes_map, dict):
+                for fact_id, text in notes_map.items():
+                    if (
+                        fact_id in self.game.knowledge
+                        and isinstance(text, str)
+                        and text.strip()
+                    ):
+                        notes.append(
+                            {
+                                "id": str(fact_id),
+                                "text": self.game.render_text(text.strip()),
+                            }
+                        )
+            quests = {
+                "active": copy.deepcopy(self.game.quests.get_active_quests()),
+                "completed": list(self.game.quests.get_completed_quests()),
+                "failed": list(self.game.quests.get_failed_quests()),
+            }
+        return {"notes": notes, "quests": quests}
+
+    def _build_autocomplete_payload(
+        self, snap_dict: dict[str, Any]
+    ) -> dict[str, list[str]]:
+        verbs_set: set[str] = set(Texts.AUTOCOMPLETE_CORE_VERBS)
+        vocab = self.game.config.get("vocabulary", {})
+        if isinstance(vocab, dict):
+            verb_map = vocab.get("verbs", {})
+            if isinstance(verb_map, dict):
+                for synonyms in verb_map.values():
+                    if isinstance(synonyms, list):
+                        for syn in synonyms:
+                            if isinstance(syn, str) and syn.strip():
+                                verbs_set.add(syn.strip().lower())
+
+        entities: list[str] = []
+        seen: set[str] = set()
+
+        def _add_entity(raw: Any) -> None:
+            if not isinstance(raw, str):
+                return
+            cleaned = raw.strip()
+            if not cleaned:
+                return
+            key = cleaned.lower()
+            if key not in seen:
+                seen.add(key)
+                entities.append(cleaned)
+
+        for exit_dir in snap_dict.get("exits", []) or []:
+            if isinstance(exit_dir, str):
+                _add_entity(Texts.AUTOCOMPLETE_DIR_MAP.get(exit_dir.strip().lower(), exit_dir))
+        for npc_name in snap_dict.get("present_npcs", []) or []:
+            _add_entity(npc_name)
+        inv_table = snap_dict.get("inventory_table")
+        if isinstance(inv_table, dict):
+            for row in inv_table.get("rows", []) or []:
+                if isinstance(row, dict):
+                    _add_entity(row.get("raw_name") or row.get("name"))
+        aff = snap_dict.get("affordances")
+        if isinstance(aff, dict):
+            for chip in aff.get("chips", []) or []:
+                if (
+                    isinstance(chip, dict)
+                    and chip.get("kind") in {"object", "npc", "portal"}
+                ):
+                    _add_entity(chip.get("insert_text"))
+
+        return {"verbs": sorted(verbs_set), "entities": entities}
+
     def get_payload(self, *, since_log_index: int | None = None) -> dict[str, Any]:
         """Build a complete JSON-serializable state payload for HTTP/WebSocket clients."""
         snap: GameSnapshot = self.game.get_snapshot()
@@ -416,6 +489,8 @@ class NarratrixSession:
             },
             "log_total": log_total,
             "log_offset": log_offset,
+            "notebook": self._build_notebook_payload(),
+            "autocomplete": self._build_autocomplete_payload(snap_dict),
         }
 
     def subscribe(self, listener_id: str, callback: ListenerCallback) -> None:
