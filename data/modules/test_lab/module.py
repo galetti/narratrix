@@ -10,7 +10,7 @@ MODULE_CONFIG: dict[str, Any] = {
     "chapters": [
         "data.modules.test_lab.chapters.sandbox.config",
     ],
-    "theme": "lab",
+    "theme": "cyan",
     "common_module": None,
     "asset_dir": "data/modules/test_lab/assets/images",
     "ui_mode": "classic",

@@ -15,7 +15,7 @@ CHAPTER_CONFIG: GameConfigData = {
         "start_room": "room_outer_docking",
         "version": "2.0",
     },
-    "theme": "deep_zero",
+    "theme": "amber",
     "common_module": "data.modules.deep_zero.common.config",
     "asset_dir": "data/modules/deep_zero/assets/images",
     "rooms": ROOMS,

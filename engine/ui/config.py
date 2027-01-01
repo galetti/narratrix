@@ -24,7 +24,7 @@ PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent.parent
 def load_system_config(config_path: Path | None = None) -> dict[str, dict[str, Any]]:
     default_conf: dict[str, dict[str, Any]] = {
         "game": {
-            "default_module": "deep_zero",
+            "default_module": "",
             "title": "Narratrix",
             "language": "de",
         },

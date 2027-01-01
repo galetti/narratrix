@@ -233,10 +233,12 @@ class MechanicsHandler:
             first_words, second_words = args[:index], args[index + 1 :]
             was_dark = game.is_room_dark(game.location)
             result = game.perform_combine(
-                " ".join(first_words), " ".join(second_words), verb="use"
+                " ".join(first_words),
+                " ".join(second_words),
+                verb="use",
+                log_success_before_effects=True,
             )
             if result.success:
-                game.log("success", result.message)
                 game.tick(2)
                 if was_dark and not game.is_room_dark(game.location):
                     from engine.handlers.exploration import ExplorationHandler
@@ -729,10 +731,12 @@ class MechanicsHandler:
                     )
 
                 result = game.perform_combine(
-                    " ".join(target_words), " ".join(tool_words), verb="break"
+                    " ".join(target_words),
+                    " ".join(tool_words),
+                    verb="break",
+                    log_success_before_effects=True,
                 )
                 if result.success:
-                    game.log("success", result.message)
                     game.ai.notify_noise(game.location, float(target.get("break_noise", 0.9)))
                     game.tick(1)
                     MechanicsHandler._handle_light_transition(game, was_dark, was_lit)

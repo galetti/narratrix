@@ -94,6 +94,17 @@ class StoryLoader:
         return StoryLoader.discover_modules(modules_dir).get(module_id)
 
     @staticmethod
+    def get_default_module_id(
+        preferred: str | None = None, modules_dir: Path | None = None
+    ) -> str:
+        modules = StoryLoader.discover_modules(modules_dir)
+        if isinstance(preferred, str) and preferred.strip():
+            pref = preferred.strip()
+            if not modules or pref in modules:
+                return pref
+        return next(iter(modules), "")
+
+    @staticmethod
     def resolve_start_chapter(
         module_or_chapter: str, modules_dir: Path | None = None
     ) -> str:

@@ -764,6 +764,7 @@ class ExplorationHandler:
                 return
 
         audible_count = 0
+        heard_sound_keys: set[tuple[Any, Any, Any]] = set()
         for event in game.events.get_active_sound_sources():
             origin = event["origin_id"]
             vol, direction = game.acoustics.get_audibility_info(
@@ -772,6 +773,7 @@ class ExplorationHandler:
             heard_volume = min(1.0, vol * float(event.get("volume", 1.0)))
             if heard_volume > 0.05:
                 audible_count += 1
+                heard_sound_keys.add((event.get("id"), origin, event.get("sound_msg")))
                 prefix = (
                     Texts.LISTEN_PREFIX_QUIET
                     if heard_volume < 0.3
@@ -794,11 +796,15 @@ class ExplorationHandler:
 
         if audible_count == 0:
             custom_silence = game.config.get("settings", {}).get("ambient_silence_text")
-            if isinstance(custom_silence, str) and custom_silence:
-                silence_msg = custom_silence
-            elif str(game.config.get("settings", {}).get("genre", "")).startswith("1950s"):
-                silence_msg = Texts.LISTEN_QUIET_DEFAULT
-            else:
-                silence_msg = Texts.LISTEN_QUIET_STATION
+            silence_msg = (
+                custom_silence
+                if isinstance(custom_silence, str) and custom_silence
+                else Texts.LISTEN_QUIET_DEFAULT
+            )
             game.log("info", silence_msg)
-        game.tick(1)
+        prev_suppressed = game.events._suppressed_sound_keys
+        game.events._suppressed_sound_keys = prev_suppressed | heard_sound_keys
+        try:
+            game.tick(1)
+        finally:
+            game.events._suppressed_sound_keys = prev_suppressed

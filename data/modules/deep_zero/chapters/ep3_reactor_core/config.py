@@ -15,7 +15,7 @@ CHAPTER_CONFIG: GameConfigData = {
         "start_room": "reactor_bridge",
         "version": "2.0",
     },
-    "theme": "reactor",
+    "theme": "crimson",
     "common_module": "data.modules.deep_zero.common.config",
     "asset_dir": "data/modules/deep_zero/assets/images",
     "rooms": ROOMS,

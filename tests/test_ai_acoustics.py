@@ -1000,6 +1000,20 @@ class NPCOrderSystemTests(unittest.TestCase):
         game.tick(2)
         self.assertEqual(patrol["location"], "east_bay")
 
+    def test_listen_does_not_duplicate_active_sound_event_lines(self) -> None:
+        cfg = StoryLoader.load_chapter(EP0, raise_on_error=True)
+        assert cfg is not None
+        game = GameState(cfg, silent=False)
+        game.logs.clear()
+        RuleBasedParser(game).parse("lausche")
+        matching = [
+            entry["text"]
+            for entry in game.get_logs()
+            if "Aus Norden hörst du:" in entry["text"]
+            and "Pulsieren hinter dem Tresor-Schott" in entry["text"]
+        ]
+        self.assertEqual(len(matching), 1)
+
     def test_quest_gated_obedience_and_auto_stop_on_completion(self) -> None:
         game = GameState(self._build_order_test_config(), silent=False)
         parser = RuleBasedParser(game)

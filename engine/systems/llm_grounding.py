@@ -374,7 +374,7 @@ def build_world_context(
     if portal_views:
         lines.append(f"Visible through openings: {_join(portal_views)}")
     if show_stability:
-        lines.append(f"Station stability: {int(game.stability)}% (stress level: {stress})")
+        lines.append(f"System stability: {int(game.stability)}% (stress level: {stress})")
     elif game.stability < 100:
         lines.append(f"Player condition: {int(game.stability)}%")
     if local_npcs:

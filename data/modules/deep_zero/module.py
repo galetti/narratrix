@@ -13,8 +13,14 @@ MODULE_CONFIG: dict[str, Any] = {
         "data.modules.deep_zero.chapters.ep2_habitat_sector.config",
         "data.modules.deep_zero.chapters.ep3_reactor_core.config",
     ],
-    "theme": "deep_zero",
+    "theme": "amber",
     "common_module": "data.modules.deep_zero.common.config",
     "asset_dir": "data/modules/deep_zero/assets/images",
     "minimap": {"enabled": True, "position": "left_of_graphic"},
+    "settings": {
+        "ambient_silence_text": (
+            "Du lauschst angestrengt in die Stille. Abgesehen vom leisen Surren der "
+            "Stationslüftung ist nichts zu hören."
+        ),
+    },
 }

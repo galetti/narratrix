@@ -784,6 +784,17 @@ def _compile_effect_shorthand(
             raise _err(source_name, line_no, f"Ungültiger Stabilitätswert '{args[0]}'.") from exc
         return {"type": "damage_stability", "value": dmg}
 
+    if verb == "advance_time":
+        if len(args) != 1:
+            raise _err(source_name, line_no, "Effekt '> advance_time' erwartet Minuten als ganze Zahl.")
+        try:
+            minutes = int(args[0])
+        except ValueError as exc:
+            raise _err(source_name, line_no, f"Ungültige Minutenanzahl '{args[0]}'.") from exc
+        if minutes <= 0:
+            raise _err(source_name, line_no, f"Effekt '> advance_time' erwartet > 0 Minuten, erhalten: {minutes}.")
+        return {"type": "advance_time", "value": minutes}
+
     if verb == "load_chapter":
         if len(args) != 1:
             raise _err(source_name, line_no, "Effekt '> load_chapter' erwartet '<chapter_target>'.")

@@ -222,7 +222,9 @@ class ActionDispatcher:
         if original_verb == 'use':
             was_dark = game.is_room_dark(game.location)
             try:
-                result = game.perform_combine(item1_name, item2_name)
+                result = game.perform_combine(
+                    item1_name, item2_name, log_success_before_effects=True
+                )
             except AmbiguityError as err:
                 game.pending_interaction = None
                 second_tokens = [verb, *args] if args else [verb]
@@ -233,7 +235,6 @@ class ActionDispatcher:
             if not result.success:
                 game.log('error', result.message)
             else:
-                game.log('success', result.message)
                 game.tick(2)
                 if was_dark and not game.is_room_dark(game.location):
                     ExplorationHandler.look(game, [])

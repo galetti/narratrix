@@ -15,7 +15,7 @@ CHAPTER_CONFIG: GameConfigData = {
         "start_room": "quarters_airlock",
         "version": "2.0",
     },
-    "theme": "habitat",
+    "theme": "emerald",
     "common_module": "data.modules.deep_zero.common.config",
     "asset_dir": "data/modules/deep_zero/assets/images",
     "rooms": ROOMS,

@@ -319,6 +319,13 @@ class EffectProcessor:
                 self.game.log("alarm", template.format(amount=amount))
             return
 
+        if effect_type == "advance_time":
+            raw_val = effect.get("value", effect.get("minutes"))
+            if not isinstance(raw_val, int) or isinstance(raw_val, bool) or raw_val <= 0:
+                raise EffectProcessingError(Texts.ERR_EFFECT_ADVANCE_TIME_VALUE)
+            self.game.time += raw_val
+            return
+
         if effect_type == "set_gravity":
             raw_value = effect.get("value")
             if (

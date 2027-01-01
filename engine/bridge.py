@@ -473,8 +473,8 @@ class SessionManager:
                     "ui_mode": str(cfg.get("ui_mode") or "classic"),
                 }
             )
-        default_module = str(
-            self.sys_config.get("game", {}).get("default_module") or "deep_zero"
+        default_module = StoryLoader.get_default_module_id(
+            self.sys_config.get("game", {}).get("default_module")
         )
         return {"default_module": default_module, "modules": items}
 
@@ -496,8 +496,9 @@ class SessionManager:
         """Create and register a new session, evicting the oldest idle session if full."""
         chosen_target = target or str(
             self.sys_config.get("game", {}).get("start_chapter")
-            or self.sys_config.get("game", {}).get("default_module")
-            or "deep_zero"
+            or StoryLoader.get_default_module_id(
+                self.sys_config.get("game", {}).get("default_module")
+            )
         )
         session_id = uuid.uuid4().hex[:12]
         evicted_sessions: list[NarratrixSession] = []

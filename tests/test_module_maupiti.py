@@ -1338,6 +1338,7 @@ class MaupitiModuleTests(unittest.TestCase):
 
         prompt, _ = build_prompts(g, bob, player_text="Bonjour!")
         self.assertNotIn("science-fiction", prompt.lower())
+        self.assertNotIn("System stability", prompt)
         self.assertNotIn("Station stability", prompt)
         self.assertIn("Current time:", prompt)
         self.assertIn("Weather:", prompt)

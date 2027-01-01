@@ -151,7 +151,7 @@ class GameGUI:
             start_chapter
             or module_id
             or SYS_CONFIG["game"].get("start_chapter")
-            or SYS_CONFIG["game"].get("default_module", "deep_zero")
+            or StoryLoader.get_default_module_id(SYS_CONFIG["game"].get("default_module"))
         )
         self.initial_chapter: str = StoryLoader.resolve_start_chapter(str(configured_target))
         self.current_chapter: str = self.initial_chapter

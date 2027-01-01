@@ -1695,10 +1695,20 @@ class GameState:
             return True
 
     def perform_combine(
-        self, item1_name: str, item2_name: str, verb: str = "use"
+        self,
+        item1_name: str,
+        item2_name: str,
+        verb: str = "use",
+        *,
+        log_success_before_effects: bool = False,
     ) -> CraftResult:
         with self.lock:
-            return self.crafting.perform_combine(item1_name, item2_name, verb)
+            return self.crafting.perform_combine(
+                item1_name,
+                item2_name,
+                verb,
+                log_success_before_effects=log_success_before_effects,
+            )
 
     def find_path(self, start: str, target: str) -> list[str] | None:
         with self.lock:

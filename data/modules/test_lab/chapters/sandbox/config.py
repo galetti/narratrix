@@ -17,7 +17,7 @@ CHAPTER_CONFIG: GameConfigData = {
         "version": "3.0",
         "clock_start_minutes": 600,
     },
-    "theme": "lab",
+    "theme": "cyan",
     "common_module": None,
     "asset_dir": "data/modules/test_lab/assets/images",
     "rooms": ROOMS,

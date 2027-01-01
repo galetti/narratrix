@@ -510,16 +510,16 @@ class GUIAndMinimapTests(unittest.TestCase):
 
     def test_theme_presets_and_customization(self) -> None:
         self.addCleanup(theme.set_active_theme, "default")
-        # 1. Preset "lab"
-        lab_theme = theme.set_active_theme("lab")
-        self.assertEqual(lab_theme["name"], "lab")
+        # 1. Preset "cyan"
+        cyan_theme = theme.set_active_theme("cyan")
+        self.assertEqual(cyan_theme["name"], "cyan")
         self.assertEqual(theme.COLOR_ACCENT, (0, 215, 255))
 
-        # 2. Preset "reactor" mit Farb-Override
+        # 2. Preset "crimson" mit Farb-Override
         custom = theme.set_active_theme(
-            {"preset": "reactor", "color_accent": [255, 140, 20]}
+            {"preset": "crimson", "color_accent": [255, 140, 20]}
         )
-        self.assertEqual(custom["name"], "reactor")
+        self.assertEqual(custom["name"], "crimson")
         self.assertEqual(theme.COLOR_ACCENT, (255, 140, 20))
 
         # 3. Hex-Farben Unterstützung
@@ -787,9 +787,9 @@ class GUIAndMinimapTests(unittest.TestCase):
     def test_theme_dataclass_snapshot_is_immutable(self) -> None:
         from dataclasses import FrozenInstanceError
 
-        theme.set_active_theme("reactor")
+        theme.set_active_theme("crimson")
         snap = theme.get_active_theme()
-        self.assertEqual(snap.name, "reactor")
+        self.assertEqual(snap.name, "crimson")
         self.assertEqual(snap.color_bg, theme.COLOR_BG)
         with self.assertRaises(FrozenInstanceError):
             snap.name = "mutated"  # type: ignore[misc]

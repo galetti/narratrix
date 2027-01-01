@@ -599,6 +599,9 @@ class DeepZeroModuleTests(unittest.TestCase):
         parser.parse("rede mit sato")
         self.assertTrue(game.dialogue_active)
         DialogueHandler.step(game, "1")
+        sato = next(npc for npc in game.npcs if npc["id"] == "sato")
+        visible_after_briefing, _ = game.dialogue_system.get_visible_topics(sato)
+        self.assertNotIn("welcome", [topic for topic, _ in visible_after_briefing])
         DialogueHandler.step(game, "tschüss")
         self.assertIn("ep0_met_sato", game.knowledge)
         self.assertEqual(game.objects["station_datapad"]["location"], "inventory")
@@ -626,10 +629,16 @@ class DeepZeroModuleTests(unittest.TestCase):
         parser.parse("s")
         self.assertIn("ep0_cantina_evening", game.knowledge)
         parser.parse("s")
+        time_before_sleep = game.time
+        logs_before_sleep = len(game.get_logs())
         parser.parse("benutze datapad mit schlafkoje")
         self.assertIn("ep0_day2_started", game.knowledge)
+        self.assertGreaterEqual(game.time, time_before_sleep + 480)
+        sleep_logs = [entry["text"] for entry in game.get_logs()[logs_before_sleep:]]
+        sleep_action_idx = next(i for i, txt in enumerate(sleep_logs) if "meldest deine erste Schicht" in txt)
+        day2_banner_idx = next(i for i, txt in enumerate(sleep_logs) if "TAG 2 AUF DEEP ZERO" in txt)
+        self.assertLess(sleep_action_idx, day2_banner_idx)
 
-        sato = next(npc for npc in game.npcs if npc["id"] == "sato")
         rusty = next(npc for npc in game.npcs if npc["id"] == "rusty")
         self.assertEqual(sato["location"], "core_gallery")
         self.assertEqual(rusty["location"], "outer_bulkhead")
@@ -639,8 +648,13 @@ class DeepZeroModuleTests(unittest.TestCase):
         self.assertTrue(any("klapperig" in entry["text"] for entry in game.get_logs()))
         parser.parse("n")
         parser.parse("n")
+        logs_before_console = len(game.get_logs())
         parser.parse("benutze datapad mit messkonsole")
         self.assertIn("ep0_core_checked", game.knowledge)
+        console_logs = [entry["text"] for entry in game.get_logs()[logs_before_console:]]
+        couple_idx = next(i for i, txt in enumerate(console_logs) if "koppelst dein Stations-Datapad" in txt)
+        reaction_idx = next(i for i, txt in enumerate(console_logs) if "Kern-Telemetrie ist sauber" in txt)
+        self.assertLess(couple_idx, reaction_idx)
 
         # Verdächtiges Geräusch über Akustik-System bis zum Wartungsschott verfolgen
         parser.parse("s")

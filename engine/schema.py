@@ -821,6 +821,7 @@ SUPPORTED_EFFECTS: set[str] = {
     "clock_start",
     "clock_stop",
     "damage_stability",
+    "advance_time",
     "set_gravity",
     "game_over",
     "trigger_event",
@@ -1454,6 +1455,12 @@ def _validate_effect(
         _require(
             isinstance(val, (int, float)) and not isinstance(val, bool),
             f"{context}: Effekt 'damage_stability' benötigt einen numerischen Wert 'value'.",
+        )
+    elif effect_type == "advance_time":
+        val = effect.get("value", effect.get("minutes"))
+        _require(
+            isinstance(val, int) and not isinstance(val, bool) and val > 0,
+            f"{context}: Effekt 'advance_time' benötigt eine positive ganze Zahl 'value'.",
         )
     elif effect_type == "set_gravity":
         value = effect.get("value")

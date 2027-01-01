@@ -70,9 +70,9 @@ DEFAULT_THEME: dict[str, Any] = {
 
 THEME_PRESETS: dict[str, dict[str, Any]] = {
     "default": copy.deepcopy(DEFAULT_THEME),
-    "lab": {
+    "cyan": {
         **DEFAULT_THEME,
-        "name": "lab",
+        "name": "cyan",
         "color_bg": (14, 18, 26),
         "color_panel": (20, 26, 38),
         "color_ui_border": (50, 75, 110),
@@ -83,9 +83,9 @@ THEME_PRESETS: dict[str, dict[str, Any]] = {
         "color_dialogue_border": (0, 190, 255),
         "color_selection": (30, 80, 140),
     },
-    "deep_zero": {
+    "amber": {
         **DEFAULT_THEME,
-        "name": "deep_zero",
+        "name": "amber",
         "color_bg": (10, 14, 20),
         "color_panel": (18, 22, 30),
         "color_ui_border": (50, 65, 85),
@@ -96,9 +96,9 @@ THEME_PRESETS: dict[str, dict[str, Any]] = {
         "color_dialogue_border": (255, 180, 50),
         "color_selection": (75, 55, 30),
     },
-    "habitat": {
+    "emerald": {
         **DEFAULT_THEME,
-        "name": "habitat",
+        "name": "emerald",
         "color_bg": (12, 18, 15),
         "color_panel": (18, 26, 22),
         "color_ui_border": (45, 75, 60),
@@ -109,9 +109,9 @@ THEME_PRESETS: dict[str, dict[str, Any]] = {
         "color_dialogue_border": (60, 220, 180),
         "color_selection": (30, 75, 55),
     },
-    "reactor": {
+    "crimson": {
         **DEFAULT_THEME,
-        "name": "reactor",
+        "name": "crimson",
         "color_bg": (18, 12, 12),
         "color_panel": (28, 18, 18),
         "color_ui_border": (75, 45, 45),

@@ -96,7 +96,7 @@ CHAPTER_CONFIG: dict[str, Any] = {
     },
     # Optional: "knowledge_notes": {"fact_id": "Human-readable clue shown by `notizen`."} (merged module -> common -> chapter)
     # Optional per-chapter overrides:
-    # "theme": "habitat",
+    # "theme": "emerald",
     # "common_module": None,
     # "asset_dir": "data/modules/my_campaign/assets/images",
     # "exclude_npcs": ["deceased_npc_id"],  # Excludes common NPCs from this chapter before validation/spawning
@@ -125,7 +125,7 @@ CHAPTER_CONFIG: dict[str, Any] = {
 
 ## 2. Theming & Assets
 
-- **Theme presets** (`engine/theme.py`): `"default"`, `"lab"`, `"deep_zero"`, `"habitat"`, `"reactor"`.
+- **Theme presets** (`engine/theme.py`): `"default"`, `"cyan"`, `"amber"`, `"emerald"`, `"crimson"`.
 - **Custom themes**: Pass a dict with partial overrides (RGB tuples `(r, g, b)` or hex strings `"#112233"`) for keys such as `color_bg`, `color_panel`, `color_ui_border`, `color_text`, `color_text_dim`, `color_accent`, `color_accent_dim`, `color_alert`, `color_dialogue_border`, `color_selection`.
 - **Images**: Place images in `asset_dir` and reference them by filename stem (without extension) or relative name in `room["img"]` and `npc["img"]`. Missing images are handled gracefully—the ambiance header shrinks dynamically. **Style & Resolution**: **Pixel Art** is the foundational visual style, and image dimensions must **not exceed 256×256 pixels**. Character/NPC portraits (`npc["img"]`) **must** always be created as PNGs with a transparent background (RGBA alpha channel) so they composite cleanly over room illustrations.
 
@@ -565,6 +565,7 @@ Any condition dict also supports `"not": True`. A bare string `"my_fact"` is sho
 | `"set_light"` | `target` (or `item`/`id`), `value: bool` (or `lit: bool`), optional `fuel: float` | Turns a light source on/off (stays `False` if broken, sabotaged, or empty) and optionally refills/sets its `fuel` (clamped to `max_fuel` when defined). |
 | `"set_weather"` | `value: str` | Updates global `game.weather` (storm/cyclone weather applies `0.5×` outdoor acoustic damping). |
 | `"damage_stability"` | `value: float` | Subtracts from `game.stability`. |
+| `"advance_time"` | `value: int` (alias: `minutes`) | Advances `game.time` by a positive integer number of minutes (e.g. overnight sleep transitions). |
 | `"set_gravity"` | `value: float`, optional `room: str \| "all"` | Sets room gravity (`>= 0.0`) for `room` (default current room) or `"all"`. |
 | `"game_over"` | `reason: str` | Logs alarm and sets `game.game_over = True`. |
 | `"trigger_event"` | `id: str` | Executes a manual/other event by ID. |
@@ -816,7 +817,7 @@ For prose-heavy NPC dialogues and multi-stage `narrative_trees`, authors can opt
 ```
 
 - **Sticky (`+`) vs. one-time (`*`) topics:** `+` stays repeatable; `*` automatically adds a `knowledge` guard + `learn` effect so the option disappears permanently after selection and persists cleanly in saves.
-- **Declarative effects (`> ...`):** Supports `learn`, `forget`, `rel`, `clock`, `quest`, `tree`, `state`/`set_state`, `room_state`, `weather`, `room_dark`, `light`, `move_npc`/`teleport_npc`, `move_player`/`teleport_player`, `receive_item`/`spawn_item`, `update_object`, `update_room`, `trigger_event`, `damage_stability`, `load_chapter`, `message`, `game_over`. `@py:`/`@python`/`@exec` blocks are strictly rejected.
+- **Declarative effects (`> ...`):** Supports `learn`, `forget`, `rel`, `clock`, `quest`, `tree`, `state`/`set_state`, `room_state`, `weather`, `room_dark`, `light`, `move_npc`/`teleport_npc`, `move_player`/`teleport_player`, `receive_item`/`spawn_item`, `update_object`, `update_room`, `trigger_event`, `damage_stability`, `advance_time`, `load_chapter`, `message`, `game_over`. `@py:`/`@python`/`@exec` blocks are strictly rejected.
 
 ---
 

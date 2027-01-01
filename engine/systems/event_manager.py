@@ -65,6 +65,7 @@ class EventManager:
         self.events: list[EventData] = []
         self._active_events: set[str] = set()
         self._trigger_depth: int = 0
+        self._suppressed_sound_keys: set[tuple[Any, Any, Any]] = set()
 
     @staticmethod
     def _compare_numeric(actual: float, target: float, op: str, tolerance: float) -> bool:
@@ -462,7 +463,10 @@ class EventManager:
             if origin:
                 self.game.ai.notify_noise(origin, source_volume)
 
-            if origin and origin != self.game.location:
+            sound_key = (payload.get("id"), origin, payload.get("sound_msg"))
+            if sound_key in self._suppressed_sound_keys:
+                pass
+            elif origin and origin != self.game.location:
                 propagated, direction = self.game.acoustics.get_audibility_info(
                     origin, self.game.location, use_player_tools=False
                 )

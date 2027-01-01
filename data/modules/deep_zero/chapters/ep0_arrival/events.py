@@ -134,6 +134,7 @@ EVENTS: list[EventData] = [
         "id": "event_ep0_start_day2",
         "trigger": "manual",
         "effects": [
+            {"type": "advance_time", "value": 480},
             {"type": "learn", "fact": "ep0_day2_started"},
             {"type": "quest_update", "quest_update": {"id": "station_onboarding", "stage": 3}},
             {"type": "teleport_npc", "npc": "sato", "room": "core_gallery"},

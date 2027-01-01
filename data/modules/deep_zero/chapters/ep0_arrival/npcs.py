@@ -26,6 +26,7 @@ NPCS: list[NPCData] = [
                     "greeting": "Willkommen an Bord von Deep Zero, Dr. Thorne! Gut, dass der Flug mit der 'Charon' ruhig war.",
                     "welcome": {
                         "label": "Schicht und Einweisung besprechen",
+                        "condition": {"type": "knowledge", "value": "ep0_met_sato", "not": True},
                         "text": (
                             "Nehmen Sie sich heute Zeit zum Ankommen. Hier ist Ihr Stations-Datapad. "
                             "Schauen Sie im Kalibrierungslabor im Osten bei Dr. Vance vorbei – dort steht der tägliche "

@@ -161,10 +161,6 @@ class Texts:
         "Du lauschst an {target}, kannst aber keine auffälligen Geräusche ausmachen."
     )
     LISTEN_HEAR_SOUND: str = "{direction} hörst du: {prefix}{sound}"
-    LISTEN_QUIET_STATION: str = (
-        "Du lauschst angestrengt in die Stille. Abgesehen vom leisen Surren der "
-        "Stationslüftung ist nichts zu hören."
-    )
     LISTEN_QUIET_DEFAULT: str = "Du lauschst angestrengt, doch es ist ruhig."
     LISTEN_PREFIX_QUIET: str = "(leise) "
     LISTEN_PREFIX_LOUD: str = "(LAUT) "
@@ -447,7 +443,7 @@ class Texts:
     STATE_TAG_LOCKED: str = " [VERSCHLOSSEN]"
     STATE_ELEVATION_NOTE: str = "\n(Du befindest dich auf Ebene {level}.)"
     STATE_DIALOGUE_SNAPSHOT_HEADER: str = "GESPRÄCH: {npc}"
-    STATE_GAME_OVER_CRITICAL: str = "GAME OVER: STATION KRITISCH."
+    STATE_GAME_OVER_CRITICAL: str = "GAME OVER: KRITISCHER ZUSTAND."
     GAME_OVER_CONDITION_CRITICAL: str = "Du brichst entkräftet zusammen. Das Abenteuer endet hier."
     STATE_SIM_ERROR: str = "Systemfehler (Simulation): {error}"
     OBJ_AUTO_OPEN: str = "{name} öffnet sich zischend von selbst."
@@ -488,7 +484,7 @@ class Texts:
     ORACLE_ACTIVE_QUESTS: str = "Aktive Quests: {count}"
     ORACLE_NO_ACTIVE_QUESTS: str = "Keine aktiven Quests."
     ORACLE_PENDING_EVENTS: str = "Ausstehende Zeit-Events: {count}"
-    ORACLE_CRITICAL_STABILITY: str = "KRITISCH: Stations-Integrität gefährdet!"
+    ORACLE_CRITICAL_STABILITY: str = "KRITISCH: System-Stabilität gefährdet!"
     ORACLE_SABOTAGE_IN: str = "Sabotage entdeckt in: {rooms}"
     ORACLE_NOMINAL: str = "Systemdiagnose: Nominal."
     ORACLE_DISABLED: str = "Diese Funktion steht in diesem Abenteuer nicht zur Verfügung."
@@ -635,6 +631,9 @@ class Texts:
     ERR_EFFECT_TARGET_MISSING: str = "Objekt/NPC '{target_id}' für Update fehlt."
     ERR_EFFECT_DAMAGE_STABILITY_NUM: str = (
         "damage_stability benötigt einen numerischen Wert 'value'."
+    )
+    ERR_EFFECT_ADVANCE_TIME_VALUE: str = (
+        "advance_time benötigt eine positive ganze Zahl 'value' (Minuten)."
     )
     ERR_EFFECT_SET_GRAVITY_NUM: str = "set_gravity benötigt einen numerischen Wert >= 0."
     ERR_EFFECT_EVENT_MISSING: str = "Event '{event_id}' nicht gefunden."

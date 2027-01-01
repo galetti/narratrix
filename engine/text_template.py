@@ -162,7 +162,7 @@ def _tokenize_condition(expr: str) -> list[tuple[str, str]]:
             idx = end
             continue
 
-        # Read atom (supporting prefixes like rel:bob->anita.trust or knows:"fact")
+        # Read atom (supporting prefixes like rel:alice->bob.trust or knows:"fact")
         end = idx
         while end < length:
             c = expr[end]

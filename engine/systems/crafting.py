@@ -56,7 +56,12 @@ class CraftingSystem:
         return True
 
     def perform_combine(
-        self, item1_name: str, item2_name: str, verb: str = "use"
+        self,
+        item1_name: str,
+        item2_name: str,
+        verb: str = "use",
+        *,
+        log_success_before_effects: bool = False,
     ) -> CraftResult:
         item1, err1 = self._resolve_combine_entity(item1_name)
         if err1:
@@ -84,7 +89,11 @@ class CraftingSystem:
 
         failures: list[CraftResult] = []
         for recipe in possible:
-            result = self._try_craft(recipe, (item1, item2))
+            result = self._try_craft(
+                recipe,
+                (item1, item2),
+                log_success_before_effects=log_success_before_effects,
+            )
             if result.success:
                 return result
             failures.append(result)
@@ -119,7 +128,11 @@ class CraftingSystem:
         return failures[0] if failures else CraftResult(False, Texts.CRAFT_FAILED, "failed")
 
     def perform_recipe(
-        self, recipe_id: str, context_npc: EntityData | None = None
+        self,
+        recipe_id: str,
+        context_npc: EntityData | None = None,
+        *,
+        log_success_before_effects: bool = False,
     ) -> CraftResult:
         """Führt ein Rezept anhand seiner deklarativen ID aus (z. B. Dialog-Transaktion)."""
         recipe = next(
@@ -133,7 +146,11 @@ class CraftingSystem:
         if recipe is None:
             return CraftResult(False, Texts.CRAFT_NO_RECIPE, "no_recipe")
         interacting: list[EntityData] = [context_npc] if context_npc is not None else []
-        return self._try_craft(recipe, interacting)
+        return self._try_craft(
+            recipe,
+            interacting,
+            log_success_before_effects=log_success_before_effects,
+        )
 
     def _matches_interaction(
         self, recipe: RecipeData, entities: Sequence[EntityData]
@@ -153,7 +170,11 @@ class CraftingSystem:
         return bool(relevant) and all(bool(values & relevant) for values in identifiers)
 
     def _try_craft(
-        self, recipe: RecipeData, interacting_items: Sequence[EntityData]
+        self,
+        recipe: RecipeData,
+        interacting_items: Sequence[EntityData],
+        *,
+        log_success_before_effects: bool = False,
     ) -> CraftResult:
         if "condition" in recipe and not self.game.events.evaluate_condition(
             recipe["condition"]
@@ -322,6 +343,7 @@ class CraftingSystem:
             result_name = result_obj[ATTR_NAME]
 
         effects = recipe.get("effects", recipe.get("effect"))
+        pre_effect_log_idx = len(self.game.logs)
         if effects:
             effect_list = effects if isinstance(effects, list) else [effects]
             tamper_targets: list[ObjectData] = []
@@ -360,7 +382,14 @@ class CraftingSystem:
         message = recipe.get("message")
         if not message and result_name:
             message = Texts.CRAFT_SUCCESS_DEFAULT.format(name=result_name)
-        return CraftResult(True, message or Texts.CRAFT_ACTION_DONE)
+        final_message = message or Texts.CRAFT_ACTION_DONE
+        if log_success_before_effects and not self.game.silent:
+            with self.game.lock:
+                self.game.logs.insert(
+                    pre_effect_log_idx,
+                    {"type": "success", "text": str(final_message), "turn": self.game.time},
+                )
+        return CraftResult(True, final_message)
 
     def _inventory_entities(self, identifier: str) -> list[ObjectData]:
         results: list[ObjectData] = []

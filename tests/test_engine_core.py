@@ -535,16 +535,16 @@ class EngineCoreTests(unittest.TestCase):
         self.assertEqual(StoryLoader.resolve_start_chapter("deep_zero"), EP0_ARRIVAL)
 
         # Testlab darf keinen Sci-Fi-Common-Layer erben und trägt eigenes Theme/Assets
-        self.assertEqual(self.ep0["theme"], "lab")
+        self.assertEqual(self.ep0["theme"], "cyan")
         self.assertIsNone(self.ep0["common_module"])
         self.assertFalse(
             any(ev.get("id") == "evt_global_ambience" for ev in self.ep0["narrative_matrix"])
         )
 
         # Deep Zero erhält seinen eigenen Common-Layer und kapitel-spezifische Themes
-        self.assertEqual(self.ep1["theme"], "deep_zero")
-        self.assertEqual(self.ep2["theme"], "habitat")
-        self.assertEqual(self.ep3["theme"], "reactor")
+        self.assertEqual(self.ep1["theme"], "amber")
+        self.assertEqual(self.ep2["theme"], "emerald")
+        self.assertEqual(self.ep3["theme"], "crimson")
         self.assertTrue(
             any(ev.get("id") == "evt_global_ambience" for ev in self.ep1["narrative_matrix"])
         )
@@ -615,6 +615,57 @@ class EngineCoreTests(unittest.TestCase):
                         and node.func.id == "print"
                     ):
                         issues.append(f"{rel}:{node.lineno} print() in engine/")
+
+        self.assertEqual(issues, [])
+
+    def test_engine_module_neutrality(self) -> None:
+        import re
+
+        root = Path(__file__).resolve().parent.parent
+        engine_dir = root / "engine"
+        module_ids = sorted(StoryLoader.discover_modules().keys())
+        self.assertTrue(module_ids, "Expected at least one discovered module")
+
+        forbidden_literals = (
+            "Stationslüftung",
+            "STATION KRITISCH",
+            "Stations-Integrität",
+            "Station stability",
+            'startswith("1950s")',
+            "anita",
+        )
+        mod_id_patterns = [
+            (mod_id, re.compile(rf"\b{re.escape(mod_id)}\b", re.IGNORECASE))
+            for mod_id in module_ids
+        ]
+
+        issues: list[str] = []
+        for py_file in sorted(engine_dir.rglob("*.py")):
+            rel = py_file.relative_to(root)
+            source = py_file.read_text(encoding="utf-8")
+            tree = ast.parse(source, filename=str(rel))
+
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name == "data" or alias.name.startswith("data."):
+                            issues.append(f"{rel}:{node.lineno} imports {alias.name}")
+                elif isinstance(node, ast.ImportFrom):
+                    mod_name = node.module or ""
+                    if mod_name == "data" or mod_name.startswith("data."):
+                        issues.append(f"{rel}:{node.lineno} imports from {mod_name}")
+
+            for line_no, line in enumerate(source.splitlines(), start=1):
+                for mod_id, pattern in mod_id_patterns:
+                    if pattern.search(line):
+                        issues.append(
+                            f"{rel}:{line_no} references module ID '{mod_id}': {line.strip()}"
+                        )
+                for literal in forbidden_literals:
+                    if literal in line:
+                        issues.append(
+                            f"{rel}:{line_no} contains legacy module-specific text '{literal}': {line.strip()}"
+                        )
 
         self.assertEqual(issues, [])
 
@@ -1274,7 +1325,7 @@ class EffectAndHardeningTests(unittest.TestCase):
             "rooms": {"r1": {"id": "r1", "name": "R1", "desc": "D", "exits": {}}},
             "objects": {},
             "npcs": [],
-            "theme": "deep_zero",
+            "theme": "amber",
             "asset_dir": "data/modules/deep_zero/assets/images",
             "common_module": "data.modules.deep_zero.common.config",
             "settings": {"language": "de"},
@@ -1288,7 +1339,7 @@ class EffectAndHardeningTests(unittest.TestCase):
         exported = build_export_payload(
             sample_v6["meta"], rooms_editor, sample_v6["objects"], sample_v6["npcs"], extra
         )
-        self.assertEqual(exported["theme"], "deep_zero")
+        self.assertEqual(exported["theme"], "amber")
         self.assertEqual(exported["asset_dir"], sample_v6["asset_dir"])
         self.assertEqual(exported["common_module"], sample_v6["common_module"])
         self.assertEqual(exported["settings"], {"language": "de"})
@@ -1317,6 +1368,26 @@ class EffectAndHardeningTests(unittest.TestCase):
             {"type": "object_state", "item": "bob", "state": "ok"},
         ):
             self.assertTrue(game.events.evaluate_condition(cond), f"Failed for {cond}")
+
+    def test_advance_time_effect_validation_and_runtime(self) -> None:
+        from engine.schema import ConfigurationError, validate_game_config
+        from engine.systems.effect_processor import EffectProcessingError
+
+        cfg = self._base_config()
+        cfg["events"][0]["effects"] = [{"type": "advance_time", "value": 480}]
+        validate_game_config(cfg)
+        game = GameState(cfg, silent=True)
+        start_time = game.time
+        game.effects.process(cfg["events"][0]["effects"])
+        self.assertEqual(game.time, start_time + 480)
+
+        for bad_val in (0, -10, 1.5, True, "60"):
+            bad_cfg = self._base_config()
+            bad_cfg["events"][0]["effects"] = [{"type": "advance_time", "value": bad_val}]
+            with self.assertRaises(ConfigurationError):
+                validate_game_config(bad_cfg)
+            with self.assertRaises(EffectProcessingError):
+                game.effects.process({"type": "advance_time", "value": bad_val})
 
     def test_schema_rejects_invalid_tree_effects_npc_conditions_and_cycles(self) -> None:
         from engine.schema import ConfigurationError, validate_game_config
