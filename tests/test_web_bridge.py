@@ -906,6 +906,117 @@ class WebBridgeTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=3)
 
+    def test_web_static_unified_pixel_stage_assets(self) -> None:
+        import urllib.request
+
+        server, host_port, thread = self._start_test_server()
+        base = f"http://{host_port}"
+        try:
+            for path, markers in (
+                (
+                    "/static/index.html",
+                    ("sceneStage", "sceneCanvas", 'width="256"', 'height="192"'),
+                ),
+                (
+                    "/static/style.css",
+                    (".scene-stage", ".scene-canvas", "image-rendering: pixelated"),
+                ),
+                (
+                    "/static/app.js",
+                    (
+                        "STAGE_WIDTH",
+                        "STAGE_HEIGHT",
+                        "PORTRAIT_SIZE",
+                        "fitSceneStage",
+                        "renderSceneCanvas",
+                    ),
+                ),
+            ):
+                with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = resp.read().decode("utf-8")
+                    for marker in markers:
+                        self.assertIn(marker, body, f"Missing {marker!r} in {path}")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+
+    def test_web_static_minimap_stubs_and_outdoor_colors(self) -> None:
+        import urllib.request
+
+        server, host_port, thread = self._start_test_server()
+        base = f"http://{host_port}"
+        try:
+            for path, markers in (
+                (
+                    "/static/style.css",
+                    (
+                        "--map-indoor-fill",
+                        "--map-outdoor-fill",
+                        "--map-indoor-stroke",
+                        "--map-outdoor-stroke",
+                        "--map-stub",
+                    ),
+                ),
+                (
+                    "/static/app.js",
+                    (
+                        "STUB_DELTAS",
+                        "unvisited_dirs",
+                        "minimap-stub",
+                        "minimap-room-outdoor",
+                        "minimap-room-indoor",
+                    ),
+                ),
+            ):
+                with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = resp.read().decode("utf-8")
+                    for marker in markers:
+                        self.assertIn(marker, body, f"Missing {marker!r} in {path}")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+
+    def test_web_static_inventory_table_layout(self) -> None:
+        import urllib.request
+
+        server, host_port, thread = self._start_test_server()
+        base = f"http://{host_port}"
+        try:
+            for path, markers in (
+                (
+                    "/static/style.css",
+                    (
+                        "table-layout: fixed",
+                        "text-overflow: ellipsis",
+                        ".log-table-wrap",
+                        ".log-inv-table",
+                    ),
+                ),
+                (
+                    "/static/app.js",
+                    (
+                        "computeInventoryColWidths",
+                        "log-inv-table",
+                        "entry.table",
+                    ),
+                ),
+            ):
+                with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = resp.read().decode("utf-8")
+                    for marker in markers:
+                        self.assertIn(marker, body, f"Missing {marker!r} in {path}")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main()

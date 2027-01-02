@@ -36,6 +36,20 @@
     down: "unten",
     out: "raus",
   };
+  const STUB_DELTAS = {
+    north: [0, -1],
+    south: [0, 1],
+    east: [1, 0],
+    west: [-1, 0],
+    northeast: [1, -1],
+    northwest: [-1, -1],
+    southeast: [1, 1],
+    southwest: [-1, 1],
+  };
+  const STAGE_WIDTH = 256;
+  const STAGE_HEIGHT = 192;
+  const PORTRAIT_SIZE = 128;
+  const SCENE_CACHE_LIMIT = 100;
   const AFFORDANCE_COLLAPSE_LIMIT = 12;
   const AUTOCOMPLETE_PREPS = new Set(["mit", "an", "auf", "in", "durch", "von", "zu"]);
   const COMPOSER_TEMPLATES = {
@@ -72,6 +86,9 @@
     tabCycle: null,
     llmModels: [],
     llmServerActive: false,
+    sceneRenderSeq: 0,
+    sceneImageCache: new Map(),
+    sceneState: { roomUrl: null, portraitUrls: [] },
   };
 
   const el = {
@@ -103,9 +120,10 @@
     mediaDeck: document.getElementById("mediaDeck"),
     sceneCard: document.getElementById("sceneCard"),
     dialogueBanner: document.getElementById("dialogueBanner"),
-    roomImage: document.getElementById("roomImage"),
+    sceneViewport: document.getElementById("sceneViewport"),
+    sceneStage: document.getElementById("sceneStage"),
+    sceneCanvas: document.getElementById("sceneCanvas"),
     darknessVeil: document.getElementById("darknessVeil"),
-    npcOverlay: document.getElementById("npcOverlay"),
     minimapCard: document.getElementById("minimapCard"),
     minimapLevels: document.getElementById("minimapLevels"),
     minimapSvg: document.getElementById("minimapSvg"),
@@ -127,6 +145,7 @@
     sendBtn: document.getElementById("sendBtn"),
     inventoryDrawer: document.getElementById("inventoryDrawer"),
     closeInventoryBtn: document.getElementById("closeInventoryBtn"),
+    inventoryTable: document.getElementById("inventoryTable"),
     inventoryHead: document.getElementById("inventoryHead"),
     inventoryBody: document.getElementById("inventoryBody"),
     inventoryEmpty: document.getElementById("inventoryEmpty"),
@@ -432,49 +451,174 @@
     el.gameOverBanner.hidden = !snap.game_over;
   }
 
+  function loadSceneImage(url) {
+    if (!url) return Promise.resolve(null);
+    if (state.sceneImageCache.has(url)) {
+      return state.sceneImageCache.get(url);
+    }
+    if (state.sceneImageCache.size >= SCENE_CACHE_LIMIT) {
+      const oldestKey = state.sceneImageCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        state.sceneImageCache.delete(oldestKey);
+      }
+    }
+    const promise = new Promise(function (resolve) {
+      const img = new Image();
+      img.onload = function () {
+        resolve(img);
+      };
+      img.onerror = function () {
+        state.sceneImageCache.delete(url);
+        resolve(null);
+      };
+      img.src = url;
+    });
+    state.sceneImageCache.set(url, promise);
+    return promise;
+  }
+
+  function fitSceneStage() {
+    if (!el.sceneViewport || !el.sceneStage || el.sceneCard.hidden) return;
+    const cs = window.getComputedStyle(el.sceneViewport);
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const availW = el.sceneViewport.clientWidth - padX;
+    const availH = el.sceneViewport.clientHeight - padY;
+    if (availW <= 0 || availH <= 0) return;
+
+    const intScale = Math.floor(Math.min(availW / STAGE_WIDTH, availH / STAGE_HEIGHT));
+    let stageW;
+    let stageH;
+    if (intScale >= 1) {
+      stageW = STAGE_WIDTH * intScale;
+      stageH = STAGE_HEIGHT * intScale;
+    } else {
+      const fit = Math.min(availW / STAGE_WIDTH, availH / STAGE_HEIGHT);
+      stageW = Math.max(1, Math.floor(STAGE_WIDTH * fit));
+      stageH = Math.max(1, Math.floor(STAGE_HEIGHT * fit));
+    }
+    el.sceneStage.style.width = stageW + "px";
+    el.sceneStage.style.height = stageH + "px";
+  }
+
+  function renderSceneCanvas(roomUrl, portraitUrls) {
+    if (!el.sceneCanvas) return;
+    const seq = ++state.sceneRenderSeq;
+    state.sceneState = {
+      roomUrl: roomUrl || null,
+      portraitUrls: Array.isArray(portraitUrls) ? portraitUrls.slice() : [],
+    };
+
+    const roomPromise = roomUrl ? loadSceneImage(roomUrl) : Promise.resolve(null);
+    const portraitPromises = state.sceneState.portraitUrls.map(loadSceneImage);
+
+    Promise.all([roomPromise, Promise.all(portraitPromises)]).then(function (results) {
+      if (seq !== state.sceneRenderSeq) return;
+      const roomImg = results[0];
+      const loadedPortraits = results[1].filter(Boolean);
+      const ctx = el.sceneCanvas.getContext("2d");
+      if (!ctx) return;
+
+      ctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+      ctx.fillStyle = "#05070b";
+      ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+
+      if (roomImg) {
+        const nw = roomImg.naturalWidth || STAGE_WIDTH;
+        const nh = roomImg.naturalHeight || STAGE_HEIGHT;
+        const isHighRes = nw > STAGE_WIDTH || nh > STAGE_HEIGHT;
+        ctx.imageSmoothingEnabled = isHighRes;
+        if (isHighRes && "imageSmoothingQuality" in ctx) {
+          ctx.imageSmoothingQuality = "high";
+        }
+        const scale = Math.min(STAGE_WIDTH / nw, STAGE_HEIGHT / nh);
+        const dw = Math.round(nw * scale);
+        const dh = Math.round(nh * scale);
+        const dx = Math.round((STAGE_WIDTH - dw) / 2);
+        const dy = Math.round((STAGE_HEIGHT - dh) / 2);
+        ctx.drawImage(roomImg, dx, dy, dw, dh);
+      }
+
+      if (roomImg && loadedPortraits.length > 0) {
+        ctx.fillStyle = "rgba(5, 7, 12, 0.30)";
+        ctx.fillRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+      }
+
+      if (loadedPortraits.length > 0) {
+        const count = loadedPortraits.length;
+        const slotW = count === 1
+          ? PORTRAIT_SIZE
+          : Math.min(PORTRAIT_SIZE, Math.floor(STAGE_WIDTH / count));
+        const totalW = slotW * count;
+        const startX = Math.floor((STAGE_WIDTH - totalW) / 2);
+
+        loadedPortraits.forEach(function (img, idx) {
+          const nw = img.naturalWidth || PORTRAIT_SIZE;
+          const nh = img.naturalHeight || PORTRAIT_SIZE;
+          const isHighRes = nw > 256 || nh > 256;
+          ctx.imageSmoothingEnabled = isHighRes;
+          if (isHighRes && "imageSmoothingQuality" in ctx) {
+            ctx.imageSmoothingQuality = "high";
+          }
+          const scale = Math.min(slotW / nw, slotW / nh);
+          const dw = Math.max(1, Math.round(nw * scale));
+          const dh = Math.max(1, Math.round(nh * scale));
+          const slotX = startX + idx * slotW;
+          const dx = Math.round(slotX + (slotW - dw) / 2);
+          const dy = STAGE_HEIGHT - dh;
+
+          ctx.save();
+          ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+          ctx.shadowBlur = 0;
+          ctx.shadowOffsetX = 1;
+          ctx.shadowOffsetY = 1;
+          ctx.drawImage(img, dx, dy, dw, dh);
+          ctx.restore();
+        });
+      }
+    });
+  }
+
   function renderMedia(payload) {
     const snap = payload.snapshot || {};
     const media = payload.media || {};
     const roomUrl = media.room_img_url || media.room_img_fallback_url || null;
     const isDarkWithoutVariant = Boolean(snap.room_is_dark && !snap.room_has_dark_img);
 
-    if (snap.dialogue_active && snap.dialogue_header) {
-      el.dialogueBanner.hidden = false;
-      el.dialogueBanner.textContent = snap.dialogue_header;
-    } else {
-      el.dialogueBanner.hidden = true;
-      el.dialogueBanner.textContent = "";
-    }
+    const isDialogueHeader = Boolean(snap.dialogue_active && snap.dialogue_header);
+    el.dialogueBanner.hidden = false;
+    el.dialogueBanner.classList.toggle("is-dialogue", isDialogueHeader);
+    el.dialogueBanner.textContent = isDialogueHeader
+      ? snap.dialogue_header
+      : (snap.room_name || "\u00a0");
 
-    el.npcOverlay.replaceChildren();
     const portraitUrls = [];
     if (snap.dialogue_active && media.dialogue_img_url) {
       portraitUrls.push(media.dialogue_img_url);
     }
-    el.npcOverlay.classList.toggle("dialogue-active", portraitUrls.length > 0 && Boolean(roomUrl));
-    portraitUrls.forEach(function (url) {
-      const img = document.createElement("img");
-      img.className = "npc-portrait";
-      img.src = url;
-      img.alt = "NPC-Porträt";
-      el.npcOverlay.appendChild(img);
-    });
+
+    if (el.sceneCanvas) {
+      const labelParts = [];
+      if (snap.room_name) {
+        labelParts.push("Szene: " + snap.room_name);
+      } else {
+        labelParts.push("Aktuelle Raumszene");
+      }
+      if (snap.dialogue_active && snap.dialogue_header) {
+        labelParts.push(snap.dialogue_header);
+      }
+      el.sceneCanvas.setAttribute("aria-label", labelParts.join(" — "));
+    }
 
     if (roomUrl || portraitUrls.length > 0) {
       el.sceneCard.hidden = false;
-      if (roomUrl) {
-        el.roomImage.hidden = false;
-        if (el.roomImage.getAttribute("src") !== roomUrl) {
-          el.roomImage.src = roomUrl;
-        }
-      } else {
-        el.roomImage.hidden = true;
-        el.roomImage.removeAttribute("src");
-      }
       el.darknessVeil.hidden = !isDarkWithoutVariant;
+      renderSceneCanvas(roomUrl, portraitUrls);
+      window.requestAnimationFrame(fitSceneStage);
     } else {
+      state.sceneRenderSeq += 1;
+      state.sceneState = { roomUrl: null, portraitUrls: [] };
       el.sceneCard.hidden = true;
-      el.roomImage.hidden = true;
       el.darknessVeil.hidden = true;
     }
 
@@ -600,6 +744,34 @@
           })
         );
       });
+
+      (n.unvisited_dirs || []).forEach(function (uDir) {
+        const delta = STUB_DELTAS[String(uDir || "").toLowerCase()];
+        if (!delta) return;
+        const sx = x1 + Math.round(delta[0] * 28);
+        const sy = y1 + Math.round(delta[1] * 22);
+        el.minimapSvg.appendChild(
+          svgEl("line", {
+            class: "minimap-stub",
+            x1: x1,
+            y1: y1,
+            x2: sx,
+            y2: sy,
+            stroke: "var(--map-stub)",
+            "stroke-width": 1.8,
+            "stroke-linecap": "round",
+          })
+        );
+        el.minimapSvg.appendChild(
+          svgEl("circle", {
+            class: "minimap-stub-dot",
+            cx: sx,
+            cy: sy,
+            r: 1.6,
+            fill: "var(--map-stub)",
+          })
+        );
+      });
     });
 
     const curNode = nodes[layout.current_location];
@@ -642,18 +814,50 @@
       title.textContent = legendText;
       g.appendChild(title);
 
+      const fillCol = n.outdoor
+        ? (n.is_dark ? "var(--map-outdoor-dark-fill)" : "var(--map-outdoor-fill)")
+        : (n.is_dark ? "var(--map-indoor-dark-fill)" : "var(--map-indoor-fill)");
+      const strokeCol = isCur
+        ? "var(--accent)"
+        : (n.outdoor ? "var(--map-outdoor-stroke)" : "var(--map-indoor-stroke)");
+
       g.appendChild(
         svgEl("rect", {
+          class: n.outdoor ? "minimap-room-outdoor" : "minimap-room-indoor",
           x: cx - boxW / 2,
           y: cy - boxH / 2,
           width: boxW,
           height: boxH,
           rx: 4,
-          fill: n.is_dark ? "#161822" : (n.outdoor ? "#17251f" : "var(--panel)"),
-          stroke: isCur ? "var(--accent)" : "var(--border)",
-          "stroke-width": isCur ? 2.5 : 1.4,
+          fill: fillCol,
+          stroke: strokeCol,
+          "stroke-width": isCur ? 2.6 : 1.6,
         })
       );
+
+      if (n.has_up || (Array.isArray(n.elevations) && n.elevations.length > 0)) {
+        const ux = cx - boxW / 2;
+        const uy = cy - boxH / 2;
+        g.appendChild(
+          svgEl("polygon", {
+            class: "minimap-elev-up",
+            points: (ux + 3) + "," + (uy + 6) + " " + (ux + 7) + "," + (uy + 6) + " " + (ux + 5) + "," + (uy + 2),
+            fill: "var(--map-elev)",
+          })
+        );
+      }
+
+      if (n.has_down) {
+        const dx = cx - boxW / 2;
+        const dy = cy + boxH / 2;
+        g.appendChild(
+          svgEl("polygon", {
+            class: "minimap-elev-down",
+            points: (dx + 3) + "," + (dy - 6) + " " + (dx + 7) + "," + (dy - 6) + " " + (dx + 5) + "," + (dy - 2),
+            fill: "var(--map-elev)",
+          })
+        );
+      }
 
       if (n.has_npc) {
         g.appendChild(
@@ -709,6 +913,30 @@
       el.minimapSvg.appendChild(g);
     });
 
+    const compassX = width - 14;
+    const compassGroup = svgEl("g", {
+      class: "minimap-compass",
+      "aria-hidden": "true",
+    });
+    compassGroup.appendChild(
+      svgEl("polygon", {
+        points: compassX + ",6 " + (compassX - 3.5) + ",11 " + (compassX + 3.5) + ",11",
+        fill: "var(--text-dim)",
+      })
+    );
+    const compassText = svgEl("text", {
+      x: compassX,
+      y: 20,
+      "text-anchor": "middle",
+      fill: "var(--text-dim)",
+      "font-size": 9,
+      "font-weight": "bold",
+      "font-family": "monospace",
+    });
+    compassText.textContent = "N";
+    compassGroup.appendChild(compassText);
+    el.minimapSvg.appendChild(compassGroup);
+
     el.minimapSvg.onmouseleave = function () {
       el.minimapLegend.textContent = defaultLegend;
     };
@@ -731,6 +959,44 @@
         currentTurn = document.createElement("div");
         currentTurn.className = "log-turn";
         frag.appendChild(currentTurn);
+      }
+      if (
+        entry &&
+        entry.table &&
+        Array.isArray(entry.table.columns) &&
+        Array.isArray(entry.table.rows) &&
+        entry.table.rows.length > 0
+      ) {
+        const wrap = document.createElement("div");
+        wrap.className = "log-table-wrap";
+        const titleEl = document.createElement("div");
+        titleEl.className = "log-table-title";
+        titleEl.textContent = String(entry.table.title || "Inventar");
+        wrap.appendChild(titleEl);
+
+        const tbl = document.createElement("table");
+        tbl.className = "inv-table log-inv-table";
+        tbl.appendChild(buildInventoryColgroup(entry.table.columns));
+        const thead = document.createElement("thead");
+        const tbody = document.createElement("tbody");
+        populateInventorySections(
+          thead,
+          tbody,
+          entry.table.columns,
+          entry.table.rows,
+          function (rawName) {
+            if (state.composer) {
+              fillComposerSlot(rawName);
+            } else {
+              sendCommand("untersuche " + rawName);
+            }
+          }
+        );
+        tbl.appendChild(thead);
+        tbl.appendChild(tbody);
+        wrap.appendChild(tbl);
+        currentTurn.appendChild(wrap);
+        return;
       }
       const p = document.createElement("p");
       p.className = "log-entry log-entry-" + kind;
@@ -1106,29 +1372,51 @@
     });
   }
 
-  function renderInventory(payload) {
-    const snap = payload.snapshot || {};
-    const table = snap.inventory_table || { columns: [], rows: [] };
-    const cols = Array.isArray(table.columns) ? table.columns : [];
-    const rows = Array.isArray(table.rows) ? table.rows : [];
-    el.invBadge.textContent = String(rows.length);
+  function computeInventoryColWidths(cols) {
+    const weights = {
+      item: 3.2,
+      found_at: 2.6,
+      combinable: 1.35,
+      weight: 1.25,
+      used: 1.0,
+    };
+    const raw = cols.map(function (col) {
+      const k = String((col && col.key) || "");
+      return weights[k] !== undefined ? weights[k] : 1.5;
+    });
+    const total = raw.reduce(function (sum, w) { return sum + w; }, 0) || 1;
+    return raw.map(function (w) {
+      return ((w / total) * 100).toFixed(2) + "%";
+    });
+  }
 
-    el.inventoryHead.replaceChildren();
-    el.inventoryBody.replaceChildren();
+  function buildInventoryColgroup(cols) {
+    const colgroup = document.createElement("colgroup");
+    const widths = computeInventoryColWidths(cols);
+    widths.forEach(function (w) {
+      const col = document.createElement("col");
+      col.style.width = w;
+      colgroup.appendChild(col);
+    });
+    return colgroup;
+  }
 
-    if (rows.length === 0) {
-      el.inventoryEmpty.hidden = false;
-      return;
-    }
-    el.inventoryEmpty.hidden = true;
+  function populateInventorySections(headEl, bodyEl, cols, rows, onRowExamine) {
+    headEl.replaceChildren();
+    bodyEl.replaceChildren();
 
     const headTr = document.createElement("tr");
     cols.forEach(function (col) {
       const th = document.createElement("th");
-      th.textContent = col.label || col.key || "";
+      const label = String(col.label || col.key || "");
+      th.textContent = label;
+      th.title = label;
+      if (col.align === "right") {
+        th.className = "col-right";
+      }
       headTr.appendChild(th);
     });
-    el.inventoryHead.appendChild(headTr);
+    headEl.appendChild(headTr);
 
     rows.forEach(function (row) {
       const tr = document.createElement("tr");
@@ -1136,16 +1424,17 @@
       tr.title = "Linksklick: untersuchen • Rechtsklick: einfügen";
       cols.forEach(function (col) {
         const td = document.createElement("td");
-        td.textContent = String(row[col.key] !== undefined ? row[col.key] : "—");
+        const val = String(row[col.key] !== undefined ? row[col.key] : "—");
+        td.textContent = val;
+        td.title = val;
+        if (col.align === "right") {
+          td.className = "col-right";
+        }
         tr.appendChild(td);
       });
       tr.addEventListener("click", function () {
         if (!rawName) return;
-        if (state.composer) {
-          fillComposerSlot(rawName);
-        } else {
-          sendCommand("schaue " + rawName);
-        }
+        onRowExamine(rawName);
       });
       tr.addEventListener("contextmenu", function (ev) {
         ev.preventDefault();
@@ -1153,8 +1442,49 @@
           insertSnippet(rawName);
         }
       });
-      el.inventoryBody.appendChild(tr);
+      bodyEl.appendChild(tr);
     });
+  }
+
+  function renderInventory(payload) {
+    const snap = payload.snapshot || {};
+    const table = snap.inventory_table || { columns: [], rows: [] };
+    const cols = Array.isArray(table.columns) ? table.columns : [];
+    const rows = Array.isArray(table.rows) ? table.rows : [];
+    el.invBadge.textContent = String(rows.length);
+
+    if (el.inventoryTable) {
+      const oldGroup = el.inventoryTable.querySelector("colgroup");
+      if (oldGroup) {
+        oldGroup.remove();
+      }
+    }
+
+    if (rows.length === 0) {
+      el.inventoryHead.replaceChildren();
+      el.inventoryBody.replaceChildren();
+      el.inventoryEmpty.hidden = false;
+      return;
+    }
+    el.inventoryEmpty.hidden = true;
+
+    if (el.inventoryTable) {
+      el.inventoryTable.insertBefore(buildInventoryColgroup(cols), el.inventoryHead);
+    }
+
+    populateInventorySections(
+      el.inventoryHead,
+      el.inventoryBody,
+      cols,
+      rows,
+      function (rawName) {
+        if (state.composer) {
+          fillComposerSlot(rawName);
+        } else {
+          sendCommand("schaue " + rawName);
+        }
+      }
+    );
   }
 
   function applyPayload(payload) {
@@ -1725,6 +2055,12 @@
       }
     }
   });
+
+  if (typeof ResizeObserver === "function" && el.sceneViewport) {
+    const sceneResizeObserver = new ResizeObserver(fitSceneStage);
+    sceneResizeObserver.observe(el.sceneViewport);
+  }
+  window.addEventListener("resize", fitSceneStage);
 
   bootstrap();
 })();

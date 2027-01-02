@@ -80,13 +80,21 @@
   <main id="workspace" class="workspace">
     <aside id="mediaDeck" class="media-deck" aria-label="Szene und Karte">
       <div id="sceneCard" class="panel scene-card" hidden>
-        <div id="dialogueBanner" class="dialogue-banner" hidden></div>
+        <div id="dialogueBanner" class="dialogue-banner">&nbsp;</div>
         <div id="sceneViewport" class="scene-viewport">
-          <img id="roomImage" class="room-image" alt="Aktuelle Raumszene" hidden>
-          <div id="darknessVeil" class="darkness-veil" hidden>
-            <span>Dunkelheit</span>
+          <div id="sceneStage" class="scene-stage">
+            <canvas
+              id="sceneCanvas"
+              class="scene-canvas"
+              width="256"
+              height="192"
+              role="img"
+              aria-label="Aktuelle Raumszene"
+            ></canvas>
+            <div id="darknessVeil" class="darkness-veil" hidden>
+              <span>Dunkelheit</span>
+            </div>
           </div>
-          <div id="npcOverlay" class="npc-overlay" aria-hidden="true"></div>
         </div>
       </div>
 
