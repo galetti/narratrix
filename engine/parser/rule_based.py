@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from engine.action_dispatcher import ActionDispatcher
 from engine.handlers.orders import OrderHandler
+from engine.parser.command_runner import run_command_input
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -16,6 +17,11 @@ class RuleBasedParser:
         self.game: GameState = game
 
     def parse(self, user_input: str) -> None:
+        if run_command_input(self.game, user_input, self._parse_single):
+            return
+        self._parse_single(user_input)
+
+    def _parse_single(self, user_input: str) -> None:
         text = user_input.lower().strip()
         if text == "?":
             ActionDispatcher.dispatch(self.game, "help", [])

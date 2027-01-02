@@ -52,6 +52,19 @@ class Resolver:
         "mit", "bei", "zu", "zum", "zur", "nach", "von", "vom",
         "den", "die", "das", "dem", "der", "einen", "eine", "ein",
     })
+    _PRONOUNS_OBJECT: frozenset[str] = frozenset({"es", "it"})
+    _PRONOUNS_PERSON: frozenset[str] = frozenset({"ihn", "sie", "ihm", "ihr", "him", "her"})
+    _PRONOUNS_ALL: frozenset[str] = _PRONOUNS_OBJECT | _PRONOUNS_PERSON
+
+    @staticmethod
+    def _remember_entity(game: GameState, entity: dict[str, Any]) -> None:
+        raw_id = entity.get(ATTR_ID)
+        if not isinstance(raw_id, str) or not raw_id:
+            return
+        if entity in game.npcs:
+            game.last_npc_id = raw_id
+        else:
+            game.last_subject_id = raw_id
 
     @staticmethod
     def clean_args(args: list[str]) -> list[str]:
@@ -195,13 +208,32 @@ class Resolver:
             return None
 
         effective_words = Resolver.clean_args(search_words) or search_words
+        candidates = Resolver._collect_candidates(
+            game, location_filter, respect_darkness=respect_darkness
+        )
+
+        # 0. Pronomen- / Anapher-Auflösung ("es", "ihn", "sie", "it", "him", "her")
+        if len(effective_words) == 1:
+            pronoun_tok = effective_words[0].lower()
+            if pronoun_tok in Resolver._PRONOUNS_ALL:
+                if pronoun_tok in Resolver._PRONOUNS_OBJECT:
+                    lookup_order = [game.last_subject_id, game.last_npc_id]
+                elif verb in {"talk", "give", "show", "order"}:
+                    lookup_order = [game.last_npc_id, game.last_subject_id]
+                else:
+                    lookup_order = [game.last_subject_id, game.last_npc_id]
+                for ref_id in lookup_order:
+                    if not ref_id:
+                        continue
+                    for cand in candidates:
+                        if cand.get(ATTR_ID) == ref_id:
+                            Resolver._remember_entity(game, cand)
+                            return cand
+                raise ResolutionError(Texts.RESOLVE_PRONOUN_UNKNOWN)
 
         # 1. Schneller Pfad: Lokale Suche OHNE Autokorrektur
         raw_query = Resolver.normalize_term(" ".join(search_words))
         search_query = Resolver.normalize_term(" ".join(effective_words))
-        candidates = Resolver._collect_candidates(
-            game, location_filter, respect_darkness=respect_darkness
-        )
         
         exact_matches: list[dict[str, Any]] = []
         substring_matches: list[dict[str, Any]] = []
@@ -229,6 +261,7 @@ class Resolver:
         matches = exact_matches or substring_matches
         if matches:
             if len(matches) == 1:
+                Resolver._remember_entity(game, matches[0])
                 return matches[0]
             raise AmbiguityError(matches, search_words)
 
@@ -290,7 +323,8 @@ class Resolver:
 
             raise ResolutionError(error_msg)
         
-        if len(matches) == 1: 
+        if len(matches) == 1:
+            Resolver._remember_entity(game, matches[0])
             return matches[0]
         
         raise AmbiguityError(matches, search_words)
@@ -322,6 +356,13 @@ class Resolver:
             if n.get("remote_comms", False) and n not in local_npcs
         ]
         searchable_npcs = local_npcs + remote_npcs
+
+        if len(cleaned) == 1 and cleaned[0].lower() in Resolver._PRONOUNS_PERSON:
+            if game.last_npc_id:
+                for npc in searchable_npcs:
+                    if npc.get(ATTR_ID) == game.last_npc_id:
+                        return npc
+            return None
 
         def _is_active(npc: NPCData) -> bool:
             return (
@@ -362,6 +403,9 @@ class Resolver:
 
         picked = _pick_or_raise(exact_matches or sub_matches)
         if picked is not None:
+            raw_id = picked.get(ATTR_ID)
+            if isinstance(raw_id, str) and raw_id:
+                game.last_npc_id = raw_id
             return picked
 
         # 2. Fuzzy Suche
@@ -376,6 +420,11 @@ class Resolver:
 
         matches = difflib.get_close_matches(query, list(npc_map.keys()), n=1, cutoff=0.7)
         if matches:
-            return _pick_or_raise(npc_map[matches[0]])
+            picked_fuzzy = _pick_or_raise(npc_map[matches[0]])
+            if picked_fuzzy is not None:
+                raw_id = picked_fuzzy.get(ATTR_ID)
+                if isinstance(raw_id, str) and raw_id:
+                    game.last_npc_id = raw_id
+            return picked_fuzzy
 
         return None

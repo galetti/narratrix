@@ -32,10 +32,15 @@ class Pathfinder:
         target_room_id: str | None,
         respect_blockers: bool = True,
         can_open_unlocked_doors: bool = False,
+        allowed_rooms: set[str] | None = None,
     ) -> list[str] | None:
         if not start_room_id or not target_room_id:
             return None
         if start_room_id not in self.game.rooms or target_room_id not in self.game.rooms:
+            return None
+        if allowed_rooms is not None and (
+            start_room_id not in allowed_rooms or target_room_id not in allowed_rooms
+        ):
             return None
         if start_room_id == target_room_id:
             return []
@@ -51,6 +56,8 @@ class Pathfinder:
                 can_open_unlocked_doors=can_open_unlocked_doors,
             ):
                 if target in visited or target not in self.game.rooms:
+                    continue
+                if allowed_rooms is not None and target not in allowed_rooms:
                     continue
                 new_path = [*path, target]
                 if target == target_room_id:

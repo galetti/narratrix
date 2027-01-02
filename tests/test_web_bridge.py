@@ -15,7 +15,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from engine.bridge import SessionManager
+from engine.bridge import NarratrixSession, SessionManager
 from engine.handlers.system import SystemHandler
 import engine.theme as theme
 from tools.web_bridge import (
@@ -1038,6 +1038,68 @@ class WebBridgeTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=3)
+
+    def test_bridge_undo_travel_ui_and_autosave(self) -> None:
+        import urllib.request
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            server, host_port, thread = self._start_test_server()
+            base = f"http://{host_port}"
+            try:
+                for path, markers in (
+                    ("/static/index.html", ("undoBtn", "gameOverUndoBtn")),
+                    ("/static/style.css", (".minimap-node-travel", ".game-over-actions")),
+                    ("/static/app.js", ("payload.can_undo", "minimap-node-travel", "gehe zu ")),
+                ):
+                    with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
+                        self.assertEqual(resp.status, 200)
+                        body = resp.read().decode("utf-8")
+                        for marker in markers:
+                            self.assertIn(marker, body, f"Missing {marker!r} in {path}")
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=3)
+
+            session = NarratrixSession(
+                session_id="test_autosave",
+                target="test_lab",
+                parser_mode="RULE",
+                autosave_enabled=True,
+                autosave_dir=tmpdir,
+                autosave_interval=2,
+            )
+            payload0 = session.get_payload()
+            self.assertFalse(payload0["can_undo"])
+
+            payload1 = session.execute_command("warte")
+            self.assertTrue(payload1["can_undo"])
+            autosave_path = Path(tmpdir) / "autosave.json"
+            self.assertFalse(autosave_path.exists())
+
+            session.execute_command("warte")
+            self.assertTrue(autosave_path.exists())
+
+            # Undo restores previous turn
+            payload_undo = session.execute_command("rückgängig")
+            self.assertTrue(payload_undo["can_undo"])
+
+            # Pre-game-over autosave captures non-game-over state
+            with session.game.lock:
+                session.game.events.load_events(
+                    [
+                        {
+                            "id": "kill_now",
+                            "trigger": "time",
+                            "trigger_time": session.game.time + 1,
+                            "effects": [{"type": "game_over", "reason": "Test Ende"}],
+                        }
+                    ]
+                )
+            session.execute_command("warte")
+            self.assertTrue(session.game.game_over)
+            saved_data = json.loads(autosave_path.read_text(encoding="utf-8"))
+            self.assertFalse(saved_data.get("game_over", False))
 
 
 if __name__ == "__main__":

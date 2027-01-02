@@ -88,24 +88,23 @@ class SystemHandler:
         return f"{stem}.json"
     
     @staticmethod
-    def save(game: GameState, args: list[str]) -> None:
-        """Speichert den aktuellen Spielstand."""
-        try:
-            filename = SystemHandler._save_filename(args)
-        except ValueError as exc:
-            return game.log('error', str(exc))
-        
-        save_dir = SystemHandler.get_save_dir()
-        filepath = os.path.join(save_dir, filename)
+    def save_state_data(
+        data: dict[str, Any],
+        slot: str = "savegame",
+        *,
+        save_dir: str | None = None,
+    ) -> str:
+        """Atomically write serialized game state JSON into the target save directory."""
+        filename = SystemHandler._save_filename([slot] if slot else [])
+        target_dir = save_dir or SystemHandler.get_save_dir()
+        filepath = os.path.join(target_dir, filename)
         tmp_path: str | None = None
-        
         try:
-            os.makedirs(save_dir, exist_ok=True)
-            data = game.serialize_state()
+            os.makedirs(target_dir, exist_ok=True)
             with tempfile.NamedTemporaryFile(
                 mode='w',
                 encoding='utf-8',
-                dir=save_dir,
+                dir=target_dir,
                 prefix='.tmp_',
                 suffix='.json',
                 delete=False,
@@ -114,15 +113,70 @@ class SystemHandler:
                 json.dump(data, tmp_file, indent=4)
             os.replace(tmp_path, filepath)
             tmp_path = None
-            game.log('success', Texts.SAVE_SUCCESS.format(filename=filename))
-        except (OSError, TypeError, ValueError) as e:
+            return filename
+        except Exception:
             if tmp_path and os.path.exists(tmp_path):
                 try:
                     os.unlink(tmp_path)
                 except OSError:
                     pass
-            logger.error(Texts.LOG_SAVE_FILE_ERROR, filename, e)
+            raise
+
+    @staticmethod
+    def autosave(
+        game: GameState,
+        *,
+        slot: str = "autosave",
+        save_dir: str | None = None,
+        state_data: dict[str, Any] | None = None,
+        announce: bool = False,
+    ) -> bool:
+        """Persist a rolling checkpoint without interrupting gameplay on I/O errors."""
+        try:
+            payload = state_data if state_data is not None else game.serialize_state()
+            SystemHandler.save_state_data(payload, slot=slot, save_dir=save_dir)
+            if announce:
+                game.log('info', Texts.AUTOSAVE_CHECKPOINT)
+            return True
+        except (OSError, TypeError, ValueError) as exc:
+            logger.warning("Autosave fehlgeschlagen (%s): %s", slot, exc)
+            return False
+
+    @staticmethod
+    def save(game: GameState, args: list[str]) -> None:
+        """Speichert den aktuellen Spielstand."""
+        slot = args[0] if args else "savegame"
+        try:
+            filename = SystemHandler.save_state_data(game.serialize_state(), slot=slot)
+            game.log('success', Texts.SAVE_SUCCESS.format(filename=filename))
+        except ValueError as exc:
+            game.log('error', str(exc))
+        except (OSError, TypeError) as e:
+            logger.error(Texts.LOG_SAVE_FILE_ERROR, slot, e)
             game.log('error', Texts.SAVE_ERROR.format(error=e))
+
+    @staticmethod
+    def undo(game: GameState, args: list[str]) -> None:
+        """Stellt den Zustand vor dem letzten Zug wieder her."""
+        if game.pop_undo():
+            game.log('info', Texts.UNDO_SUCCESS)
+        else:
+            game.log('info', Texts.UNDO_EMPTY)
+
+    @staticmethod
+    def again(game: GameState, args: list[str]) -> None:
+        """Wiederholt den letzten Spielerbefehl (Fallback bei direktem Dispatch)."""
+        if game._in_again_execution or not game.last_command:
+            game.log('info', Texts.AGAIN_EMPTY)
+            return
+        from engine.parser.rule_based import RuleBasedParser
+
+        prev_cmd = game.last_command
+        game._in_again_execution = True
+        try:
+            RuleBasedParser(game).parse(prev_cmd)
+        finally:
+            game._in_again_execution = False
 
     @staticmethod
     def load(game: GameState, args: list[str]) -> None:

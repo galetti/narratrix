@@ -145,6 +145,13 @@ class DialogueHandler:
     @staticmethod
     def step(game: GameState, user_input: str) -> None:
         text = user_input.strip().lower()
+        from engine.parser.command_runner import UNDO_WORDS
+
+        if text.strip(".,!?;: \t") in UNDO_WORDS:
+            from engine.handlers.system import SystemHandler
+
+            SystemHandler.undo(game, [])
+            return
         handle_disambiguation = False
         give_args: list[str] | None = None
         show_args: list[str] | None = None

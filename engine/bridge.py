@@ -50,6 +50,9 @@ class NarratrixSession:
         show_affordances: bool | None = None,
         show_quest_hud: bool | None = None,
         sys_config: dict[str, dict[str, Any]] | None = None,
+        autosave_enabled: bool = False,
+        autosave_dir: str | None = None,
+        autosave_interval: int = 10,
     ) -> None:
         self.session_id: str = session_id
         self.initial_target: str = target
@@ -89,6 +92,10 @@ class NarratrixSession:
         self.version: int = 0
         self._last_command: str = ""
         self._cancelled_seq: int = 0
+        self.autosave_enabled: bool = bool(autosave_enabled)
+        self.autosave_dir: str | None = autosave_dir
+        self.autosave_interval: int = max(0, int(autosave_interval))
+        self._turns_since_autosave: int = 0
         self.created_at: float = time.monotonic()
         self.last_activity: float = self.created_at
         self._cmd_lock: threading.Lock = threading.Lock()
@@ -208,6 +215,13 @@ class NarratrixSession:
             self.busy = True
             self._last_command = cleaned
             try:
+                was_game_over = False
+                pre_turn_state: dict[str, Any] | None = None
+                if self.autosave_enabled:
+                    with self.game.lock:
+                        was_game_over = bool(self.game.game_over)
+                        pre_turn_state = self.game.serialize_state()
+
                 if echo:
                     self.game.log("user", f"> {cleaned}")
 
@@ -232,6 +246,36 @@ class NarratrixSession:
                         transfer_state=transfer_state,
                         run_initial_look=True,
                     )
+                    if self.autosave_enabled:
+                        self._turns_since_autosave = 0
+                        SystemHandler.autosave(
+                            self.game,
+                            slot="autosave",
+                            save_dir=self.autosave_dir,
+                            announce=True,
+                        )
+                elif self.autosave_enabled:
+                    if not was_game_over and self.game.game_over and pre_turn_state is not None:
+                        SystemHandler.autosave(
+                            self.game,
+                            slot="autosave",
+                            save_dir=self.autosave_dir,
+                            state_data=pre_turn_state,
+                            announce=False,
+                        )
+                    elif not self.game.game_over:
+                        self._turns_since_autosave += 1
+                        if (
+                            self.autosave_interval > 0
+                            and self._turns_since_autosave >= self.autosave_interval
+                        ):
+                            self._turns_since_autosave = 0
+                            SystemHandler.autosave(
+                                self.game,
+                                slot="autosave",
+                                save_dir=self.autosave_dir,
+                                announce=False,
+                            )
             finally:
                 self.busy = False
                 self.last_activity = time.monotonic()
@@ -562,6 +606,7 @@ class NarratrixSession:
             "session_id": self.session_id,
             "version": self.version,
             "busy": self.busy,
+            "can_undo": self.game.can_undo(),
             "module_id": self.module_id,
             "chapter": self.chapter_source,
             "chapter_title": chapter_title,
@@ -622,11 +667,17 @@ class SessionManager:
         *,
         max_sessions: int = 32,
         sys_config: dict[str, dict[str, Any]] | None = None,
+        autosave_enabled: bool = False,
+        autosave_dir: str | None = None,
+        autosave_interval: int = 10,
     ) -> None:
         self.max_sessions: int = max(1, int(max_sessions))
         self.sys_config: dict[str, dict[str, Any]] = (
             copy.deepcopy(sys_config) if sys_config is not None else load_system_config()
         )
+        self.autosave_enabled: bool = bool(autosave_enabled)
+        self.autosave_dir: str | None = autosave_dir
+        self.autosave_interval: int = max(0, int(autosave_interval))
         self._lock: threading.Lock = threading.Lock()
         self._sessions: dict[str, NarratrixSession] = {}
         self._pending_creations: int = 0
@@ -718,6 +769,9 @@ class SessionManager:
                 show_affordances=show_affordances,
                 show_quest_hud=show_quest_hud,
                 sys_config=self.sys_config,
+                autosave_enabled=self.autosave_enabled,
+                autosave_dir=self.autosave_dir,
+                autosave_interval=self.autosave_interval,
             )
             with self._lock:
                 self._sessions[session_id] = session

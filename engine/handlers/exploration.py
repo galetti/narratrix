@@ -350,6 +350,8 @@ class ExplorationHandler:
                 game.log('story', desc)
                 on_examine = target.get("on_examine")
                 if on_examine:
+                    if not game._suppress_undo_record:
+                        game.push_undo_snapshot()
                     game.effects.process(on_examine)
                     game.events.update()
                     game.trees.update()

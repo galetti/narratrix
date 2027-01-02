@@ -627,6 +627,12 @@ select {
   border-bottom: 1px solid var(--alert);
 }
 
+.game-over-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 @media (min-width: 960px) {
   [data-ui-mode="cinematic"] .workspace {
     display: grid;
@@ -882,17 +888,21 @@ select {
   color: var(--info);
 }
 
-.minimap-node-adjacent {
+.minimap-node-adjacent,
+.minimap-node-travel {
   cursor: pointer;
 }
 
 .minimap-node-adjacent:hover rect,
-.minimap-node-adjacent:focus rect {
+.minimap-node-adjacent:focus rect,
+.minimap-node-travel:hover rect,
+.minimap-node-travel:focus rect {
   stroke: var(--accent);
   stroke-width: 2.2;
 }
 
-.minimap-node-adjacent:focus {
+.minimap-node-adjacent:focus,
+.minimap-node-travel:focus {
   outline: none;
 }
 

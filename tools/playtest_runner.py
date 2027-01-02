@@ -319,7 +319,12 @@ class BlindPlaytestRunner:
         else:
             self.parser.parse(command)
 
-        new_logs = [dict(entry) for entry in self.game.logs[pre_log_idx:]]
+        if len(self.game.logs) < pre_log_idx:
+            new_logs = [dict(self.game.logs[-1])] if self.game.logs else []
+        else:
+            new_logs = [dict(entry) for entry in self.game.logs[pre_log_idx:]]
+            if not new_logs and self.game.logs and self.game.logs[-1].get("text") == Texts.UNDO_SUCCESS:
+                new_logs = [dict(self.game.logs[-1])]
         route_info = (
             dict(self.game.dialogue_system.last_route_info)
             if hasattr(self.game, "dialogue_system")

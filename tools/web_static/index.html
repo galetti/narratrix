@@ -21,6 +21,9 @@
         <select id="moduleSelect" title="Spielmodul wechseln"></select>
       </label>
 
+      <button type="button" id="undoBtn" class="btn" title="Letzten Zug rückgängig machen" disabled>
+        Rückgängig
+      </button>
       <button type="button" id="restartBtn" class="btn" title="Kapitel neu starten">
         Neustart
       </button>
@@ -111,7 +114,10 @@
     <section id="storyPane" class="panel story-pane" aria-label="Spielverlauf und Eingabe">
       <div id="gameOverBanner" class="game-over-banner" hidden>
         <strong>SPIELENDE</strong>
-        <button type="button" id="gameOverRestartBtn" class="btn btn-accent">Neu starten</button>
+        <div class="game-over-actions">
+          <button type="button" id="gameOverUndoBtn" class="btn" hidden>Letzten Zug rückgängig</button>
+          <button type="button" id="gameOverRestartBtn" class="btn btn-accent">Neu starten</button>
+        </div>
       </div>
 
       <div class="story-toolbar">

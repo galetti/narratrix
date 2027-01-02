@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from engine.handlers.dialogue import DialogueHandler
 from engine.handlers.exploration import ExplorationHandler
@@ -81,6 +81,7 @@ class ActionDispatcher:
 
         # Movement
         'move': MovementHandler.handle, 'gehe': MovementHandler.handle, 'lauf': MovementHandler.handle,
+        'goto': MovementHandler.goto,
         'back': MovementHandler.retreat, 'zurück': MovementHandler.retreat,
         'zurueck': MovementHandler.retreat, 'retreat': MovementHandler.retreat,
         # NEU: Klettern & Aufstehen
@@ -97,6 +98,9 @@ class ActionDispatcher:
         # System
         'save': SystemHandler.save,
         'load': SystemHandler.load,
+        'undo': SystemHandler.undo, 'rückgängig': SystemHandler.undo, 'rueckgaengig': SystemHandler.undo,
+        'again': SystemHandler.again, 'g': SystemHandler.again, 'nochmal': SystemHandler.again,
+        'wiederhole': SystemHandler.again, 'repeat': SystemHandler.again,
         'oracle': SystemHandler.oracle, 'orakel': SystemHandler.oracle, 'hack': SystemHandler.oracle,
         'map': SystemHandler.map, 'karte': SystemHandler.map,
         'help': SystemHandler.help,
@@ -104,6 +108,19 @@ class ActionDispatcher:
         'notes': SystemHandler.notes, 'notizen': SystemHandler.notes, 'notizbuch': SystemHandler.notes,
         'hinweise': SystemHandler.notes, 'spuren': SystemHandler.notes, 'clues': SystemHandler.notes,
     }
+
+    NO_UNDO_VERBS: frozenset[str] = frozenset({
+        'look', 'l', 'x',
+        'inv', 'i', 'inventory',
+        'help', 'map', 'karte',
+        'journal', 'logbuch', 'aufgaben',
+        'notes', 'notizen', 'notizbuch', 'hinweise', 'spuren', 'clues',
+        'oracle', 'orakel', 'hack',
+        'save', 'load',
+        'undo', 'rückgängig', 'rueckgaengig',
+        'again', 'g', 'nochmal', 'wiederhole', 'repeat',
+        'disambiguate',
+    })
 
     @staticmethod
     def _set_disambiguation(game: GameState, verb: str, args: list[str], err: AmbiguityError) -> None:
@@ -117,9 +134,26 @@ class ActionDispatcher:
         }
 
     @staticmethod
+    def _discard_noop_undo(
+        game: GameState,
+        undo_entry: dict[str, Any] | None,
+        fp_before: tuple[Any, ...] | None,
+    ) -> None:
+        if (
+            undo_entry is not None
+            and fp_before is not None
+            and game.state_fingerprint() == fp_before
+            and game.undo_stack
+            and game.undo_stack[-1] is undo_entry
+        ):
+            game.undo_stack.pop()
+
+    @staticmethod
     def dispatch(game: GameState, verb: str, args: list[str]) -> None:
         redispatch: tuple[str, list[str]] | None = None
         lock_free_handler: HandlerFunc | None = None
+        undo_entry: dict[str, Any] | None = None
+        fp_before: tuple[Any, ...] | None = None
 
         with game.lock:
             # 1. Check auf ausstehende Interaktionen
@@ -137,6 +171,12 @@ class ActionDispatcher:
                 # 3. Normales Dispatching mit Ambiguity Handling
                 handler_func = ActionDispatcher.COMMAND_MAP.get(verb)
                 if handler_func:
+                    if (
+                        not game._suppress_undo_record
+                        and verb not in ActionDispatcher.NO_UNDO_VERBS
+                    ):
+                        fp_before = game.state_fingerprint()
+                        undo_entry = game.push_undo_snapshot()
                     if handler_func in ActionDispatcher.LOCK_FREE_HANDLERS:
                         lock_free_handler = handler_func
                     else:
@@ -144,16 +184,23 @@ class ActionDispatcher:
                             handler_func(game, args)
                         except AmbiguityError as e:
                             ActionDispatcher._set_disambiguation(game, verb, args, e)
+                        finally:
+                            ActionDispatcher._discard_noop_undo(game, undo_entry, fp_before)
                         return
                 else:
                     # 4. Fallback: Richtung?
                     vocab_dirs = game.config.get('vocabulary', {}).get('directions', {})
                     for canonical, synonyms in vocab_dirs.items():
                         if verb == canonical or verb in synonyms:
+                            if not game._suppress_undo_record:
+                                fp_before = game.state_fingerprint()
+                                undo_entry = game.push_undo_snapshot()
                             try:
                                 MovementHandler.handle(game, [verb])
                             except AmbiguityError as e:
                                 ActionDispatcher._set_disambiguation(game, 'move', [verb], e)
+                            finally:
+                                ActionDispatcher._discard_noop_undo(game, undo_entry, fp_before)
                             return
 
                     game.log('error', Texts.UNKNOWN_VERB.format(verb))
@@ -170,6 +217,9 @@ class ActionDispatcher:
             except AmbiguityError as e:
                 with game.lock:
                     ActionDispatcher._set_disambiguation(game, verb, args, e)
+            finally:
+                with game.lock:
+                    ActionDispatcher._discard_noop_undo(game, undo_entry, fp_before)
 
     @staticmethod
     def dialogue_step(game: GameState, user_input: str) -> None:

@@ -90,6 +90,13 @@ class GameState:
         self.stability: float = 100
         self.game_over: bool = False
         self.last_subject_id: str | None = None
+        self.last_npc_id: str | None = None
+        self.last_command: str | None = None
+        self.undo_stack: list[dict[str, Any]] = []
+        self._undo_max_depth: int = 30
+        self._in_chain_execution: bool = False
+        self._suppress_undo_record: bool = False
+        self._in_again_execution: bool = False
         self.disambiguation: dict[str, Any] | None = None
         self.pending_interaction: dict[str, Any] | None = None
         self.dialogue_active: bool = False
@@ -748,8 +755,107 @@ class GameState:
             clone.rng.setstate(self.rng.getstate())
             if not clone.deserialize_state(self.serialize_state(), allow_chapter_mismatch=False):
                 raise ValueError(Texts.ERR_CLONE_FAILED)
+            clone.undo_stack.clear()
             clone.silent = True
             return clone
+
+    def push_undo_snapshot(self) -> dict[str, Any]:
+        """Record a compact rollback snapshot on the bounded in-memory undo stack."""
+        with self.lock:
+            entry: dict[str, Any] = {
+                "state": self.serialize_state(),
+                "logs": copy.deepcopy(self.logs),
+                "rng_state": self.rng.getstate(),
+                "last_subject_id": self.last_subject_id,
+                "last_npc_id": self.last_npc_id,
+                "last_command": self.last_command,
+            }
+            self.undo_stack.append(entry)
+            if len(self.undo_stack) > self._undo_max_depth:
+                del self.undo_stack[: -self._undo_max_depth]
+            return entry
+
+    def can_undo(self) -> bool:
+        """Return True if at least one previous turn snapshot can be restored."""
+        with self.lock:
+            return bool(self.undo_stack)
+
+    def state_fingerprint(self) -> tuple[Any, ...]:
+        """Compute a lightweight hashable snapshot to detect no-op commands."""
+        with self.lock:
+            partner_id = (
+                self.dialogue_partner.get("id")
+                if isinstance(self.dialogue_partner, dict)
+                else None
+            )
+            objects_sig = tuple(
+                (
+                    oid,
+                    obj.get("location"),
+                    obj.get("is_open"),
+                    obj.get("is_locked"),
+                    obj.get("state"),
+                    obj.get("lit"),
+                    obj.get("count"),
+                    obj.get("fuel"),
+                    obj.get("floating"),
+                )
+                for oid, obj in sorted(self.objects.items())
+            )
+            npcs_sig = tuple(
+                (
+                    npc.get("id"),
+                    npc.get("location"),
+                    npc.get("state"),
+                    npc.get("alive"),
+                    npc.get("incapacitated"),
+                    bool(npc.get("active_order")),
+                )
+                for npc in self.npcs
+            )
+            rooms_sig = tuple(
+                (rid, room.get("state"), room.get("visited"), room.get("gravity"))
+                for rid, room in sorted(self.rooms.items())
+            )
+            return (
+                self.time,
+                self.location,
+                self.previous_location,
+                self.elevation,
+                self.hidden_in,
+                self.weather,
+                self.stability,
+                self.game_over,
+                self.pending_chapter_load,
+                self.dialogue_active,
+                partner_id,
+                frozenset(self.knowledge),
+                len(self.tamper_tracker),
+                objects_sig,
+                npcs_sig,
+                rooms_sig,
+            )
+
+    def pop_undo(self) -> bool:
+        """Restore the most recent turn snapshot, preserving older undo entries."""
+        with self.lock:
+            if not self.undo_stack:
+                return False
+            entry = self.undo_stack.pop()
+            if not self.deserialize_state(entry["state"], _preserve_undo=True):
+                self.undo_stack.append(entry)
+                return False
+            self.logs = copy.deepcopy(entry["logs"])
+            self.rng.setstate(entry["rng_state"])
+            self.last_subject_id = entry.get("last_subject_id")
+            self.last_npc_id = entry.get("last_npc_id")
+            self.last_command = entry.get("last_command")
+            self.pending_chapter_load = None
+            self.dialogue_active = False
+            self.dialogue_partner = None
+            self.disambiguation = None
+            self.pending_interaction = None
+            return True
 
     def visit_room(self, room_id: str) -> None:
         with self.lock:
@@ -1833,7 +1939,11 @@ class GameState:
             }
 
     def deserialize_state(
-        self, data: dict[str, Any], allow_chapter_mismatch: bool = False
+        self,
+        data: dict[str, Any],
+        allow_chapter_mismatch: bool = False,
+        *,
+        _preserve_undo: bool = False,
     ) -> bool:
         with self.lock:
             old_quest_states = copy.deepcopy(self.quests.states)
@@ -1996,6 +2106,10 @@ class GameState:
                 self.dialogue_active = False
                 self.dialogue_partner = None
                 self.last_subject_id = None
+                self.last_npc_id = None
+                self.last_command = None
+                if not _preserve_undo:
+                    self.undo_stack.clear()
                 self.logs.clear()
                 self.dialogue_system._session_seq += 1
                 self.dialogue_system._conversation_history.clear()

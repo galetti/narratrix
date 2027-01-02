@@ -97,6 +97,7 @@
   const el = {
     chapterTitle: document.getElementById("chapterTitle"),
     moduleSelect: document.getElementById("moduleSelect"),
+    undoBtn: document.getElementById("undoBtn"),
     restartBtn: document.getElementById("restartBtn"),
     saveLoadBtn: document.getElementById("saveLoadBtn"),
     inventoryBtn: document.getElementById("inventoryBtn"),
@@ -132,6 +133,7 @@
     minimapSvg: document.getElementById("minimapSvg"),
     minimapLegend: document.getElementById("minimapLegend"),
     gameOverBanner: document.getElementById("gameOverBanner"),
+    gameOverUndoBtn: document.getElementById("gameOverUndoBtn"),
     gameOverRestartBtn: document.getElementById("gameOverRestartBtn"),
     parserMeta: document.getElementById("parserMeta"),
     questToggleBtn: document.getElementById("questToggleBtn"),
@@ -451,6 +453,13 @@
     el.parserMeta.textContent =
       (caps.parser || "Parser") +
       (llmOn ? " • LLM" + (llmModel ? " (" + llmModel + ")" : " aktiv") : " • Lokal");
+    const canUndo = Boolean(payload.can_undo);
+    if (el.undoBtn) {
+      el.undoBtn.disabled = !canUndo;
+    }
+    if (el.gameOverUndoBtn) {
+      el.gameOverUndoBtn.hidden = !canUndo;
+    }
     el.gameOverBanner.hidden = !snap.game_over;
   }
 
@@ -796,6 +805,7 @@
       const cy = coordY(n);
       const isCur = rid === layout.current_location;
       const moveDir = !isCur ? adjacentDirByRoom[rid] : null;
+      const canTravel = !isCur && !moveDir && Boolean(n.name);
       const boxW = 34;
       const boxH = 24;
 
@@ -805,14 +815,25 @@
       if (n.is_dark) statusParts.push("Dunkel");
       if (n.outdoor) statusParts.push("Draußen");
       if (moveDir) statusParts.push("Klick: gehe " + moveDir);
+      else if (canTravel) statusParts.push("Klick: gehe zu " + n.name);
       const legendText = (n.name || rid) + (statusParts.length ? " — " + statusParts.join(" • ") : "");
 
-      const g = svgEl("g", moveDir ? {
-        class: "minimap-node minimap-node-adjacent",
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Gehe nach " + moveDir + " (" + (n.name || rid) + ")",
-      } : { class: "minimap-node" });
+      const gAttrs = moveDir
+        ? {
+            class: "minimap-node minimap-node-adjacent",
+            role: "button",
+            tabindex: "0",
+            "aria-label": "Gehe nach " + moveDir + " (" + (n.name || rid) + ")",
+          }
+        : canTravel
+          ? {
+              class: "minimap-node minimap-node-travel",
+              role: "button",
+              tabindex: "0",
+              "aria-label": "Gehe zu " + (n.name || rid),
+            }
+          : { class: "minimap-node" };
+      const g = svgEl("g", gAttrs);
       const title = svgEl("title", {});
       title.textContent = legendText;
       g.appendChild(title);
@@ -910,6 +931,17 @@
           if (ev.key === "Enter" || ev.key === " ") {
             ev.preventDefault();
             sendCommand("gehe " + moveDir);
+          }
+        });
+      } else if (canTravel) {
+        const travelTarget = String(n.name);
+        g.addEventListener("click", function () {
+          sendCommand("gehe zu " + travelTarget);
+        });
+        g.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            sendCommand("gehe zu " + travelTarget);
           }
         });
       }
@@ -1769,6 +1801,12 @@
     focusCommandInput();
   });
 
+  if (el.undoBtn) {
+    el.undoBtn.addEventListener("click", function () {
+      sendCommand("rückgängig");
+    });
+  }
+
   el.restartBtn.addEventListener("click", function () {
     sendWsOrHttp({ type: "restart" }, "/restart", {});
   });
@@ -1809,6 +1847,12 @@
       // Browser may block closing tabs not opened by script; overlay remains visible.
     }
   });
+
+  if (el.gameOverUndoBtn) {
+    el.gameOverUndoBtn.addEventListener("click", function () {
+      sendCommand("rückgängig");
+    });
+  }
 
   el.gameOverRestartBtn.addEventListener("click", function () {
     sendWsOrHttp({ type: "restart" }, "/restart", {});

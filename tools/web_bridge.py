@@ -825,6 +825,8 @@ def build_server(
     ui_mode: str | None = None,
     cors_origin: str | None = None,
     static_dir: Path | None = None,
+    autosave_enabled: bool = False,
+    autosave_dir: str | None = None,
 ) -> NarratrixWebServer:
     """Create a configured NarratrixWebServer instance ready to serve."""
     sys_config = load_system_config()
@@ -835,7 +837,11 @@ def build_server(
         or sys_config.get("game", {}).get("default_module")
         or "deep_zero"
     )
-    manager = SessionManager(sys_config=sys_config)
+    manager = SessionManager(
+        sys_config=sys_config,
+        autosave_enabled=autosave_enabled,
+        autosave_dir=autosave_dir,
+    )
     return NarratrixWebServer(
         (host, int(port)),
         manager,
@@ -957,6 +963,7 @@ def main(argv: list[str] | None = None) -> int:
         llm_model=args.llm_model,
         ui_mode=args.ui_mode,
         cors_origin=args.cors_origin,
+        autosave_enabled=True,
     )
     actual_host, actual_port = server.server_address[:2]
     url = f"http://{actual_host}:{actual_port}/"

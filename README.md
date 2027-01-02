@@ -147,7 +147,9 @@ Zusätzliche Story- und UI-Features:
 - **Verzweigte Ereignisbäume (`narrative_trees`):** Deklarative Zustandsbäume mit `on_enter`, priorisierten `branches`, `terminal`-Outcomes, `carry_over` über `load_chapter`-Grenzen sowie Bedingungen wie `tree_state`, `time_of_day`, `time_in_node`, `npc_with_player` und `npcs_together`.
 - **Dialog-Transaktionen & versteckte Themen:** Dialogoptionen unterstützen `hidden: True` + `keywords` (Freitext-Stichworte) sowie `transaction` (atomare Ausführung eines `COMBINATIONS`-Rezepts).
 - **Interaktive Objekte:** `openable`/`open_desc` (öffenbare Nicht-Container), `read_text` (`lies`), `playable`/`play_text`/`play_audience_text`/`play_noise` (`spiele`), `hiding_spot` (`verstecke`) und `transparent` (Sichtlinie durch geschlossene Türen).
-- **Minimap, Cinematic-Modus & Uhrzeit:** Konfigurierbare Auto-Minimap (`minimap`), optionales Split-Layout (`ui_mode: "cinematic"`) sowie optionale Echtzeit-Uhr im HUD (`meta.clock_start_minutes`).
+- **Minimap, Cinematic-Modus & Uhrzeit:** Konfigurierbare Auto-Minimap (`minimap`) mit Klick-Schnellreise zu besuchten Orten, optionales Split-Layout (`ui_mode: "cinematic"`) sowie optionale Echtzeit-Uhr im HUD (`meta.clock_start_minutes`).
+- **Undo, Auto-Save & Schnellreise:** Mehrstufiger Rückgängig-Stapel (`undo` / `rückgängig` sowie Topbar-/Game-Over-Buttons im Web-Client), rollierende `autosave.json`-Kontrollpunkte (Kapitelwechsel, vor `game_over` und periodisch in der Web-Bridge) sowie Schnellreise entlang besuchter Räume (`gehe zu <ort>` / `goto <ort>` mit automatischem Stopp bei Events, Alarmen oder blockierten Türen).
+- **Parser-Komfort:** Pronomen-/Anapher-Auflösung (`es`/`ihn`/`sie`/`it`/`him`/`her`), Befehlswiederholung (`nochmal`/`wiederhole`/`g`/`again`) und Kettenbefehle (`;` sowie `, dann ` / `, danach ` / `, then `) mit einem gemeinsamen Undo-Schritt und Abbruch bei Fehlern, Alarmen oder Dialogen.
 - **Multi-Provider-LLM-Fallback:** Optionale OpenAI-kompatible Anbieterkette (`llm_providers`, `llm_fallback_url`/`_model`/`_api_key`) mit automatischem Cooldown pro Provider.
 
 Beispiel:

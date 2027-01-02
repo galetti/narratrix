@@ -180,6 +180,13 @@ class Texts:
     MOVE_STILL_HIDDEN: str = "Du bist versteckt. Komm erst raus (gehe raus)."
     MOVE_ALREADY_STANDING: str = "Du stehst bereits auf den Beinen."
     MOVE_NO_DEST: str = "Wohin willst du gehen?"
+    MOVE_ALREADY_THERE: str = "Du bist bereits hier ({room})."
+    MOVE_TRAVEL_ARRIVED: str = "Du gehst nach {room} ({steps} Schritte)."
+    MOVE_TRAVEL_ARRIVED_ONE: str = "Du gehst nach {room} (1 Schritt)."
+    MOVE_TRAVEL_INTERRUPTED: str = "Unterwegs hältst du bei {room} inne."
+    MOVE_TRAVEL_BLOCKED: str = "Der Weg nach {room} ist derzeit versperrt."
+    MOVE_TRAVEL_AMBIGUOUS: str = "Welchen Ort meinst du: {rooms}?"
+    MOVE_TRAVEL_UNKNOWN: str = "Du kennst keinen besuchten Ort namens '{query}'."
     MOVE_BLOCKED: str = "Der Weg ist versperrt durch: {blocker}"
     MOVE_NO_WAY: str = "Nach '{target}' führt kein Weg."
     MOVE_TOO_DARK: str = "Es ist stockdunkel – ohne Licht findest du dich in dieser Richtung nicht zurecht."
@@ -390,6 +397,7 @@ class Texts:
     RESOLVE_NOT_HERE: str = "Ich sehe hier kein '{query}'."
     RESOLVE_UNKNOWN: str = "Ich weiß nicht, was ein '{query}' ist."
     RESOLVE_NOT_IN_INV: str = "Du hast kein '{query}' dabei."
+    RESOLVE_PRONOUN_UNKNOWN: str = "Worauf genau beziehst du dich?"
 
     # --- Crafting ---
     CRAFT_NOT_FOUND: str = "Ich weiß nicht, was du kombinieren willst."
@@ -458,6 +466,10 @@ class Texts:
     LOAD_SUCCESS: str = "Spielstand geladen."
     LOAD_PROCESS_ERROR: str = "Fehler beim Verarbeiten des Spielstands."
     LOAD_CRITICAL_ERROR: str = "Kritischer Fehler beim Laden: {error}"
+    UNDO_SUCCESS: str = "Letzter Zug rückgängig gemacht."
+    UNDO_EMPTY: str = "Es gibt keinen früheren Zug zum Rückgängigmachen."
+    AGAIN_EMPTY: str = "Es gibt keinen vorherigen Befehl zum Wiederholen."
+    AUTOSAVE_CHECKPOINT: str = "Automatischer Kontrollpunkt gespeichert (autosave.json)."
     MAP_HEADER: str = "--- TAKTISCHE KARTE (Bekannte Sektoren) ---"
     MAP_NO_DATA: str = "Keine Kartendaten verfügbar."
     MAP_DEAD_END: str = "Sackgasse"
@@ -492,6 +504,7 @@ class Texts:
         "VERFÜGBARE BEFEHLE\n\n"
         "BEWEGUNG:\n"
         "  gehe <richtung> (n, s, e, w, u, d, out)\n"
+        "  gehe zu <ort> (Schnellreise zu besuchten Orten)\n"
         "  klettere <objekt> (climb)\n"
         "  verstecke <objekt> (hide in)\n\n"
         "INTERAKTION:\n"
@@ -518,7 +531,10 @@ class Texts:
         "  notizen       - Notizbuch, Spuren & Beweise einsehen\n"
         "  save [name]   - Speichern\n"
         "  load [name]   - Laden\n"
-        "  map           - Karte anzeigen"
+        "  undo / rückgängig - Letzten Zug rückgängig machen\n"
+        "  nochmal / g   - Letzten Befehl wiederholen\n"
+        "  map           - Karte anzeigen\n"
+        "  Kettenbefehle mit ';' oder ', dann ' trennen"
     )
 
     # --- General Errors & Fallbacks ---

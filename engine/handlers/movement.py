@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 from typing import TYPE_CHECKING
 
 from engine.access import (
@@ -86,6 +87,26 @@ class MovementHandler:
                 game.log('character', Texts.LOOK_PERSONS.format(', '.join(visible_npcs)))
 
     @staticmethod
+    def _render_room_arrival(game: GameState, room_id: str) -> None:
+        game.log('location', game.rooms[room_id][ATTR_NAME])
+        desc = game.render_room_desc(room_id)
+        game.log('story', desc)
+        gravity = game.get_room_gravity(room_id)
+        if gravity <= CommonHandler.ZERO_G_EPSILON:
+            game.log('info', Texts.LOOK_ZERO_G)
+        elif abs(gravity - 1.0) > 1e-3:
+            game.log('info', Texts.LOOK_GRAVITY_INFO.format(gravity=gravity))
+
+        visible_exits = game.get_visible_exits(room_id)
+        exit_names = [Texts.direction_name(d) for d in visible_exits]
+        if exit_names:
+            game.log('info', Texts.LOOK_EXITS.format(', '.join(exit_names)))
+        elif game.is_room_dark(room_id):
+            game.log('info', Texts.LOOK_DARK_NO_EXITS)
+
+        MovementHandler._list_room_items(game, room_id)
+
+    @staticmethod
     def _enter_room(game: GameState, target_id: str) -> None:
         if target_id != game.location:
             game.previous_location = game.location
@@ -93,24 +114,188 @@ class MovementHandler:
         game.elevation = 0
         game.visit_room(target_id)
 
-        game.log('location', game.rooms[target_id][ATTR_NAME])
-        desc = game.render_room_desc(target_id)
-        game.log('story', desc)
-        gravity = game.get_room_gravity(target_id)
-        if gravity <= CommonHandler.ZERO_G_EPSILON:
-            game.log('info', Texts.LOOK_ZERO_G)
-        elif abs(gravity - 1.0) > 1e-3:
-            game.log('info', Texts.LOOK_GRAVITY_INFO.format(gravity=gravity))
-
-        visible_exits = game.get_visible_exits(target_id)
-        exit_names = [Texts.direction_name(d) for d in visible_exits]
-        if exit_names:
-            game.log('info', Texts.LOOK_EXITS.format(', '.join(exit_names)))
-        elif game.is_room_dark(target_id):
-            game.log('info', Texts.LOOK_DARK_NO_EXITS)
-
-        MovementHandler._list_room_items(game, target_id)
+        MovementHandler._render_room_arrival(game, target_id)
         game.tick(1)
+
+    @staticmethod
+    def find_visited_room(
+        game: GameState, query_words: list[str]
+    ) -> tuple[str | None, list[str]]:
+        """Resolve a room query strictly against visited rooms (anti-spoiler)."""
+        strip_words = {
+            "zu", "zum", "zur", "nach", "in", "ins",
+            "an", "am", "ans", "den", "dem", "der", "die", "das",
+        }
+        cleaned = [w for w in query_words if w.lower() not in strip_words]
+        raw_query = Resolver.normalize_term(" ".join(cleaned or query_words))
+        if not raw_query:
+            return None, []
+
+        visited_rooms: list[tuple[str, str, str]] = [
+            (rid, str(room.get(ATTR_NAME, rid)), Resolver.normalize_term(str(room.get(ATTR_NAME, rid))))
+            for rid, room in game.rooms.items()
+            if room.get("visited")
+        ]
+        exact = [(rid, name) for rid, name, norm in visited_rooms if norm == raw_query]
+        if len(exact) == 1:
+            return exact[0][0], []
+        if len(exact) > 1:
+            return None, [name for _rid, name in exact]
+
+        if len(raw_query) >= 3:
+            sub = [(rid, name) for rid, name, norm in visited_rooms if raw_query in norm]
+            if len(sub) == 1:
+                return sub[0][0], []
+            if len(sub) > 1:
+                return None, [name for _rid, name in sub]
+
+        norm_map: dict[str, list[tuple[str, str]]] = {}
+        for rid, name, norm in visited_rooms:
+            if norm:
+                norm_map.setdefault(norm, []).append((rid, name))
+        fuzzy = difflib.get_close_matches(raw_query, list(norm_map.keys()), n=1, cutoff=0.75)
+        if fuzzy:
+            hits = norm_map[fuzzy[0]]
+            if len(hits) == 1:
+                return hits[0][0], []
+            return None, [name for _rid, name in hits]
+
+        return None, []
+
+    @staticmethod
+    def travel_to(
+        game: GameState, query_words: list[str], *, explicit_goto: bool = True
+    ) -> bool:
+        """Fast-travel through visited rooms along an unblocked path, stopping on events/alarms."""
+        if game.hidden_in:
+            game.log('error', Texts.MOVE_STILL_HIDDEN)
+            return True
+
+        target_id, ambiguous_names = MovementHandler.find_visited_room(game, query_words)
+        if ambiguous_names:
+            game.log(
+                'info',
+                Texts.MOVE_TRAVEL_AMBIGUOUS.format(rooms=", ".join(ambiguous_names)),
+            )
+            return True
+        if not target_id:
+            if explicit_goto:
+                display_words = [
+                    w for w in query_words if w.lower() not in {"zu", "zum", "zur"}
+                ]
+                display_query = " ".join(display_words or query_words)
+                game.log(
+                    'error',
+                    Texts.MOVE_TRAVEL_UNKNOWN.format(query=display_query),
+                )
+                return True
+            return False
+
+        target_name = str(game.rooms[target_id].get(ATTR_NAME, target_id))
+        if target_id == game.location:
+            game.log('info', Texts.MOVE_ALREADY_THERE.format(room=target_name))
+            return True
+
+        visited_ids = {rid for rid, r in game.rooms.items() if r.get("visited")}
+        path = game.pathfinder.find_path(
+            game.location,
+            target_id,
+            respect_blockers=True,
+            can_open_unlocked_doors=False,
+            allowed_rooms=visited_ids,
+        )
+        if path is None:
+            blocked_path = game.pathfinder.find_path(
+                game.location,
+                target_id,
+                respect_blockers=False,
+                allowed_rooms=visited_ids,
+            )
+            if blocked_path is not None:
+                game.log('error', Texts.MOVE_TRAVEL_BLOCKED.format(room=target_name))
+            else:
+                game.log('error', Texts.MOVE_NO_WAY.format(target=target_name))
+            return True
+
+        steps_taken = 0
+        interrupted = False
+        max_steps = min(len(path), 25)
+        for next_room in path[:max_steps]:
+            if game.is_room_dark(game.location):
+                visible_exits = game.get_visible_exits(game.location)
+                cur_exits = game.rooms.get(game.location, {}).get("exits", {})
+                can_leave_dark = next_room == game.previous_location or any(
+                    cur_exits.get(d) == next_room for d in visible_exits
+                )
+                if not can_leave_dark:
+                    for conn in game.connections.get_connections_from(game.location):
+                        if (
+                            conn.target_room == next_room
+                            and conn.passable
+                            and conn.light_mode in {"spill", "full"}
+                            and not game.is_room_dark(conn.target_room)
+                        ):
+                            can_leave_dark = True
+                            break
+                if not can_leave_dark:
+                    game.log('error', Texts.MOVE_TOO_DARK)
+                    interrupted = True
+                    break
+
+            passable_now = {
+                target
+                for target, _dir, _portal in game.connections.get_passable_neighbors(
+                    game.location,
+                    respect_blockers=True,
+                    can_open_unlocked_doors=False,
+                )
+            }
+            if next_room not in passable_now:
+                game.log('error', Texts.MOVE_TRAVEL_BLOCKED.format(room=target_name))
+                interrupted = True
+                break
+
+            step_log_start = len(game.logs)
+            if next_room != game.location:
+                game.previous_location = game.location
+            game.location = next_room
+            game.elevation = 0
+            game.visit_room(next_room)
+            steps_taken += 1
+            game.tick(1)
+
+            new_logs = game.logs[step_log_start:]
+            if (
+                game.game_over
+                or game.pending_chapter_load
+                or game.dialogue_active
+                or any(entry.get("type") in {"alarm", "event"} for entry in new_logs)
+            ):
+                interrupted = True
+                break
+
+        if not game.game_over and not game.pending_chapter_load:
+            if interrupted:
+                cur_name = str(game.rooms[game.location].get(ATTR_NAME, game.location))
+                game.log('info', Texts.MOVE_TRAVEL_INTERRUPTED.format(room=cur_name))
+            elif game.location == target_id:
+                arrived_msg = (
+                    Texts.MOVE_TRAVEL_ARRIVED_ONE.format(room=target_name)
+                    if steps_taken == 1
+                    else Texts.MOVE_TRAVEL_ARRIVED.format(
+                        room=target_name, steps=steps_taken
+                    )
+                )
+                game.log('info', arrived_msg)
+            MovementHandler._render_room_arrival(game, game.location)
+        return True
+
+    @staticmethod
+    def goto(game: GameState, args: list[str]) -> None:
+        if not args:
+            game.log('error', Texts.MOVE_NO_DEST)
+            return
+        MovementHandler.travel_to(game, args, explicit_goto=True)
 
     @staticmethod
     def retreat(game: GameState, args: list[str]) -> None:
@@ -197,6 +382,16 @@ class MovementHandler:
         if candidate_words in (["zurück"], ["zurueck"], ["back"], ["retreat"]):
             MovementHandler.retreat(game, [])
             return
+
+        if args and args[0].lower() in {"zu", "zum", "zur"} and len(args) >= 2:
+            tail = args[1:]
+            tail_is_dir = len(tail) == 1 and any(
+                tail[0].lower() == canonical or tail[0].lower() in syns
+                for canonical, syns in vocab_dirs.items()
+            )
+            if not tail_is_dir:
+                MovementHandler.travel_to(game, args, explicit_goto=True)
+                return
 
         if any(w.lower() in {"durch", "through"} for w in args):
             portal_words = [
@@ -347,6 +542,8 @@ class MovementHandler:
                     climb_candidate = None
                 if climb_candidate and climb_candidate.get(ATTR_CLIMBABLE, False):
                     MovementHandler.climb(game, candidate_words)
+                elif MovementHandler.travel_to(game, candidate_words, explicit_goto=False):
+                    return
                 else:
                     game.log('error', Texts.MOVE_NO_WAY.format(target=target_dir))
 

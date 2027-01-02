@@ -11,6 +11,7 @@ except ImportError:  # Spacy support is optional.
 
 from engine.action_dispatcher import ActionDispatcher
 from engine.handlers.orders import OrderHandler
+from engine.parser.command_runner import run_command_input
 
 if TYPE_CHECKING:
     from engine.game_state import GameState
@@ -77,6 +78,10 @@ class SpacyParser:
         # System
         "speichern": "save", "sichern": "save",
         "laden": "load",
+        "undo": "undo", "rückgängig": "undo", "rueckgaengig": "undo",
+        "nochmal": "again", "wiederholen": "again", "wiederhole": "again",
+        "again": "again", "g": "again", "repeat": "again",
+        "goto": "goto",
         "hilfe": "help", "helfen": "help",
         "inventar": "inv", "tasche": "inv", "rucksack": "inv",
         "journal": "journal", "logbuch": "journal", "aufgaben": "journal",
@@ -144,6 +149,11 @@ class SpacyParser:
             self.available = False
 
     def parse(self, user_input: str) -> None:
+        if run_command_input(self.game, user_input, self._parse_single):
+            return
+        self._parse_single(user_input)
+
+    def _parse_single(self, user_input: str) -> None:
         if not self.available or not self.nlp or not user_input.strip():
             from engine.parser.rule_based import RuleBasedParser
             fallback = RuleBasedParser(self.game)
