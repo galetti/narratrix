@@ -1018,5 +1018,27 @@ class WebBridgeTests(unittest.TestCase):
             thread.join(timeout=3)
 
 
+    def test_web_static_autoscroll_and_persistent_input_focus(self) -> None:
+        import urllib.request
+
+        server, host_port, thread = self._start_test_server()
+        base = f"http://{host_port}"
+        try:
+            with urllib.request.urlopen(f"{base}/static/app.js", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                body = resp.read().decode("utf-8")
+                for marker in (
+                    "scrollLogToBottom",
+                    "forceScrollLogBottom",
+                    "focusCommandInput",
+                    "isEditableTarget",
+                ):
+                    self.assertIn(marker, body, f"Missing {marker!r} in /static/app.js")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+
 if __name__ == "__main__":
     unittest.main()

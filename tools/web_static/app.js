@@ -89,6 +89,9 @@
     sceneRenderSeq: 0,
     sceneImageCache: new Map(),
     sceneState: { roomUrl: null, portraitUrls: [] },
+    forceScrollLogBottom: false,
+    pendingScrollBottom: false,
+    lastRenderedLogCount: 0,
   };
 
   const el = {
@@ -943,11 +946,36 @@
     el.minimapLegend.textContent = defaultLegend;
   }
 
+  function scrollLogToBottom() {
+    if (!el.storyLog) return;
+    el.storyLog.scrollTop = el.storyLog.scrollHeight;
+  }
+
+  function isSaveModalOpen() {
+    return Boolean(el.saveModal && el.saveModal.open);
+  }
+
+  function isEditableTarget(node) {
+    if (!node || !(node instanceof Element)) return false;
+    if (node.closest("#saveModal")) return true;
+    const tag = node.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(node.isContentEditable);
+  }
+
+  function focusCommandInput() {
+    if (!el.commandInput || el.commandInput.disabled) return;
+    if (isSaveModalOpen() || (el.shutdownOverlay && !el.shutdownOverlay.hidden)) return;
+    if (document.activeElement !== el.commandInput) {
+      el.commandInput.focus({ preventScroll: true });
+    }
+  }
+
   function renderLogs(payload) {
     const snap = payload.snapshot || {};
     const logs = Array.isArray(snap.logs) ? snap.logs : [];
     const nearBottom =
       el.storyLog.scrollHeight - el.storyLog.scrollTop - el.storyLog.clientHeight < 60;
+    const shouldScroll = state.forceScrollLogBottom || nearBottom || logs.length <= 8;
     const entityMatcher = buildEntityMatcher(payload);
     const linkifyKinds = new Set(["story", "info", "event", "location"]);
 
@@ -1008,9 +1036,8 @@
       currentTurn.appendChild(p);
     });
     el.storyLog.replaceChildren(frag);
-    if (nearBottom || logs.length <= 8) {
-      el.storyLog.scrollTop = el.storyLog.scrollHeight;
-    }
+    state.pendingScrollBottom = shouldScroll;
+    state.lastRenderedLogCount = logs.length;
   }
 
   function renderInputMode(payload) {
@@ -1501,6 +1528,14 @@
     renderInventory(payload);
     renderNotebook(payload);
     setBusy(Boolean(payload.busy));
+    if (state.pendingScrollBottom) {
+      scrollLogToBottom();
+      window.requestAnimationFrame(scrollLogToBottom);
+      state.pendingScrollBottom = false;
+      if (!payload.busy) {
+        state.forceScrollLogBottom = false;
+      }
+    }
   }
 
   function connectWebSocket(sessionId) {
@@ -1632,11 +1667,13 @@
   function sendCommand(rawCmd) {
     const cleaned = String(rawCmd || "").trim();
     if (!cleaned || !state.sessionId) return;
+    state.forceScrollLogBottom = true;
     sendWsOrHttp(
       { type: "command", input: cleaned, echo: true },
       "/command",
       { input: cleaned, echo: true }
     );
+    focusCommandInput();
   }
 
   async function refreshSavesList() {
@@ -1729,6 +1766,7 @@
 
   el.moduleSelect.addEventListener("change", function () {
     createSession(el.moduleSelect.value);
+    focusCommandInput();
   });
 
   el.restartBtn.addEventListener("click", function () {
@@ -1820,6 +1858,7 @@
       { llm_model: chosen }
     );
     showToast("LLM-Modell: " + chosen);
+    focusCommandInput();
   });
 
   el.questToggleBtn.addEventListener("click", function () {
@@ -1861,6 +1900,7 @@
   el.closeInventoryBtn.addEventListener("click", function () {
     el.inventoryDrawer.hidden = true;
     el.inventoryBtn.setAttribute("aria-expanded", "false");
+    focusCommandInput();
   });
 
   el.notesBtn.addEventListener("click", function () {
@@ -1876,6 +1916,7 @@
   el.closeNotesBtn.addEventListener("click", function () {
     el.notesDrawer.hidden = true;
     el.notesBtn.setAttribute("aria-expanded", "false");
+    focusCommandInput();
   });
 
   el.saveLoadBtn.addEventListener("click", function () {
@@ -1893,7 +1934,14 @@
     } else {
       el.saveModal.hidden = true;
     }
+    focusCommandInput();
   });
+
+  if (el.saveModal) {
+    el.saveModal.addEventListener("close", function () {
+      focusCommandInput();
+    });
+  }
 
   el.saveForm.addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -2033,25 +2081,61 @@
     }
   });
 
+  document.addEventListener("mouseup", function (ev) {
+    if (isEditableTarget(ev.target)) return;
+    const sel = window.getSelection ? window.getSelection() : null;
+    if (sel && sel.toString().length > 0) return;
+    window.setTimeout(function () {
+      const lateSel = window.getSelection ? window.getSelection() : null;
+      if (lateSel && lateSel.toString().length > 0) return;
+      focusCommandInput();
+    }, 0);
+  });
+
   document.addEventListener("keydown", function (ev) {
     if (
       ev.key === "/" &&
       document.activeElement !== el.commandInput &&
-      document.activeElement !== el.saveSlotInput
+      !isEditableTarget(document.activeElement)
     ) {
       ev.preventDefault();
-      el.commandInput.focus();
-    } else if (ev.key === "Escape") {
+      focusCommandInput();
+      return;
+    }
+    if (ev.key === "Escape") {
       if (!el.cancelBusyBtn.hidden) {
         cancelPendingRequest();
       } else if (state.composer || state.composerMenuOpen) {
         closeComposer();
+        focusCommandInput();
       } else if (!el.inventoryDrawer.hidden) {
         el.inventoryDrawer.hidden = true;
         el.inventoryBtn.setAttribute("aria-expanded", "false");
+        focusCommandInput();
       } else if (!el.notesDrawer.hidden) {
         el.notesDrawer.hidden = true;
         el.notesBtn.setAttribute("aria-expanded", "false");
+        focusCommandInput();
+      }
+      return;
+    }
+    if (
+      document.activeElement !== el.commandInput &&
+      !isEditableTarget(document.activeElement) &&
+      !isSaveModalOpen() &&
+      (!el.shutdownOverlay || el.shutdownOverlay.hidden) &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      !ev.altKey
+    ) {
+      const active = document.activeElement;
+      const isInteractive =
+        active instanceof Element &&
+        Boolean(active.closest("button, a, [role='button'], summary"));
+      if (ev.key.length === 1 && ev.key !== " ") {
+        focusCommandInput();
+      } else if ((ev.key === " " || ev.key === "Backspace") && !isInteractive) {
+        focusCommandInput();
       }
     }
   });
